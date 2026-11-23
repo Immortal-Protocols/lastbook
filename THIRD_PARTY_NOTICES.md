@@ -53,6 +53,10 @@ Build-only tools (uv, CMake, Ninja, glslc/shaderc, Vulkan and SPIR-V headers, py
 macholib, setuptools, packaging) are used to make the apps, and none of their code is bundled except as their licences
 allow. The Vulkan loader (`vulkan-1.dll`) comes with the graphics driver and is not bundled.
 
+The Flatpak pilot (`packaging/linux/flatpak/`) bundles the same files as the `.deb`. The GNOME runtime it runs on
+(`org.gnome.Platform`) is installed by Flatpak from Flathub, as a `.deb`'s system libraries come from the distribution,
+and is never part of the package.
+
 ## Downloaded by setup, never bundled
 
 | Component | Version | Licence | Source | Checked |
@@ -69,7 +73,17 @@ run Lastbook, and the build's package scan rejects test code. All of them work o
 |---|---|---|---|---|
 | Playwright for Python (`pip install playwright`; the wheel carries its own Node.js driver). Run it against a Chromium you already have, so no browser download is needed | `app/tests/i18n_browser.py` | Apache-2.0 | https://github.com/microsoft/playwright-python | Checked: package metadata of 1.65.2 (`License-Expression: Apache-2.0`) |
 | pyatspi (Ubuntu package `python3-pyatspi`, part of at-spi2) | `app/tests/linux_i18n_smoke.py`, `app/tests/linux_at.py` | LGPL-2.0-or-later | https://gitlab.gnome.org/GNOME/at-spi2-core | Upstream |
-| xdotool (Ubuntu package `xdotool`) | `app/tests/linux_i18n_smoke.py` | BSD-3-Clause | https://github.com/jordansissel/xdotool | Upstream |
+| xdotool (Ubuntu package `xdotool`) | `app/tests/linux_i18n_smoke.py`, `packaging/linux/flatpak/smoke_*.sh` | BSD-3-Clause | https://github.com/jordansissel/xdotool | Upstream |
+| flatpak-builder | `packaging/linux/flatpak/build_flatpak.sh` (builds the Flatpak; not part of it) | LGPL-2.1-or-later | https://github.com/flatpak/flatpak-builder | Upstream |
+| Xvfb (X.Org server) | `packaging/linux/flatpak/smoke_*.sh` | MIT | https://gitlab.freedesktop.org/xorg/xserver | Upstream |
+| Openbox | `packaging/linux/flatpak/smoke_*.sh` | GPL-2.0-or-later | https://github.com/Mikachu/openbox | Upstream |
+| ImageMagick | `packaging/linux/flatpak/smoke_*.sh` | ImageMagick License | https://github.com/ImageMagick/ImageMagick | Upstream |
+| iproute2 (`ss`) | `packaging/linux/flatpak/smoke_flatpak.sh` | GPL-2.0-or-later | https://git.kernel.org/pub/scm/network/iproute2/iproute2.git | Upstream |
+| util-linux (`unshare`, `setpriv`) | `packaging/linux/flatpak/smoke_outside_library.sh` | GPL-2.0-or-later | https://github.com/util-linux/util-linux | Upstream |
+| D-Bus (`dbus-daemon`) | `packaging/linux/flatpak/smoke_outside_library.sh` | AFL-2.1 OR GPL-2.0-or-later | https://gitlab.freedesktop.org/dbus/dbus | Upstream |
+| xdg-desktop-portal and xdg-desktop-portal-gtk | `packaging/linux/flatpak/smoke_outside_library.sh` | LGPL-2.1-or-later | https://github.com/flatpak/xdg-desktop-portal | Upstream |
+| Tesseract OCR (Ubuntu package `tesseract-ocr`) | `packaging/linux/flatpak/smoke_*.sh` (reads search results and the reader's page off the screen) | Apache-2.0 | https://github.com/tesseract-ocr/tesseract | Upstream |
+| strace | `packaging/linux/flatpak/smoke_outside_library.sh` (records the app's network calls) | LGPL-2.1-or-later | https://github.com/strace/strace | Upstream |
 
 ## iPad development preview (`mobile/ipad/`)
 

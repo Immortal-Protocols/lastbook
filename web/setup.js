@@ -32,6 +32,7 @@
     up: '<path d="M12 19V5M5 12l7-7 7 7"/>',
     map: '<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>',
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+    code: '<path d="M8 8 3 12l5 4M16 8l5 4-5 4M14 4l-4 16"/>',
   };
   const ico = (k, cls) => `<svg viewBox="0 0 24 24" aria-hidden="true"${cls ? ` class="${cls}"` : ''}>${ICO[k] || ''}</svg>`;
 
@@ -530,7 +531,8 @@
       ${old ? `<div class="s-row s-old">${ico('folder', 's-ri')}<span><b>The old library is still here</b><small>${esc(home(old.path))}${old.bytes ? ' · ' + size(old.bytes) : ''}</small></span>${confirmOld ? `<span class="s-confirm"><span>Delete it for good?</span><button class="btn danger" id="oldYes">Delete</button><button class="btn plain" id="oldNo">Keep</button></span>` : `<button class="btn plain" id="rmOld">${ico('trash')}Delete it</button>`}</div>` : ''}
       ${computer()}
       ${CAN.repair ? `<div class="s-have"><div class="s-row">${ico('ok', 's-ri')}<span><b>Library check</b><small id="lastCheck">${checkLine(c.checked)}</small></span><button class="btn plain" id="checkNow">Check now</button></div></div>` : ''}
-      <div class="s-have"><div class="s-row">${ico('folder', 's-ri')}<span><b data-i18n="setup.copyTitle">Copy for someone else</b><small>Puts this library on a drive, with a START-HERE.txt, so someone can set up Lastbook with no internet. Nothing of yours is copied.</small></span><button class="btn plain" id="copyOut">Copy to a drive…</button></div></div>
+      <div id="codeSlot"></div>
+      <div class="s-have"><div class="s-row">${ico('folder', 's-ri')}<span><b data-i18n="setup.copyTitle">Copy for someone else</b><small>Puts this library on a drive, with a START-HERE.txt, so someone can set up Lastbook with no internet. Nothing of yours is copied. Your code sources stay on this computer.</small></span><button class="btn plain" id="copyOut">Copy to a drive…</button></div></div>
       <div class="s-go left">${CAN.repair ? `<button class="btn plain" id="repair">${ico('repair')}Check and repair</button>` : ''}
         <button class="s-link" id="otherLib">${ico('folder')}Open another library folder</button></div>
       <p class="s-note${noteOk ? ' ok' : ''}" id="haveNote"${note ? '' : ' hidden'}>${esc(note)}</p>
@@ -564,7 +566,46 @@
       repair = { fixed: false, sure: true }; S.job = r; go('job'); poll();
     };
     renderServer();
+    fillCodeSources();
     globalThis.LastbookI18n?.apply(main);
+  }
+  async function fillCodeSources() {
+    const slot = $('#codeSlot'); if (!slot) return;
+    let d = null;
+    try { const r = await fetch('/api/code'); if (r.ok) d = await r.json() } catch { }
+    if (!d) return;   // not this computer, or an older server
+    const rows = (d.repos || []).map(r => {
+      const sub = [r.trust, r.files ? r.files + ' files' : '', r.license || '', r.missing ? 'unavailable' : ''].filter(Boolean).join(' · ');
+      const rm = r.owner === 'user' ? `<button class="btn plain" data-rm-code="${esc(r.id)}">Remove</button>` : '';
+      return `<div class="s-row">${ico('code', 's-ri')}<span><b>${esc(r.title || r.name)}</b><small>${esc(sub)}</small></span>${rm}</div>`;
+    }).join('');
+    slot.innerHTML = `<div class="s-have"><div class="s-row">${ico('code', 's-ri')}<span><b data-i18n="setup.codeSources">Code sources</b><small data-i18n="setup.codeSourcesHint">Add a folder or a zip of source code already on this computer. Lastbook does not download it.</small></span>
+      <span class="s-two"><button class="btn plain" id="addCodeDir" data-i18n="setup.addCodeFolder">Add folder…</button><button class="btn plain" id="addCodeZip" data-i18n="setup.addCodeZip">Add zip…</button></span></div>${rows}</div>`;
+    const add = async (files) => {
+      const r = await call('pick', files ? { files: true } : {}).catch(() => null);
+      if (!r || !r.path) { if (!r) { note = 'The picker could not open. Try again.'; manageView() } return }
+      let x = null;
+      try {
+        const res = await fetch('/api/code/add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ path: r.path }) });
+        x = await res.json();
+      } catch (e) { x = { error: e.message } }
+      noteOk = !(x && x.error);
+      note = (x && x.error) || (`Added ${(x.repo && (x.repo.title || x.repo.id)) || 'the code source'}.`);
+      manageView();
+    };
+    if ($('#addCodeDir')) $('#addCodeDir').onclick = () => add(false);
+    if ($('#addCodeZip')) $('#addCodeZip').onclick = () => add(true);
+    slot.querySelectorAll('[data-rm-code]').forEach(b => b.onclick = async () => {
+      let x = null;
+      try {
+        const res = await fetch('/api/code/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: b.dataset.rmCode }) });
+        x = await res.json();
+      } catch (e) { x = { error: e.message } }
+      noteOk = !(x && x.error);
+      note = (x && x.error) || 'Removed.';
+      manageView();
+    });
+    globalThis.LastbookI18n?.apply(slot);
   }
   /* ---- copy for someone else (#114): what goes onto the drive, and what does not */
   let copyTo = null;

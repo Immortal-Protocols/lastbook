@@ -1015,3 +1015,14 @@ body.map-maxed{overflow:hidden}
 .contribute-note{margin:2px 0 0}
 #contrib-status{margin:0}
 #contrib-status:empty{display:none}
+
+/* Code sources viewer (#/code/…) */
+.code-head h1{margin-bottom:6px}
+.code-tree{list-style:none;padding:0;margin:12px 0;font-size:14.5px}
+.code-tree li{padding:3px 0;border-bottom:1px solid var(--line)}
+.code-tree code{font-size:13.5px}
+.code-view{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.45;overflow:auto;background:var(--paper);border:1px solid var(--line2);border-radius:var(--r2,8px);margin:12px 0}
+.code-view table{border-collapse:collapse;width:100%}
+.code-view td{padding:0 10px;vertical-align:top;white-space:pre-wrap;overflow-wrap:anywhere}
+.code-view .ln{width:1%;text-align:right;color:var(--muted);user-select:none;border-right:1px solid var(--line);padding-right:8px}
+.code-view tr.hi td{background:var(--accent-soft)}

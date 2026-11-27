@@ -43,6 +43,7 @@ const I = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   insp: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M15 5v14"/>',
   ask: '<path d="M4 5h16v11H9l-5 4z"/><path d="M9 9.5h6M9 12.5h4"/>', spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+  code: '<path d="M8 8 3 12l5 4M16 8l5 4-5 4M14 4l-4 16"/>',
 };
 const ico = (n, cls = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="${cls}">${I[n] || I.book}</svg>`;
 const KIND_ICO = { pdf: 'page', html: 'page', video: 'video', transcript: 'video', pptx: 'page', zim: 'wiki' };
@@ -230,6 +231,7 @@ function backButton(from, fallback) {
   else if (href.startsWith('#/videos')) [key, label] = ['nav.videos', 'Videos'];
   else if (href.startsWith('#/guides')) [key, label] = ['nav.guides', 'Guides'];
   else if (href.startsWith('#/watch')) [key, label] = ['nav.video', 'Video'];
+  else if (href.startsWith('#/code')) [key, label] = ['nav.backToCode', 'Back to code'];
   else if (href.startsWith('#/read')) [key, label] = ['nav.backToPage', 'Back to page'];
   else if (href.startsWith('#/library') || href.startsWith('#/shelf') || href.startsWith('#/collection') || href.startsWith('#/encyclopedias') || href.startsWith('#/prepare')) [key, label] = ['nav.library', 'Library'];
   else if (href === '#/' || href === '#') [key, label] = ['nav.videos', 'Videos'];
@@ -278,7 +280,7 @@ function parse() {
   return { parts: path.split('/').filter(Boolean).map(decodeURIComponent), q: new URLSearchParams(qs || '') };
 }
 // The sidebar row each page belongs to. Reading pages stay under Library, articles under Encyclopedias; search results select no row.
-const NAV_OF = { '': 'videos', guides: 'guides', t: 'guides', ask: 'ask', videos: 'videos', watch: 'videos', map: 'map', library: 'library', learn: 'library', browse: 'library', shelf: 'library', collection: 'library', read: 'library', wiki: 'encyclopedias', search: '', saved: 'saved', 'not-found': 'library', encyclopedias: 'encyclopedias', prepare: 'prepare', about: 'about', contribute: 'contribute' };
+const NAV_OF = { '': 'videos', guides: 'guides', t: 'guides', ask: 'ask', videos: 'videos', watch: 'videos', map: 'map', library: 'library', learn: 'library', browse: 'library', shelf: 'library', collection: 'library', read: 'library', wiki: 'encyclopedias', search: '', saved: 'saved', 'not-found': 'library', encyclopedias: 'encyclopedias', prepare: 'prepare', about: 'about', contribute: 'contribute', code: 'library' };
 let routeSeq = 0, leaving = null;  // routeSeq: the newest route; a slower earlier one stops when it sees it has been passed. leaving: cleanup hook for the current view (player, chat stream…)
 const stale = me => me !== routeSeq;   // a view captures `const me = routeSeq` when it starts and asks stale(me) after each wait, before it touches the page
 async function route() {
@@ -333,6 +335,7 @@ async function route() {
     else if (v === 'shelf') await shelfPage(parts[1], q.get('kind') || 'all', q.get('q') || '');
     else if (v === 'collection') await collectionPage(q.get('name') || '', q.get('from'));
     else if (v === 'contribute' && CAN_CONTRIBUTE) contributePage();
+    else if (v === 'code') await codePage(parts.slice(1), q);
     else if (v === 'about') await about(q.has('updates'));
     else notFound();
     if (stale(seq)) return;   // a newer page has been opened meanwhile: it does the rest
@@ -1332,6 +1335,7 @@ async function library() {
     <a class="card" href="#/ask"><span class="ico">${ico('ask')}</span><b>Chats</b><small>${chats ? chats + ' saved conversation' + (chats > 1 ? 's' : '') : 'Ask the library a question'}</small></a>
     <a class="card" href="#/prepare"><span class="ico">${ico('prep')}</span><b>Prepare your household</b><small>Getting-ready readings from every guide</small></a>
     <a class="card" href="#/not-found" id="nfCard" hidden><span class="ico">${ico('search')}</span><b>Things I couldn’t find</b><small id="nfCount">Notes you kept when a search found nothing</small></a>
+    <a class="card" href="#/code" id="codeCard" hidden><span class="ico">${ico('code')}</span><b>Code sources</b><small id="codeCount">Program source you can search in Chat</small></a>
   </div>
   ${secHead('Learn a skill', 'Step-by-step routes that start simple')}
   <div class="needs">${learnTopics().map(t => `<a class="need" href="#/t/${t.id}" ${tcStyle(t.id)}><span class="ico">${ico(t.id)}</span><b>${esc(SHORT[t.id] || t.title)}</b><small>${esc(t.short || '')} · ${(t.route || []).length} steps</small></a>`).join('')}</div>
@@ -1342,6 +1346,12 @@ async function library() {
     const c = $('#nfCard'); if (!c) return;
     c.hidden = false;
     if (d.notes.length) $('#nfCount').textContent = `${d.notes.length} note${d.notes.length > 1 ? 's' : ''} on this computer`;
+  }).catch(() => { });
+  api('/api/code').then(d => {
+    const c = $('#codeCard'); if (!c || !d || !d.repos) return;
+    c.hidden = false;
+    const n = d.repos.length;
+    if (n) $('#codeCount').textContent = `${n} repositor${n === 1 ? 'y' : 'ies'} on this computer`;
   }).catch(() => { });
   try {
     const sh = await api('/api/shelves');
@@ -1558,3 +1568,75 @@ async function about(showUpdate) {
 
 route();
 if ('serviceWorker' in navigator && /^(127\.0\.0\.1|localhost)$/.test(location.hostname)) navigator.serviceWorker.register('/sw.js').catch(() => { });
+
+/* Code sources: shipped or user-added repositories, this computer only (engine/code_sources.py). */
+function codeHref(repo, path, start, end) {
+  const p = (path || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  const L = start ? `?L=${start}${end && end !== start ? '-' + end : ''}` : '';
+  return `#/code/${encodeURIComponent(repo)}${p ? '/' + p : ''}${L}`;
+}
+async function codePage(parts, q) {
+  const me = routeSeq, repo = parts[0], file = parts.slice(1).join('/');
+  const Lm = String(q.get('L') || '').match(/^(\d+)(?:-(\d+))?$/);
+  const hlA = Lm ? +Lm[1] : 0, hlB = Lm && Lm[2] ? +Lm[2] : hlA;
+  if (!repo) {
+    setTitle('Code sources');
+    main.innerHTML = `${backButton('#/library')}${crumbs([['Library', '#/library'], ['Code sources']])}<h1>Code sources</h1>
+      <p class="lead">Program source kept on this computer. Chat can search it with search_code and cite a file and line range. Lastbook does not download repositories.</p>
+      ${IN_WINDOW ? '<p class="small muted">Add or remove a folder or a zip in <a href="/ui/setup.html#manage">Library and local AI</a>.</p>' : ''}
+      <div id="codeRepos"><p class="loading">Loading…</p></div>`;
+    try {
+      const d = await api('/api/code');
+      if (stale(me)) return;
+      const rows = (d.repos || []).map(r => {
+        const sub = [r.trust, r.files ? r.files + ' files' : '', r.license, r.commit ? r.commit.slice(0, 12) : '', r.missing ? 'unavailable' : ''].filter(Boolean).join(' · ');
+        return `<a class="card" href="#/code/${encodeURIComponent(r.id)}"><span class="ico">${ico('code')}</span><b>${esc(r.title || r.name)}</b><small>${esc(sub)}</small></a>`;
+      }).join('');
+      $('#codeRepos').innerHTML = rows ? `<div class="cards2">${rows}</div>` : '<div class="empty"><b>No code sources yet</b><p>Add a folder or a zip of source already on this computer in Library and local AI.</p></div>';
+    } catch (e) {
+      if (!stale(me)) $('#codeRepos').innerHTML = '<div class="empty"><b>Code sources are only open on this computer.</b><p>They are not shared with phones on the same network.</p></div>';
+    }
+    return;
+  }
+  if (!file) {
+    setTitle(repo);
+    main.innerHTML = `${backButton('#/code')}${crumbs([['Library', '#/library'], ['Code sources', '#/code'], [repo]])}<h1 id="codeTitle">${esc(repo)}</h1>
+      <p class="lead" id="codeLead"></p><div id="codeTree"><p class="loading">Loading…</p></div>`;
+    try {
+      const d = await api('/api/code/' + encodeURIComponent(repo));
+      if (stale(me)) return;
+      setTitle(d.title || d.name || repo);
+      $('#codeTitle').textContent = d.title || d.name || repo;
+      $('#codeLead').textContent = [d.trust, d.license, d.commit ? d.commit.slice(0, 12) : '', (d.files_list || []).length + ' files'].filter(Boolean).join(' · ');
+      const files = d.files_list || [];
+      $('#codeTree').innerHTML = files.length
+        ? `<ul class="code-tree">${files.map(f => `<li><a href="${esc(codeHref(repo, f.path))}"><code>${esc(f.path)}</code></a><span class="muted"> ${esc(f.lang)}</span></li>`).join('')}</ul>`
+        : '<p class="muted">No files, or this source is unavailable.</p>';
+    } catch (e) { if (!stale(me)) $('#codeTree').innerHTML = errorBox(e) }
+    return;
+  }
+  setTitle(file);
+  const from = q.get('from') || '#/code/' + encodeURIComponent(repo);
+  main.innerHTML = `${backButton('#/code/' + encodeURIComponent(repo))}${crumbs([['Library', '#/library'], ['Code sources', '#/code'], [repo, '#/code/' + encodeURIComponent(repo)], [file]])}
+    <div class="code-head"><h1>${esc(file)}</h1>
+      <p class="row">${askLink('code:' + repo + '/' + file + (hlA ? ':' + hlA : ''), 'Ask about this')}<span class="muted" id="codeLoc"></span></p></div>
+    <div id="codeView"><p class="loading">Loading…</p></div>`;
+  const start = hlA ? Math.max(1, hlA - 20) : 1;
+  try {
+    const d = await api(`/api/code/${encodeURIComponent(repo)}/file?path=${encodeURIComponent(file)}&start=${start}&end=${start + 399}`);
+    if (stale(me)) return;
+    $('#codeLoc').textContent = d.locator || '';
+    const lines = d.text.split('\n');
+    let n = d.start_line;
+    const rows = lines.map(line => {
+      const hi = hlA && n >= hlA && n <= (hlB || hlA) ? ' class="hi"' : '';
+      const row = `<tr${hi} id="L${n}"><td class="ln">${n}</td><td class="src">${esc(line)}</td></tr>`;
+      n += 1;
+      return row;
+    }).join('');
+    $('#codeView').innerHTML = `<div class="code-view"><table><tbody>${rows}</tbody></table></div>`
+      + (d.nlines > d.end_line ? `<p class="small muted">Showing lines ${d.start_line}–${d.end_line} of ${d.nlines}.</p>` : '');
+    const hiEl = hlA && $(`#L${hlA}`);
+    if (hiEl) hiEl.scrollIntoView({ block: 'center' });
+  } catch (e) { if (!stale(me)) $('#codeView').innerHTML = errorBox(e) }
+}

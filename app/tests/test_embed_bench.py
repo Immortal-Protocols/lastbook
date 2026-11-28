@@ -25,22 +25,94 @@ class IndexInUse(unittest.TestCase):
         self.assertIsNone(embed_bench.index_in_use(self.idx))
         (self.idx / 'indexer.lock').write_bytes(b'')
         (self.idx / 'semantic.sqlite-wal').write_bytes(b'')  # left empty by a reader: still free
+        (self.idx / 'semantic.sqlite-journal').write_bytes(b'')  # rollback journal emptied (journal_mode=TRUNCATE): free
         self.assertIsNone(embed_bench.index_in_use(self.idx))
 
     def test_changes_waiting_in_the_wal(self):
         (self.idx / 'semantic.sqlite-wal').write_bytes(b'x' * 32)
         self.assertIn('semantic.sqlite-wal is not empty', embed_bench.index_in_use(self.idx))
 
-    def test_lock_held_by_another_handle(self):
-        lock = self.idx / 'indexer.lock'
-        with open(lock, 'w') as held:  # as Index.update() holds it
+    def test_rollback_journal_with_content(self):
+        """Where WAL cannot work the index uses SQLite's rollback journal: content there is a write in progress or cut
+        short, which an immutable read would not see."""
+        (self.idx / 'semantic.sqlite-journal').write_bytes(b'x' * 512)
+        self.assertIn('semantic.sqlite-journal is not empty', embed_bench.index_in_use(self.idx))
+
+
+class ReadSample(unittest.TestCase):
+    """read_sample() on small real SQLite indexes, in WAL and in rollback (DELETE) mode."""
+
+    def make(self, mode):
+        import sqlite3
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        idx = Path(self.tmp.name)
+        db = sqlite3.connect(idx / 'semantic.sqlite', isolation_level=None)
+        db.execute(f'PRAGMA journal_mode={mode}')
+        db.execute('CREATE TABLE chunk(id INTEGER PRIMARY KEY, doc_id TEXT, page INTEGER, t REAL, text TEXT, active INTEGER DEFAULT 1)')
+        db.executemany('INSERT INTO chunk(id,doc_id,page,t,text,active) VALUES (?,?,1,0,?,?)',
+                       [(i, 'd', f'passage {i}', int(i != 3)) for i in range(1, 11)])
+        db.close()  # the last connection closing folds the WAL back and removes it
+        (idx / 'indexer.lock').write_bytes(b'')
+        return idx
+
+    def files(self, idx):
+        return {p.name: p.read_bytes() for p in idx.iterdir()}
+
+    def test_reads_a_snapshot_in_either_journal_mode_and_writes_nothing(self):
+        for mode in ('WAL', 'DELETE'):
+            with self.subTest(mode=mode):
+                idx = self.make(mode)
+                before = self.files(idx)
+                total, texts = embed_bench.read_sample(idx, 4)
+                self.assertEqual(total, 9)  # passage 3 is not active
+                self.assertEqual(len(texts), 4)
+                self.assertNotIn('passage 3', texts)
+                self.assertEqual(self.files(idx), before)  # no -wal, -shm or -journal made, lock file untouched
+
+    def test_refuses_a_hot_rollback_journal(self):
+        idx = self.make('DELETE')
+        (idx / 'semantic.sqlite-journal').write_bytes(b'x' * 512)
+        with self.assertRaises(embed_bench.IndexBusy) as e:
+            embed_bench.read_sample(idx, 4)
+        self.assertIn('semantic.sqlite-journal', str(e.exception))
+
+    def test_holds_the_lock_for_the_whole_read(self):
+        idx = self.make('DELETE')
+        seen = []
+
+        def try_to_index():  # what Index.update() does when it wants to add passages
+            with open(idx / 'indexer.lock', 'w') as f:
+                try:
+                    try_lock(f)
+                    unlock(f)
+                    seen.append('got the lock')
+                except OSError:
+                    seen.append('waited')
+        embed_bench.read_sample(idx, 4, _while_reading=try_to_index)
+        self.assertEqual(seen, ['waited'])
+        try_to_index()
+        self.assertEqual(seen, ['waited', 'got the lock'])  # released afterwards
+
+    def test_refuses_when_the_lock_is_held(self):
+        idx = self.make('WAL')
+        with open(idx / 'indexer.lock', 'w') as held:
             try_lock(held)
             try:
-                self.assertIn('indexer.lock is held', embed_bench.index_in_use(self.idx))
+                with self.assertRaises(embed_bench.IndexBusy) as e:
+                    embed_bench.read_sample(idx, 4)
             finally:
                 unlock(held)
-        self.assertIsNone(embed_bench.index_in_use(self.idx))
-        self.assertEqual(lock.read_bytes(), b'')  # the check wrote nothing
+        self.assertIn('indexer.lock is held', str(e.exception))
+
+    def test_refuses_when_the_index_changes_during_the_read(self):
+        """A write that does not take the lock (Lastbook opening the index, or switching its journal mode)."""
+        for mode, journal in (('WAL', 'semantic.sqlite-wal'), ('DELETE', 'semantic.sqlite-journal')):
+            with self.subTest(mode=mode):
+                idx = self.make(mode)
+                with self.assertRaises(embed_bench.IndexBusy) as e:
+                    embed_bench.read_sample(idx, 4, _while_reading=lambda: (idx / journal).write_bytes(b'x' * 64))
+                self.assertIn('changed while it was being read', str(e.exception))
 
 
 class NoPathsInTheReport(unittest.TestCase):

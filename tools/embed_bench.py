@@ -19,8 +19,10 @@ The estimates are rough. On the one computer where they could be checked against
 a third, in both directions, and how they should be corrected is not known from one computer. Reports with a timed build
 (`python retrieval.py` on a fresh data folder) next to this tool's output are what would make them better.
 
-Nothing is written to the data folder. The index is read as immutable, so SQLite does not touch its -wal and -shm files
-either; for that reason the tool first checks that no build or running Lastbook is writing to it, and stops if one is.
+Nothing is written to the data folder. The index is read as immutable, so SQLite does not touch its -wal, -shm or
+-journal files either. That is only right for a snapshot nothing is writing to, so the tool holds the index's lock while it
+reads (a running Lastbook waits its turn meanwhile), refuses while a journal has changes not yet in the database file
+(WAL, or the rollback journal used where WAL cannot work), and refuses if any file of the index changed during the read.
 The printed table and the JSON hold no paths: when a layer cannot start they say only which layer and the kind of error
 (RuntimeError, say). The full message, which can name folders on this computer, goes to the error output (stderr) only,
 for you to read; it is not part of the report. Close other heavy programs first; the CPU layer uses half the logical
@@ -45,22 +47,69 @@ def onnxruntime_package():
     return 'unknown'
 
 
+class IndexBusy(Exception):
+    """The meaning index cannot be read as a consistent snapshot right now; the message says why."""
+
+
+JOURNALS = ('semantic.sqlite-wal', 'semantic.sqlite-journal')  # WAL, or the rollback journal where WAL cannot work
+
+
 def index_in_use(idx):
     """Why the meaning index in folder idx cannot be read safely now, or None. The tool reads it as immutable (SQLite
-    then never touches its -wal or -shm files), which is only right while nothing else is writing to it."""
-    from engine.paths import try_lock, unlock
-    wal = idx / 'semantic.sqlite-wal'
-    if wal.is_file() and wal.stat().st_size > 0:
-        return 'the index has changes not yet folded into it (semantic.sqlite-wal is not empty): close Lastbook and try again'
-    lock = idx / 'indexer.lock'
-    if lock.is_file():
-        with open(lock, 'rb') as f:  # read-only handle: testing the lock changes nothing
+    then never touches its -wal, -shm or -journal files), which is only right while nothing is half-written: a journal
+    with content means changes not yet in the database file (WAL) or a write in progress or cut short (rollback)."""
+    for name in JOURNALS:
+        j = idx / name
+        if j.is_file() and j.stat().st_size > 0:
+            return (f'the index has changes not yet in its main file ({name} is not empty): close Lastbook, '
+                    'or let it finish, and try again')
+    return None
+
+
+def _signature(idx):
+    """What would change if anything wrote to the index: size and time of the database and of each journal."""
+    out = []
+    for name in ('semantic.sqlite',) + JOURNALS:
+        p = idx / name
+        out.append((name, *(lambda s: (s.st_size, s.st_mtime_ns))(p.stat())) if p.is_file() else (name, None, None))
+    return out
+
+
+def read_sample(idx, n, _while_reading=None):
+    """The number of active passages in the meaning index in folder idx and the text of n of them, spread evenly, read
+    as one consistent snapshot, or IndexBusy. It holds indexer.lock while it reads, so no build or running Lastbook
+    starts adding to the index meanwhile (Lastbook then just waits for its next turn), checks that no journal has
+    content, and checks afterwards that no file of the index changed during the read (a write that does not take the
+    lock: Lastbook opening the index, or switching its journal mode). Nothing is written to the folder; the lock is
+    taken through a read-only handle, and only when the lock file is already there."""
+    from contextlib import ExitStack
+    from engine.paths import ro_uri, try_lock, unlock
+    with ExitStack() as stack:
+        lock = idx / 'indexer.lock'
+        if lock.is_file():
+            f = stack.enter_context(open(lock, 'rb'))
             try:
                 try_lock(f)
             except OSError:
-                return 'a build or Lastbook is adding to the index right now (indexer.lock is held): wait for it or close it'
-            unlock(f)
-    return None
+                raise IndexBusy('a build or Lastbook is adding to the index right now (indexer.lock is held): '
+                                'wait for it or close it') from None
+            stack.callback(unlock, f)
+        busy = index_in_use(idx)
+        if busy:
+            raise IndexBusy(busy)
+        before = _signature(idx)
+        db = sqlite3.connect(ro_uri(idx / 'semantic.sqlite') + '&immutable=1', uri=True)
+        try:
+            ids = [r[0] for r in db.execute('SELECT id FROM chunk WHERE active=1 ORDER BY id')]
+            pick = ids[::max(1, len(ids) // n)][:n]
+            texts = [db.execute('SELECT text FROM chunk WHERE id=?', (i,)).fetchone()[0] for i in pick]
+        finally:
+            db.close()
+        if _while_reading:
+            _while_reading()
+        if _signature(idx) != before:
+            raise IndexBusy('the index changed while it was being read (Lastbook may have just started): try again')
+    return len(ids), texts
 
 
 def start_layer(retrieval, name):
@@ -166,24 +215,18 @@ def main():
     sys.path.insert(0, str(ROOT))
     import numpy as np
     import retrieval
-    from engine.paths import ro_uri
     if not retrieval.AVAILABLE:
         sys.exit('The meaning model is not in this data folder (derived/models/bge-small-en-v1.5), '
                  f'or onnxruntime could not load: {getattr(retrieval, "IMPORT_ERROR", "")}')
     db_path = retrieval.IDX / 'semantic.sqlite'
     if not db_path.is_file():
         sys.exit('No meaning index in this data folder (derived/index/semantic.sqlite). Pass --data or set LASTBOOK_DATA.')
-    busy = index_in_use(retrieval.IDX)
-    if busy:
-        sys.exit(f'Not measuring: {busy}.')
-    db = sqlite3.connect(ro_uri(db_path) + '&immutable=1', uri=True)
-    ids = [r[0] for r in db.execute('SELECT id FROM chunk WHERE active=1 ORDER BY id')]
-    if not ids:
+    try:
+        total, texts = read_sample(retrieval.IDX, a.n)
+    except IndexBusy as e:
+        sys.exit(f'Not measuring: {e}.')
+    if not total:
         sys.exit('The meaning index has no passages yet.')
-    total = len(ids)
-    pick = ids[::max(1, total // a.n)][:a.n]
-    texts = [db.execute('SELECT text FROM chunk WHERE id=?', (i,)).fetchone()[0] for i in pick]
-    db.close()
 
     offered = retrieval.ort.get_available_providers()
     layers = ['cpu'] + [name for name, p in retrieval.GPU_LAYERS if p in offered]

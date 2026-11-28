@@ -34,7 +34,7 @@ SERVED_FOLDERS=('documents','pages','videos','videos-external','transcripts','me
 try:from engine import safe_paths
 except ImportError:  # run as a script (python3 engine/library.py): the engine folder is on the path, not the project
  sys.path.insert(0,str(Path(__file__).resolve().parents[1]));from engine import safe_paths
-from engine.safe_paths import RESERVED_NAMES,real_path,parts_below,name_refused,segments_ok  # noqa: E402  (also used as library.segments_ok)
+from engine.safe_paths import RESERVED_NAMES,real_path,parts_below,name_refused,segments_ok,ro_uri  # noqa: E402  (also used as library.segments_ok)
 
 def load_remote_storage():
  """Videos this Mac has moved to other machines. That code stays in the library's own tools and is never packaged."""
@@ -237,7 +237,7 @@ def search(query,limit=25):
  terms=re.findall(r'[\w-]+',query,flags=re.UNICODE)
  if not terms:return []
  expression=' AND '.join('"'+t.replace('"','""')+'"' for t in terms)
- con=sqlite3.connect(DB.resolve().as_uri()+'?mode=ro',uri=True);con.row_factory=sqlite3.Row
+ con=sqlite3.connect(ro_uri(DB),uri=True);con.row_factory=sqlite3.Row
  rows=con.execute("SELECT doc_id,title,collection,category,path,page,snippet(pages,6,'[',']',' … ',42) AS excerpt,bm25(pages,0,5,2,1,0,0,1) AS score FROM pages WHERE pages MATCH ? ORDER BY score LIMIT ?",(expression,limit)).fetchall()
  con.close();return [dict(r) for r in rows]
 

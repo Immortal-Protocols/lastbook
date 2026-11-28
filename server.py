@@ -2197,6 +2197,111 @@ def lan_key_lock(kf):
             lastbook_paths.unlock(f)
 
 
+IS_WINDOWS = os.name == 'nt'   # one place to ask, so the Windows decisions can be tried on any system
+
+
+# The only accounts allowed to read the key file on Windows, besides the person running Lastbook:
+# the system itself and the Administrators group. SDDL spells them as short names or as SIDs.
+_SDDL_SIDS = {'SY': 'S-1-5-18', 'BA': 'S-1-5-32-544'}
+
+
+def sddl_is_private(sddl, user_sid):
+    """True if the file's access list (SDDL text) lets in only user_sid, SYSTEM and Administrators.
+    No access list at all means everyone; anything this cannot read counts as not private. Takes no key, only permissions."""
+    try:
+        if not sddl or not user_sid or 'D:' not in sddl:
+            return False
+        dacl = sddl.split('D:', 1)[1].split('S:', 1)[0]
+        body = dacl[dacl.find('('):] if '(' in dacl else ''
+        if not body.startswith('(') or not body.endswith(')'):
+            return False   # a NULL or empty list: no ACEs to show who is allowed (an empty list shuts everyone out, but cannot be told from a damaged one)
+        allowed = {user_sid.upper(), *_SDDL_SIDS.values()}
+        for ace in body[1:-1].split(')('):
+            f = ace.split(';')
+            if len(f) < 6:
+                return False
+            kind, who = f[0], f[5].strip().upper()
+            if kind in ('D', 'OD', 'XD'):
+                continue   # a refusal only narrows who gets in
+            if kind not in ('A', 'OA', 'XA'):
+                return False
+            if _SDDL_SIDS.get(who, who) not in allowed:
+                return False
+        return True
+    except Exception:
+        return False
+
+
+def _windows_key_private(kf):
+    """Ask Windows who may open kf (GetNamedSecurityInfo through ctypes, no other dependency) and judge it with sddl_is_private.
+    Any failure to find out, including a drive with no access lists such as exFAT or FAT, is not private."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        adv = ctypes.WinDLL('advapi32', use_last_error=True)
+        krn = ctypes.WinDLL('kernel32', use_last_error=True)
+        krn.LocalFree.argtypes = [ctypes.c_void_p]
+        krn.GetCurrentProcess.restype = wintypes.HANDLE
+        adv.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+        adv.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        adv.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        adv.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+                                              ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        adv.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
+                                                                             ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        token = wintypes.HANDLE()
+        if not adv.OpenProcessToken(krn.GetCurrentProcess(), 0x0008, ctypes.byref(token)):   # TOKEN_QUERY
+            return False
+        try:
+            n = wintypes.DWORD()
+            adv.GetTokenInformation(token, 1, None, 0, ctypes.byref(n))   # TokenUser: how big
+            buf = ctypes.create_string_buffer(n.value)
+            if not adv.GetTokenInformation(token, 1, buf, n, ctypes.byref(n)):
+                return False
+            sid_ptr = ctypes.c_void_p.from_buffer(buf).value   # TOKEN_USER begins with a pointer to the SID
+            s = ctypes.c_void_p()
+            if not adv.ConvertSidToStringSidW(sid_ptr, ctypes.byref(s)):
+                return False
+            user_sid = ctypes.wstring_at(s.value)
+            krn.LocalFree(s)
+        finally:
+            krn.CloseHandle(token)
+        sd = ctypes.c_void_p()
+        # SE_FILE_OBJECT = 1, DACL_SECURITY_INFORMATION = 4
+        if adv.GetNamedSecurityInfoW(str(kf), 1, 4, None, None, None, None, ctypes.byref(sd)) != 0:
+            return False
+        try:
+            out = ctypes.c_void_p()
+            if not adv.ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 4, ctypes.byref(out), None):
+                return False
+            sddl = ctypes.wstring_at(out.value)
+            krn.LocalFree(out)
+        finally:
+            krn.LocalFree(sd)
+        return sddl_is_private(sddl, user_sid)
+    except Exception:
+        return False
+
+
+def key_file_private(kf):
+    """True only if this is known to be readable by this user alone: no group or other mode bits on macOS and Linux
+    (a drive that cannot hold modes, such as exFAT or FAT, shows them stuck on), or the access list checked on Windows."""
+    if IS_WINDOWS:
+        return _windows_key_private(kf)
+    try:
+        return kf.stat().st_mode & 0o077 == 0
+    except OSError:
+        return False
+
+
+class KeyNotPrivate(Exception):
+    """The access key cannot be kept readable by this user only (and the system's own accounts), so none is made or used.
+    The text is for the person; callers may replace it with their own."""
+
+
+KEY_NOT_PRIVATE_TEXT = "The folder for the access key cannot keep it private."
+
+
 def _saved_key(kf):
     try:
         return kf.read_text(encoding='utf-8').strip()
@@ -2204,12 +2309,42 @@ def _saved_key(kf):
         return ''
 
 
+def require_private_folder(folder):
+    """Before any key or temporary key file exists: show that a file made in folder will be private, or raise KeyNotPrivate.
+    Writes only a probe with no content, removed again. A folder that cannot be shown private never sees a secret.
+    macOS and Linux: the folder is this user's and no one else can write in it, and a new file asked to be 0600 really is
+    (a drive with no mode bits, such as exFAT or FAT, shows every file open). Windows: the access list a new file inherits
+    in that folder lets in only this user, SYSTEM and Administrators (read from a probe, the way the key will be)."""
+    folder = Path(folder)
+    if not IS_WINDOWS:
+        st = folder.stat()
+        if st.st_uid != os.geteuid() or st.st_mode & 0o002:
+            raise KeyNotPrivate(KEY_NOT_PRIVATE_TEXT)
+    probe = folder / ('.lan-key-probe.' + secrets.token_hex(8))
+    fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.close(fd)
+        if not IS_WINDOWS:
+            try:
+                os.chmod(probe, 0o600)
+            except OSError:
+                raise KeyNotPrivate(KEY_NOT_PRIVATE_TEXT) from None
+        if not key_file_private(probe):
+            raise KeyNotPrivate(KEY_NOT_PRIVATE_TEXT)
+    finally:
+        probe.unlink(missing_ok=True)
+
+
 def lan_key(kf):
     """The key phones need, kept in kf. A missing or empty file gets a new key, written whole and readable by this user only:
     an empty key refuses every phone, and a key written first and locked down after is readable by others in between.
-    The app's Share switch and server.py --lan can start at once: the second waits and uses the key the first saved."""
+    The app's Share switch and server.py --lan can start at once: the second waits and uses the key the first saved.
+    Raises KeyNotPrivate, writing no key, if the folder cannot be shown to keep a new file private; and for a key that
+    is already there, if it cannot be made private (a key file this call made is then removed)."""
     key = _saved_key(kf)
+    made = False
     if not key:
+        require_private_folder(kf.parent)   # before the lock file, the temporary file or any key bytes exist
         with lan_key_lock(kf):
             key = _saved_key(kf)   # another start may have saved one while this one waited
             if not key:
@@ -2221,13 +2356,22 @@ def lan_key(kf):
                     with os.fdopen(fd, 'w', encoding='utf-8') as f:
                         f.write(key)
                     os.replace(tmp, kf)
+                    made = True
                 except BaseException:
                     Path(tmp).unlink(missing_ok=True)
                     raise
     # A reused key may come from an older version that wrote it readable by everyone on this computer.
-    # Windows has no such mode bits: there the file has the permissions of the folder it is in.
-    if os.name != 'nt' and kf.stat().st_mode & 0o077:
-        os.chmod(kf, 0o600)
+    # Windows has no mode bits: there the file has the permissions of the folder it is in, which is checked below.
+    try:
+        if not IS_WINDOWS and kf.stat().st_mode & 0o077:
+            os.chmod(kf, 0o600)
+        private = key_file_private(kf)
+    except OSError:
+        private = False   # chmod refused, as on exFAT and FAT
+    if not private:
+        if made:
+            kf.unlink(missing_ok=True)
+        raise KeyNotPrivate(KEY_NOT_PRIVATE_TEXT)
     return key
 
 

@@ -1326,6 +1326,138 @@ class LanKey(unittest.TestCase):
             self.assertEqual(p.read_text(encoding='utf-8'), synthetic)
         self.assertEqual(self.names(), sorted(['lan-key'] + [p.name for p in others]))
 
+    # --- private storage is shown BEFORE any key, temporary key file or lock file is made. Every key here is synthetic.
+    def stuck_open(self, name_part='.lan-key-probe.'):
+        """os.stat as a drive with no mode bits shows it: files made for the probe look open to everyone (exFAT, FAT)."""
+        real = os.stat
+        def fake(path, *a, **k):
+            r = real(path, *a, **k)
+            if name_part in str(path):
+                fields = list(r)
+                fields[0] = 0o100777
+                return os.stat_result(fields)
+            return r
+        return patch.object(server.os, 'stat', fake)
+
+    def assertRefusedBeforeAnyWrite(self, was):
+        """No temporary key file or lock file was made, no key was drawn, and the folder holds what it did before."""
+        with patch.object(server.tempfile, 'mkstemp', side_effect=AssertionError('a key file was started')) as mk, \
+             patch.object(server.secrets, 'token_urlsafe', side_effect=AssertionError('a key was drawn')) as tk, \
+             patch.object(server, 'lan_key_lock', side_effect=AssertionError('the lock file was made')) as lk:
+            with self.assertRaises(server.KeyNotPrivate):
+                server.lan_key(self.kf)
+        mk.assert_not_called(); tk.assert_not_called(); lk.assert_not_called()
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), was)   # also: the probe is gone
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_a_private_folder_is_accepted_and_the_probe_removed(self):
+        server.require_private_folder(self.dir)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), [])
+        key = server.lan_key(self.kf)
+        self.assertEqual(self.kf.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.names(), ['lan-key'])
+        self.assertEqual(server.lan_key(self.kf), key)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_modes_that_do_not_stick_are_refused_before_any_write(self):
+        for content in (None, ''):
+            with self.subTest(file='missing' if content is None else 'empty'):
+                self.kf.unlink(missing_ok=True)
+                if content is not None:
+                    self.kf.write_text(content)
+                with self.stuck_open():
+                    self.assertRefusedBeforeAnyWrite([] if content is None else ['lan-key'])
+                self.assertEqual(self.kf.read_text() if content is not None else '', content or '')
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_chmod_that_does_nothing_or_fails_is_refused_before_any_write(self):
+        with patch.object(server.os, 'chmod', side_effect=lambda *a, **k: None), self.stuck_open():
+            self.assertRefusedBeforeAnyWrite([])
+        with patch.object(server.os, 'chmod', side_effect=PermissionError('not permitted')):
+            self.assertRefusedBeforeAnyWrite([])
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_a_folder_anyone_can_write_in_is_refused_before_any_write(self):
+        # Someone else could swap the key file for their own, or read it once it is moved into place.
+        os.chmod(self.dir, 0o777)
+        self.addCleanup(os.chmod, self.dir, 0o700)
+        self.assertRefusedBeforeAnyWrite([])
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_a_folder_owned_by_someone_else_is_refused_before_any_write(self):
+        with patch.object(server.os, 'geteuid', return_value=os.geteuid() + 1):
+            self.assertRefusedBeforeAnyWrite([])
+
+    def test_a_windows_folder_with_a_broad_access_list_is_refused_before_any_write(self):
+        # The probe inherits what a new key file would; Windows says who may open it (decided by sddl_is_private).
+        with patch.object(server, 'IS_WINDOWS', True), patch.object(server, '_windows_key_private', return_value=False) as acl:
+            self.assertRefusedBeforeAnyWrite([])
+        self.assertEqual(acl.call_count, 1)
+        self.assertTrue(acl.call_args.args[0].name.startswith('.lan-key-probe.'))   # asked about the probe, not a key
+
+    def test_a_windows_folder_with_a_private_access_list_is_accepted(self):
+        with patch.object(server, 'IS_WINDOWS', True), patch.object(server, '_windows_key_private', return_value=True):
+            key = server.lan_key(self.kf)
+            self.assertEqual(server.lan_key(self.kf), key)
+        self.assertEqual(self.names(), ['lan-key'])
+
+    def test_a_windows_probe_is_removed_when_asking_fails(self):
+        with patch.object(server, 'IS_WINDOWS', True), patch.object(server, '_windows_key_private', side_effect=RuntimeError('x')):
+            with self.assertRaises(RuntimeError):
+                server.require_private_folder(self.dir)
+        self.assertEqual(sorted(p.name for p in self.dir.iterdir()), [])
+
+    def test_a_key_that_is_already_there_is_still_checked_afterwards(self):
+        self.kf.write_text('synthetic-reused-key', encoding='utf-8')
+        with patch.object(server, 'key_file_private', return_value=False):
+            with self.assertRaises(server.KeyNotPrivate):
+                server.lan_key(self.kf)
+        self.assertEqual(self.kf.read_text(), 'synthetic-reused-key')   # the person's file is not deleted
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_a_reused_key_that_chmod_cannot_tighten_is_refused(self):
+        self.kf.write_text('synthetic-reused-key', encoding='utf-8')
+        os.chmod(self.kf, 0o644)
+        with patch.object(server.os, 'chmod', side_effect=PermissionError('not permitted')):
+            with self.assertRaises(server.KeyNotPrivate):
+                server.lan_key(self.kf)
+
+    def test_a_key_made_here_is_removed_if_it_turns_out_not_private(self):
+        real = server.key_file_private
+        with patch.object(server, 'key_file_private', side_effect=lambda f: real(f) if '.lan-key-probe.' in str(f) else False):
+            with self.assertRaises(server.KeyNotPrivate):
+                server.lan_key(self.kf)
+        self.assertEqual(self.names(), [])
+
+    # --- the Windows decision on an access list (SDDL text from the system; mocked here)
+    USER = 'S-1-5-21-1000-2000-3000-1001'
+
+    def test_windows_acl_only_user_system_admins_is_private(self):
+        for sddl in (
+            f'D:PAI(A;;FA;;;{self.USER})(A;;FA;;;SY)(A;;FA;;;BA)',
+            f'D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;{self.USER})',
+            f'D:PAI(A;;FA;;;S-1-5-18)(A;;FA;;;S-1-5-32-544)(A;;FA;;;{self.USER})',
+            f'D:AI(A;ID;FA;;;{self.USER})(A;ID;FA;;;SY)(A;ID;FA;;;BA)(D;;FR;;;WD)',   # a refusal for Everyone only narrows
+        ):
+            with self.subTest(sddl=sddl):
+                self.assertTrue(server.sddl_is_private(sddl, self.USER))
+
+    def test_windows_acl_with_anyone_else_is_not_private(self):
+        for who in ('WD', 'BU', 'AU', 'IU', 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-21-1000-2000-3000-1002', 'CO', 'OW'):
+            sddl = f'D:PAI(A;;FA;;;{self.USER})(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;{who})'
+            with self.subTest(who=who):
+                self.assertFalse(server.sddl_is_private(sddl, self.USER))
+
+    def test_windows_acl_that_cannot_be_read_is_not_private(self):
+        for sddl in ('', None, 'O:BAG:SY', 'D:', 'D:NO_ACCESS_CONTROL', 'D:(A;;FA;;SY)', 'D:(X;;FA;;;SY)', 'D:((A;;FA;;;SY'):
+            with self.subTest(sddl=sddl):
+                self.assertFalse(server.sddl_is_private(sddl, self.USER))
+        self.assertFalse(server.sddl_is_private(f'D:(A;;FA;;;{self.USER})', None))
+
+    @unittest.skipIf(os.name == 'nt', 'asks Windows')
+    def test_windows_access_list_that_cannot_be_asked_is_not_private(self):
+        self.assertFalse(server._windows_key_private(self.dir))
+
 class NothingGoesOut(unittest.TestCase):
     """The shells cannot run here on both systems, so what must be gone from them is checked in their source."""
 

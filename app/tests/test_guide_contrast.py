@@ -78,6 +78,47 @@ class Sheet:
         dark = self.css.index('/* dark mode: the guide colours are dark inks')
         self.dark = self.css[dark:self.css.index('\n}', dark)]
 
+    def raw_tokens(self, opening):
+        """All custom property declarations in the block starting with `opening`, as {name: value}."""
+        start = self.css.index(opening)
+        body = self.css[start + len(opening):self.css.index('}', start)]
+        return {k: v.strip() for k, v in re.findall(r'--([\w-]+):([^;]+)', body)}
+
+    def resolved_looks(self):
+        """Each look's raw custom property table (including var() and color-mix() tokens)."""
+        blocks = [
+            ('Mac light', False, [':root{']),
+            ('Mac dark', True, [':root{', '@media (prefers-color-scheme:dark){:root{']),
+            ('Windows light', False, [':root{', 'html.plat-win{']),
+            ('Windows dark', True, [':root{', '@media (prefers-color-scheme:dark){:root{', 'html.plat-win{', '@media (prefers-color-scheme:dark){html.plat-win{']),
+        ]
+        out = []
+        for name, dark, openings in blocks:
+            raw = {}
+            for op in openings:
+                raw.update(self.raw_tokens(op))
+            out.append((name, dark, raw))
+        return out
+
+    def resolve_token(self, value, raw):
+        value = value.strip()
+        mix = re.fullmatch(r'color-mix\(in (oklab|srgb),([^,]+) (\d+)%,(.+)\)', value)
+        if mix:
+            a = self.resolve_token(mix.group(2), raw)
+            b = self.resolve_token(mix.group(4), raw)
+            return (mix_oklab if mix.group(1) == 'oklab' else mix_srgb)(a, int(mix.group(3)) / 100, b)
+        var = re.fullmatch(r'var\(--([\w-]+)(?:,([^)]+))?\)', value)
+        if var:
+            key, fallback = var.group(1), var.group(2)
+            if key in raw:
+                return self.resolve_token(raw[key], raw)
+            if fallback is not None:
+                return self.resolve_token(fallback, raw)
+            raise AssertionError(f'unresolved token --{key}')
+        if len(value) == 4 and value.startswith('#'):
+            value = '#' + ''.join(c * 2 for c in value[1:])
+        return linear(value)
+
     def tokens(self, opening):
         """The colour tokens of the block that starts with `opening`, as {name: '#rrggbb'}."""
         start = self.css.index(opening)
@@ -171,6 +212,25 @@ class ToolbarSearchFocus(unittest.TestCase):
         for look, _, tok in s.looks()[:2]:
             with self.subTest(look=look):
                 self.assertGreaterEqual(contrast(linear(tok['focus']), linear(tok['bg'])), MARK)
+
+
+class SourceCountContrast(unittest.TestCase):
+    def test_source_count_contrast_across_all_four_looks(self):
+        """The 12px source-count badge must meet WCAG AA 4.5:1 on its fill across Mac/browser and Windows, light and dark."""
+        s = Sheet()
+        body = s.rule('.source-count')
+        fg_val = re.search(r'(?:^|;)color:([^;]+)', body).group(1).strip()
+        bg_val = re.search(r'(?:^|;)background:([^;]+)', body).group(1).strip()
+        for look, _, raw in s.resolved_looks():
+            with self.subTest(look=look):
+                fg = s.resolve_token(fg_val, raw)
+                bg = s.resolve_token(bg_val, raw)
+                self.assertGreaterEqual(contrast(fg, bg), TEXT)
+        # Guard: var(--accent) on var(--accent-soft) fell under 4.5:1 in both light looks.
+        for look, dark, raw in s.resolved_looks():
+            if not dark:
+                with self.subTest(guard=look):
+                    self.assertLess(contrast(s.resolve_token('var(--accent)', raw), s.resolve_token('var(--accent-soft)', raw)), TEXT)
 
 
 if __name__ == '__main__':

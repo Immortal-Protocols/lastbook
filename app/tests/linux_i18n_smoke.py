@@ -9,11 +9,22 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 
 import linux_at
 import pyatspi
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import i18n_native  # noqa: E402  the generated catalogue the app itself reads
+
+
+def spanish(key):
+    """The es-419 catalogue text for a key; fails if it is missing or still the English text."""
+    value, english = i18n_native.lookup(key, 'es-419'), i18n_native.lookup(key, 'en')
+    assert isinstance(value, str) and value and value != english, f'no Spanish text for {key}'
+    return value
 
 
 def key(*keys):
@@ -72,6 +83,28 @@ def press(proc, name):
     assert result['ok'], result
 
 
+def showing_names(proc):
+    return [linux_at.words(n) for n in children(proc) if n.get('showing')]
+
+
+def check_native_menu(proc, item_key):
+    """Open the header bar menu by its translated tooltip and wait for a translated item to be on screen."""
+    item, menu = spanish(item_key), spanish('native.menu.menu')
+    wait_text(proc, menu)
+    result = linux_at.press(children(proc), menu, {pyatspi.ROLE_TOGGLE_BUTTON})
+    assert result and result['ok'], result
+    try:
+        wait_for(lambda: any(item in w for w in showing_names(proc)), f'native menu item {item!r} not shown')
+    except AssertionError:
+        print('\n'.join(showing_names(proc)), flush=True)
+        raise
+    english = i18n_native.lookup(item_key, 'en')
+    assert not any(english in w for w in showing_names(proc)), f'native menu still shows {english!r}'
+    key('Escape')
+    wait_for(lambda: not any(item in w for w in showing_names(proc)), 'native menu did not close')
+    return item
+
+
 def quit_app(proc):
     key('ctrl+q')
     proc.wait(timeout=12)
@@ -102,14 +135,14 @@ def run(tmp):
         wait_text(proc, 'Configuración inicial de Lastbook')
         assert json.loads(path.read_text(encoding='utf-8')) == {'language': 'es-419'}
         print('PASS: first-run Spanish save in the installed WebView', flush=True)
-        press(proc, 'Choose an existing library folder')
+        press(proc, spanish('setup.chooseExistingFolder'))
+        # The GTK chooser was built before the switch, so this process still titles it in English until restart.
         wait_for(lambda: subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', '^Choose a folder$'],
                                         capture_output=True).returncode == 0, 'GTK chooser did not appear')
         key('ctrl+l')
         subprocess.run(['xdotool', 'type', '--', str(library.parent)], check=True)
         key('Return')
-        wait_text(proc, 'Open the library')
-        press(proc, 'Open the library')
+        press(proc, spanish('setup.openLibrary'))
         wait_text(proc, 'Guías')
         assert json.loads(path.with_name('settings.json').read_text(encoding='utf-8')) == {'library': str(library)}
         print('PASS: Setup used an existing local library and relaunched into Spanish', flush=True)
@@ -122,6 +155,8 @@ def run(tmp):
         wait_text(proc, 'Buscar en la biblioteca')
         assert json.loads(path.read_text(encoding='utf-8')) == {'language': 'es-419'}
         print('PASS: restart with a new WebView profile and different library', flush=True)
+        item = check_native_menu(proc, 'native.menu.quitLastbook')
+        print(f'PASS: native menu is in Spanish after restart ({item})', flush=True)
         press(proc, 'Ajustes')
         wait_text(proc, 'Biblioteca e IA local')
         select(proc, 'Idioma de la interfaz', False)

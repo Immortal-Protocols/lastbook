@@ -21,7 +21,9 @@ a third, in both directions, and how they should be corrected is not known from 
 
 Nothing is written to the data folder. The index is read as immutable, so SQLite does not touch its -wal and -shm files
 either; for that reason the tool first checks that no build or running Lastbook is writing to it, and stops if one is.
-The printed table and the JSON hold no paths. Close other heavy programs first; the CPU layer uses half the logical
+The printed table and the JSON hold no paths: when a layer cannot start they say only which layer and the kind of error
+(RuntimeError, say). The full message, which can name folders on this computer, goes to the error output (stderr) only,
+for you to read; it is not part of the report. Close other heavy programs first; the CPU layer uses half the logical
 cores, as the build does.
 """
 
@@ -59,6 +61,48 @@ def index_in_use(idx):
                 return 'a build or Lastbook is adding to the index right now (indexer.lock is held): wait for it or close it'
             unlock(f)
     return None
+
+
+def start_layer(retrieval, name):
+    """An Embedder on layer name, as the build starts it, or (None, a summary safe to share). Error messages can hold
+    local paths (a missing library, the model's folder), so the summary keeps only the kind of error; the message itself,
+    and the Embedder's own lines about falling back, go to stderr and never into the table or the JSON."""
+    import contextlib
+    os.environ['LASTBOOK_EMBED_DEVICE'] = name
+    want = 'CPUExecutionProvider' if name == 'cpu' else dict(retrieval.GPU_LAYERS)[name]
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            emb = retrieval.Embedder(gpu=True)
+    except Exception as e:
+        print(f'{name}: {type(e).__name__}: {e} (not in the report)', file=sys.stderr, flush=True)
+        return None, f'could not start ({type(e).__name__})'
+    if emb.provider != want:
+        return None, f'did not start (ran on {emb.provider} instead)'
+    return emb, None
+
+
+def report(info, rest, rows, json_path=None):
+    """Print the shareable table and, with json_path, write the same results as JSON."""
+    print(f'\n{info["os"]}, {info["cpu"] or info["machine"]} ({info["logical_cores"]} logical cores)'
+          f'{", " + info["gpu"] if info["gpu"] else ""}; {info["onnxruntime"]}; {info["passages"]} of '
+          f'{info["index_passages"]} passages, batch {info["batch"]}\n')
+    if rest:
+        print(f'Rest of the build (reading, cutting into passages, writing), from {rest["documents_sampled"]} of '
+              f'{rest["documents"]} documents: {rest["ms_per_passage"]} ms a passage, about {rest["estimate_min"]} min '
+              'for the whole index, the same on every layer.\n')
+    print('| Layer | Passages/s | Model step (est.) | Whole build (est.) | Lowest cosine vs CPU | Median | Nearest same | 10 nearest overlap |')
+    print('|---|---|---|---|---|---|---|---|')
+    for r in rows:
+        if 'error' in r:
+            print(f'| {r["layer"]} | {r["error"]} | | | | | | |'); continue
+        c = (f'{r["cos_min"]:.6f} | {r["cos_median"]:.6f} | {r["nearest_same"]:.1%} | {r["top10_overlap"]:.1%}'
+             if 'cos_min' in r else '(reference) | | |')
+        b = f'{r["build_estimate_min"]} min' if r['build_estimate_min'] is not None else ''
+        print(f'| {r["layer"]} | {r["passages_per_s"]} | {r["model_step_estimate_min"]} min | {b} | {c} |')
+    print(f'\n{NOTE}')
+    if json_path:
+        Path(json_path).write_text(json.dumps({'system': info, 'rest_of_build': rest, 'layers': rows, 'note': NOTE},
+                                              indent=1), encoding='utf-8')
 
 
 def rest_of_build(retrieval, n_docs):
@@ -156,14 +200,9 @@ def main():
 
     rows, ref = [], None
     for name in layers:
-        os.environ['LASTBOOK_EMBED_DEVICE'] = name
-        try:
-            emb = retrieval.Embedder(gpu=True)
-        except Exception as e:
-            rows.append({'layer': name, 'error': f'{type(e).__name__}: {e}'}); continue
-        want = 'CPUExecutionProvider' if name == 'cpu' else dict(retrieval.GPU_LAYERS)[name]
-        if emb.provider != want:
-            rows.append({'layer': name, 'error': f'did not start (got {emb.provider})'}); continue
+        emb, err = start_layer(retrieval, name)
+        if err:
+            rows.append({'layer': name, 'error': err}); print(json.dumps(rows[-1]), flush=True); continue
         emb.embed(texts[:a.batch])
         t0 = time.perf_counter()
         v = np.vstack([emb.embed(texts[i:i + a.batch]) for i in range(0, len(texts), a.batch)])
@@ -186,25 +225,7 @@ def main():
         rows.append(row)
         print(json.dumps(row), flush=True)
 
-    print(f'\n{info["os"]}, {info["cpu"] or info["machine"]} ({info["logical_cores"]} logical cores)'
-          f'{", " + a.gpu if a.gpu else ""}; {info["onnxruntime"]}; {len(texts)} of {total} passages, batch {a.batch}\n')
-    if rest:
-        print(f'Rest of the build (reading, cutting into passages, writing), from {rest["documents_sampled"]} of '
-              f'{rest["documents"]} documents: {rest["ms_per_passage"]} ms a passage, about {rest_min} min for the whole '
-              'index, the same on every layer.\n')
-    print('| Layer | Passages/s | Model step (est.) | Whole build (est.) | Lowest cosine vs CPU | Median | Nearest same | 10 nearest overlap |')
-    print('|---|---|---|---|---|---|---|---|')
-    for r in rows:
-        if 'error' in r:
-            print(f'| {r["layer"]} | {r["error"]} | | | | | | |'); continue
-        c = (f'{r["cos_min"]:.6f} | {r["cos_median"]:.6f} | {r["nearest_same"]:.1%} | {r["top10_overlap"]:.1%}'
-             if 'cos_min' in r else '(reference) | | |')
-        b = f'{r["build_estimate_min"]} min' if r['build_estimate_min'] is not None else ''
-        print(f'| {r["layer"]} | {r["passages_per_s"]} | {r["model_step_estimate_min"]} min | {b} | {c} |')
-    print(f'\n{NOTE}')
-    if a.json:
-        Path(a.json).write_text(json.dumps({'system': info, 'rest_of_build': rest, 'layers': rows, 'note': NOTE}, indent=1),
-                                encoding='utf-8')
+    report(info, rest, rows, a.json)
 
 
 if __name__ == '__main__':

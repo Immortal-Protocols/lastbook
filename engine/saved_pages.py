@@ -52,8 +52,11 @@ _DIV = re.compile(rb'<div\b[^>]*>', re.I)
 _IS_GALLERY = re.compile(rb"""\bclass=["'][^"']*\bimage-gallery\b""", re.I)
 _BASE_URL = re.compile(rb"""\bdata-base-url=["']([^"']*)["']""", re.I)
 _HREF = re.compile(rb"""\bhref=["']([^"']+)["']""", re.I)
-_TRACK = re.compile(rb'<track\b[^>]*>', re.I)
 _TRACK_SRC = re.compile(rb"""\bsrc=["']([^"'>]+\.vtt)["']""", re.I)
+# Every tag, as a browser reads it: a comment (<!--> and <!---> are whole ones), the text of a script, style and the like, and a quoted value
+# (a quote opens one only after "=") are skipped, so a player's tag in them is not counted. Possessive, so a tag that never ends is read once.
+_PLAYER = re.compile(rb'''<!--(?:-?>|.*?(?:--!?>|\Z))|<(script|noscript|style|title|textarea|xmp|noembed|noframes|iframe)(?=[\s/>]).*?(?:</\1\s*>|\Z)'''
+                     rb'''|<(/?)([a-z][^\s/>]*+)(?>[^>=]++|=\s*+(?>"[^"]*+"|'[^']*+'|[^\s>]*+))*+>''', re.I | re.S)
 _TAG = re.compile(r'<[^>]+>')
 # A saved spreadsheet whose rows name their cells and hold nothing. The largest page in the library is 99.7% these: a million table rows, which no web view can lay out
 # within its memory limit, around 150 KB of real content.
@@ -374,6 +377,18 @@ def transcript_text(vtt):
     return ' '.join(out)
 
 
+def _nest(open_, m):
+    """Follow one tag as a browser does for players: an end tag closes the innermost open player of its name. True for a player's tag."""
+    name = (m.group(3) or b'').lower()
+    if name not in (b'video', b'audio'):
+        return False
+    if not m.group(2):
+        open_.append(name)
+    elif name in open_:
+        del open_[len(open_) - 1 - open_[::-1].index(name):]
+    return True
+
+
 def rewrite(data, read_local=None):
     """data: a saved page's bytes. read_local(src) gives the bytes of a file the page names, or None. Nothing here adds a script or an address outside the library."""
     if b'\0' in data[:512]:   # UTF-16: none of this would match, and the style block would break it
@@ -387,18 +402,30 @@ def rewrite(data, read_local=None):
     data = _ANCHOR.sub(_anchor, data[:end]) + data[end:]
     data = _galleries(data)
     data = _drawers(data)
-    track = None
+    track, open_ = None, []   # open_: the players open at each tag, as the browser nests them
     if b'<track' in data.lower():
-        end = _upto(data)
-        for t in _TRACK.finditer(data, 0, end):
-            track = _TRACK_SRC.search(t.group(0)) if len(t.group(0)) <= MAX_TAG else None
-            if track:
-                break
+        for t in _PLAYER.finditer(data, 0, _upto(data)):
+            if (t.group(3) or b'').lower() == b'track' and not t.group(2):
+                track = _TRACK_SRC.search(t.group(0)) if len(t.group(0)) <= MAX_TAG else None
+                if track:
+                    break
+            else:
+                _nest(open_, t)
     vtt = read_local(track.group(1).decode('utf-8', 'replace')) if track and read_local else None
     if vtt:
         block = b'<details class="lb-transcript" open><summary>Transcript</summary><p>' + html.escape(transcript_text(vtt)).encode() + b'</p></details>'
         i = data.find(b'video-tab-content-section')
-        i = data.find(b'>', i) + 1 if i >= 0 else data.find(b'</video>') + 8
+        if i >= 0:
+            i = data.find(b'>', i) + 1
+        else:   # after every player open around the captions (nested ones too, <audio> too, any case)
+            i = None
+            for m in _PLAYER.finditer(data, t.end()):
+                if _nest(open_, m) and m.group(2) and not open_:
+                    i = m.end()
+                    break
+            if i is None:   # never closed: close them first, or the browser keeps the transcript inside, hidden as fallback content
+                i = len(data)
+                block = b''.join(b'</' + name + b'>' for name in reversed(open_)) + block
         data = data[:i] + block + data[i:]
     end = _upto(data)
     m = _HEAD.search(data, 0, end) or _DOCTYPE.search(data, 0, end)

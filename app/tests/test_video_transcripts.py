@@ -338,6 +338,49 @@ class VideoTranscripts(unittest.TestCase):
         result = saved_pages.rewrite(page, lambda src: vtt if src == 'captions.vtt' else None)
         self.assertIn(b'<p>The label reads 12 litres.</p>', result)
 
+    def test_saved_transcript_goes_after_its_player_whatever_the_player(self):
+        from html.parser import HTMLParser
+
+        class Open(HTMLParser):   # the players still open where the transcript starts: a browser hides what is inside one
+            def __init__(self):
+                super().__init__()
+                self.open, self.at, self.noscript = [], None, False
+            def handle_starttag(self, tag, attrs):
+                self.noscript |= tag == 'noscript'   # text to a browser that runs scripts, though not to this parser
+                if tag in ('video', 'audio') and not self.noscript:
+                    self.open.append(tag)
+                if tag == 'details' and self.at is None:
+                    self.at = list(self.open)
+            def handle_endtag(self, tag):   # as a browser does: the innermost open player of that name, and any inside it
+                self.noscript &= tag != 'noscript'
+                if tag in self.open and not self.noscript:
+                    del self.open[len(self.open) - 1 - self.open[::-1].index(tag):]
+        vtt = b'WEBVTT\n\n00:01.000 --> 00:02.000\nhello\n'
+        for page in (b'<!DOCTYPE html><html><body><audio controls><track src="a.vtt"></audio><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><VIDEO><TRACK SRC="a.vtt"></VIDEO><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><video><track src="a.vtt"></body></html>',
+                     b'<!DOCTYPE html><html><body><video><track src="a.vtt"><!-- old </video> --></video><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><video><track src="a.vtt"><audio src="b.mp3"></audio></body></html>',
+                     b'<!DOCTYPE html><html><body><video><track src="a.vtt"><video src="b.mp4"></video></video><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><video><video><track src="a.vtt"></video></video><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><!-- <track src="old.vtt"> --><video><track src="a.vtt"></video><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><script>var t = "<video autoplay>";</script><video><track src="a.vtt"></video><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><style-guide>colors</style-guide><video><track src="a.vtt"></video><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><div data-tpl="<audio controls>"></div><video><track src="a.vtt"></video><p>after</p></body></html>',
+                     b'<!DOCTYPE html><html><body><!--><video><track src="a.vtt"></video><p>after</p><!-- x --></body></html>',
+                     b"<!DOCTYPE html><html><body><img alt=don't src=x.png><video><track src='a.vtt'><img alt=won't></video><p>after</p><p>it's</p></body></html>",
+                     b'<!DOCTYPE html><html><body><pre>if a<b "x</pre><noscript><video src=x></noscript><video><track src="a.vtt"></video><p>after</p><p>"</p></body></html>'):
+            with self.subTest(page=page):
+                result = saved_pages.rewrite(page, lambda src: vtt if src == 'a.vtt' else None)
+                self.assertTrue(result.startswith(b'<!DOCTYPE html>' + saved_pages.CSS), result[:40])
+                self.assertIn(b'<p>hello</p></details>', result)
+                if b'<!-->' not in page:   # some Pythons read <!--> as an open comment, as browsers don't; the placement check below covers it
+                    parsed = Open()
+                    parsed.feed(result.decode())
+                    self.assertEqual(parsed.at, [], result)
+                if b'after' in page:   # right after the player, not at the end of the page
+                    self.assertRegex(result, rb'(?i)</(video|audio)><details class="lb-transcript".*</details><p>after')
+
     def test_trailing_whitespace_does_not_repeat_saved_course_caption(self):
         page = b'<html><body><video><track src="captions.vtt"></video></body></html>'
         expected = 'hello everyone today we compare water filters'

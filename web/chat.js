@@ -641,7 +641,18 @@ const Chat = (() => {
         m.error = citationWarning(m);
       }
       else if (ev.error === 'model_unavailable') { m.offline = true; m.error = ev.text }
-      else { m.error = ev.text; if (ev.sources) { if (m.content) { if (!m.sources?.length) m.sources = ev.sources } else m.fallback = ev.sources.slice(0, 8) } }
+      else {
+        m.error = ev.text;
+        if (ev.answer != null) m.content = ev.answer;
+        if (ev.verified_notice) m.verifiedNotice = ev.verified_notice;
+        if (Array.isArray(ev.verified_sources)) {
+          m.cited = ev.verified_sources;
+          if (Array.isArray(ev.consulted)) m.consulted = ev.consulted;
+          if (Array.isArray(ev.invalid)) m.invalid = ev.invalid;
+        } else if (ev.sources) {
+          if (m.content) { if (!m.sources?.length) m.sources = ev.sources } else m.fallback = ev.sources.slice(0, 8);
+        }
+      }
     }
     else if (ev.type === 'stopped') m.stopped = true;
   }

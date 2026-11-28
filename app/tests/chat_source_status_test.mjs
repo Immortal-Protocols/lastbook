@@ -106,4 +106,18 @@ await stalled.chat.send('How do I boil water?');
 const stallMsg = stalled.chat.saved()[0].messages[1];
 assert.equal(stallMsg.cited.length, 1);
 assert.equal(stallMsg.fallback, undefined);
+// Output-limit error carrying explicit verified_sources never promotes omitted sources into clickable citations.
+const truncated = controller('[]', [
+  { type: 'sources', sources: [noticePage, usedPage] },
+  { type: 'delta', text: 'Partial step [S2].' },
+  { type: 'error', error: 'output_limit', text: 'The local AI reached its answer length limit.',
+    answer: 'Partial step [S2].', sources: [noticePage, usedPage], verified_sources: [usedPage], consulted: [noticePage], invalid: [] },
+]);
+await truncated.chat.send('How do I boil water?');
+const truncMsg = truncated.chat.saved()[0].messages[1];
+assert.deepEqual(Array.from(truncMsg.cited, s => s.key), ['S2']);
+assert.deepEqual(Array.from(truncMsg.consulted, s => s.key), ['S1']);
+const truncHtml = truncated.chat.botHtml(truncMsg, 1);
+assert.match(truncHtml, /data-key="S2"/);
+assert.doesNotMatch(truncHtml, /data-key="S1"/);
 console.log('Verified notice links, incomplete draft persistence, copy/export text, two-turn links, error source retention and later history passed.');

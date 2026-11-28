@@ -276,5 +276,59 @@ class CurrentEvidence(unittest.TestCase):
         self.assertEqual(turn2['type'], 'done')
         self.assertEqual([(s['key'], s['doc_id'], s['page']) for s in turn2['sources']], [('S1', 'b', 5)])
 
+    def test_output_limit_validates_partial_citations_against_fitted_evidence(self):
+        # Local path: S1 is omitted by _fit_prompt while S2 survives; citing [S1] before hitting output_limit must emit invalid_citations.
+        page_a = ('Large evidence A with conditions. ' * 210).strip()
+        page_b = 'Complete evidence B with its limiting condition.'
+
+        def run_local(partial_text):
+            seen = []
+
+            def generate(segs, max_tokens, cancelled, write, **kwargs):
+                seen.append(''.join(text for text, _ in segs))
+                if len(seen) == 1:
+                    llm_local.CTX = 12000
+                    write('<|tool_call>call:read_pages{doc_id:<|"|>b<|"|>,pages:[1]}<tool_call|>')
+                    return {'reason': 'eog'}
+                write(partial_text)
+                raise llm_local.GenerationError('Reached length limit.', 'output_limit', 11)
+
+            local = mock.Mock(available=lambda: True, ensure_running=lambda *a, **kw: None)
+            local.generate.side_effect = generate
+            with (mock.patch.object(assistant, 'LOCAL', local), mock.patch.object(llm_local, 'CTX', 24000),
+                  mock.patch.object(llm_local, 'size_of', side_effect=lambda segs: sum(len(t) for t, _ in segs)),
+                  mock.patch.object(assistant, '_page_body', side_effect=lambda r, p: page_a if r['id'] == 'a' else page_b)):
+                return seen, self.chat(about='doc:a:1')[-1]
+
+        seen, final = run_local('Step 1 from omitted page [S1] and kept page [S2].')
+        self.assertEqual(len(seen), 2)
+        self.assertIn('Evidence omitted', seen[1])
+        self.assertEqual(final['type'], 'error')
+        self.assertEqual(final['error'], 'invalid_citations')
+        self.assertEqual(final['reason'], 'output_limit')
+        self.assertEqual(final['invalid'], ['S1'])
+        self.assertEqual([s['key'] for s in final['verified_sources']], ['S2'])
+        self.assertEqual([s['key'] for s in final['consulted']], ['S1'])
+
+        # Local path: citing only exposed [S2] on output_limit returns verified_sources=[S2] so omitted S1 is never linked.
+        _, valid_partial = run_local('Partial answer citing only kept page [S2].')
+        self.assertEqual(valid_partial['type'], 'error')
+        self.assertEqual(valid_partial['error'], 'output_limit')
+        self.assertEqual(valid_partial['invalid'], [])
+        self.assertEqual([s['key'] for s in valid_partial['verified_sources']], ['S2'])
+        self.assertEqual([s['key'] for s in valid_partial['consulted']], ['S1'])
+
+        # HTTP path: source omitted by _bounded_source cannot be cited on finish_reason='length'.
+        oversized = 'Long complete page and its conditions. ' * 300
+        with (mock.patch.object(assistant, 'hybrid', return_value=[self.hit(self.catalogue['a'])]),
+              mock.patch.object(assistant, '_page_body', return_value=oversized),
+              mock.patch.object(assistant, 'model_open', return_value=stream(packet({'content': 'Partial step [S1].'}, 'length'), '[DONE]'))):
+            http_partial = self.chat()[-1]
+        self.assertEqual(http_partial['type'], 'error')
+        self.assertEqual(http_partial['error'], 'invalid_citations')
+        self.assertEqual(http_partial['reason'], 'output_limit')
+        self.assertEqual(http_partial['invalid'], ['S1'])
+        self.assertEqual(http_partial['verified_sources'], [])
+
 if __name__ == '__main__':
     unittest.main()

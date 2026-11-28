@@ -534,7 +534,7 @@
     b.disabled = true;
     const p = (cur() || {}).switch_problem || {};
     const r = await call('restart', { switch: p.switch }).catch(e => ({ error: e.message }));
-    if (r && (r.code === 'unfinished' || r.code === 'changed')) {   // the screen was out of date: show what is there now
+    if (r && (r.code === 'unfinished' || r.code === 'changed' || r.code === 'nothing')) {   // the screen was out of date (a download not finished, the switch replaced or gone): show what is there now
       S = await call('state').catch(() => S); manageView(); const n = $('#switchNote'); if (n) { n.tabIndex = -1; n.focus() } return;
     }
     if (!r || r.error) { b.disabled = false; note = (r && r.error) || 'Lastbook could not restart. Close it and open it again.'; noteOk = false; manageView(); return }

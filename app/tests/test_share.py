@@ -614,41 +614,13 @@ class ShareKeyPrivate(unittest.TestCase):
                 server.load_lan_key()
         self.assertNotIsInstance(cm.exception, server.KeyNotPrivate)
 
-    # --- Windows: who may open the file (SDDL text from the system; mocked here)
-    USER = 'S-1-5-21-1000-2000-3000-1001'
-
-    def test_windows_acl_only_user_system_admins_is_private(self):
-        for sddl in (
-            f'D:PAI(A;;FA;;;{self.USER})(A;;FA;;;SY)(A;;FA;;;BA)',
-            f'D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;{self.USER})',
-            'D:PAI(A;;FA;;;S-1-5-18)(A;;FA;;;S-1-5-32-544)(A;;FA;;;%s)' % self.USER,
-            f'D:AI(A;ID;FA;;;{self.USER})(A;ID;FA;;;SY)(A;ID;FA;;;BA)(D;;FR;;;WD)',   # a refusal for Everyone only narrows
-        ):
-            with self.subTest(sddl=sddl):
-                self.assertTrue(server.sddl_is_private(sddl, self.USER))
-
-    def test_windows_acl_with_anyone_else_is_not_private(self):
-        for who in ('WD', 'BU', 'AU', 'IU', 'S-1-1-0', 'S-1-5-32-545', 'S-1-5-21-1000-2000-3000-1002', 'CO', 'OW'):
-            sddl = f'D:PAI(A;;FA;;;{self.USER})(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;{who})'
-            with self.subTest(who=who):
-                self.assertFalse(server.sddl_is_private(sddl, self.USER))
-
-    def test_windows_acl_that_cannot_be_read_is_not_private(self):
-        for sddl in ('', None, 'O:BAG:SY', 'D:', 'D:NO_ACCESS_CONTROL', 'D:(A;;FA;;SY)', 'D:(X;;FA;;;SY)', 'D:((A;;FA;;;SY'):
-            with self.subTest(sddl=sddl):
-                self.assertFalse(server.sddl_is_private(sddl, self.USER))
-        self.assertFalse(server.sddl_is_private(f'D:(A;;FA;;;{self.USER})', None))
-
-    def test_windows_access_list_that_cannot_be_asked_is_not_private(self):
-        # Off Windows there is no such call, and on a drive with no access lists the call fails: both count as not private.
-        if os.name != 'nt':
-            self.assertFalse(server._windows_key_private(self.kf))
+    # (the Windows decision on an access list is tested with the helper: test_bridge.LanKey)
 
     def test_windows_uses_the_access_list_not_modes(self):
-        with mock.patch.object(server.os, 'name', 'nt'), mock.patch.object(server, '_windows_key_private', return_value=True) as w:
+        with mock.patch.object(server, 'IS_WINDOWS', True), mock.patch.object(server, '_windows_key_private', return_value=True) as w:
             self.assertTrue(server.key_file_private(self.kf))
             w.assert_called_once_with(self.kf)
-        with mock.patch.object(server.os, 'name', 'nt'), mock.patch.object(server, '_windows_key_private', return_value=False):
+        with mock.patch.object(server, 'IS_WINDOWS', True), mock.patch.object(server, '_windows_key_private', return_value=False):
             self.assertFalse(server.key_file_private(self.kf))
 
     # --- the Share switch
@@ -706,6 +678,72 @@ class ShareKeyPrivate(unittest.TestCase):
         with self.refused_start(), contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             share.start()
         self.assertNotIn(self.FAKE, out.getvalue())
+
+
+    # --- a folder that cannot be shown private: nothing is written and nothing listens, from either entry point
+    def folder_refusals(self):
+        """Two folders that cannot be shown private: one with no mode bits (exFAT, FAT), one with a broad Windows access list."""
+        real = os.stat
+        def open_to_all(path, *a, **k):
+            r = real(path, *a, **k)
+            if '.lan-key-probe.' in str(path):
+                f = list(r); f[0] = 0o100777
+                return os.stat_result(f)
+            return r
+        out = []
+        if os.name != 'nt':
+            out.append(('no mode bits', mock.patch.object(server.os, 'stat', open_to_all)))
+        out.append(('broad Windows access list', mock.patch.multiple(server, IS_WINDOWS=True, _windows_key_private=mock.Mock(return_value=False))))
+        return out
+
+    def assertNothingMade(self):
+        derived = self.data / 'derived'
+        self.assertEqual(sorted(p.name for p in derived.iterdir()) if derived.exists() else [], [])   # no key, no temporary file, no lock, no probe
+        self.assertIsNone(server.SHARE_SERVER)
+        self.assertIsNone(server.LAN_KEY)
+
+    def test_share_switch_in_a_folder_that_cannot_be_private_writes_and_listens_to_nothing(self):
+        for name, folder in self.folder_refusals():
+            with self.subTest(folder=name):
+                with folder, mock.patch.object(server.tempfile, 'mkstemp', side_effect=AssertionError('a key file was started')), \
+                     mock.patch.object(server, 'bind_http', side_effect=AssertionError('a port was opened')):
+                    self.assertFalse(share.start())
+                self.assertNothingMade()
+                st = share.status()
+                self.assertFalse(st['on'])
+                self.assertEqual(st['error'], server.KEY_NOT_PRIVATE)
+                self.assertFalse(share.wanted())
+
+    def test_lan_start_in_a_folder_that_cannot_be_private_writes_and_listens_to_nothing(self):
+        for name, folder in self.folder_refusals():
+            with self.subTest(folder=name):
+                with folder, mock.patch.object(server.tempfile, 'mkstemp', side_effect=AssertionError('a key file was started')), \
+                     mock.patch.object(server, 'bind_http', side_effect=AssertionError('a port was opened')):
+                    with self.assertRaises(SystemExit) as cm:
+                        server.serve(0, lan=True)
+                self.assertEqual(str(cm.exception.code), server.KEY_NOT_PRIVATE)
+                self.assertNothingMade()
+
+    def test_a_private_windows_folder_starts_and_stops(self):
+        """The Windows decision is mocked (a real NTFS check needs Windows): private access list in, sharing starts and stops."""
+        with mock.patch.multiple(server, IS_WINDOWS=True, _windows_key_private=mock.Mock(return_value=True)):
+            self.assertTrue(share.start())
+            port = server.SHARE_SERVER.server_address[1]
+            self.assertTrue(listening(port))
+            self.assertTrue(self.kf.is_file())
+            share.stop(forget=True, wait=True)
+        self.assertIsNone(server.SHARE_SERVER)
+        self.assertFalse(listening(port))
+        self.assertEqual(sorted(p.name for p in self.kf.parent.iterdir() if not p.name.startswith('.lan-key.lock')), ['lan-key'])
+
+    def test_the_same_folder_works_once_it_can_be_private(self):
+        name, folder = self.folder_refusals()[0]
+        with folder:
+            self.assertFalse(share.start())
+        self.assertTrue(share.start())
+        self.assertTrue(self.kf.is_file())
+        share.stop(forget=True, wait=True)
+        self.assertIsNone(server.SHARE_SERVER)
 
     # --- server.py --lan
     def test_lan_start_exits_with_the_same_message_and_opens_no_port(self):

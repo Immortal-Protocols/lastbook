@@ -19,7 +19,12 @@ if not FROZEN and sys.platform == 'darwin':  # pypdfium2 for running from source
 
 def ro_uri(path):
     """Read-only SQLite URI. A plain f'file:{path}' breaks on '#', '%' and '?' in a folder name."""
-    return Path(path).resolve().as_uri() + '?mode=ro'
+    uri = Path(path).resolve().as_uri()
+    # A Windows network share (\\nas\share, or a mapped drive that resolves to one) becomes file://nas/share/..., and SQLite
+    # refuses a host there. The same file as an empty host and a //nas/share/... path opens.
+    if not uri.startswith('file:///'):
+        uri = 'file:////' + uri[len('file://'):]
+    return uri + '?mode=ro'
 
 
 def try_lock(f):

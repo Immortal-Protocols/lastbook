@@ -7,6 +7,7 @@ and no household area or working name in the web/ and content/ an app build pack
 Uses the made-up library in derived/app-build/testdata (no model). Never packaged."""
 import json, os, re, subprocess, sys, tempfile, unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -101,6 +102,26 @@ class Guides(unittest.TestCase):
     def test_not_a_pack_offers_everything(self):
         self.assertIsNone(server.pack_info())
         self.assertNotIn('layers', server.map_info())
+
+
+class ReadOnlyDatabases(unittest.TestCase):
+    def test_a_library_on_a_network_share_opens(self):
+        """A library on \\\\nas\\share (or a mapped drive that resolves to one) gave file://nas/..., which SQLite refuses."""
+        import pathlib, sqlite3, warnings
+        from engine import paths
+
+        class Share(pathlib.PureWindowsPath):
+            def resolve(self): return self
+        with mock.patch.object(paths, 'Path', Share), warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)   # PureWindowsPath.as_uri, on a Mac or Linux
+            self.assertEqual(paths.ro_uri(r'\\nas\prep\library-data\maps.sqlite'), 'file:////nas/prep/library-data/maps.sqlite?mode=ro')
+            self.assertEqual(paths.ro_uri(r'C:\Lastbook\maps.sqlite'), 'file:///C:/Lastbook/maps.sqlite?mode=ro')
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / 'a #1.sqlite'
+            sqlite3.connect(db).close()
+            sqlite3.connect(paths.ro_uri(db), uri=True).close()
+            if os.name != 'nt':   # an empty host and a //path is the form SQLite takes for a share; here it is the same local file
+                sqlite3.connect('file:///' + paths.ro_uri(db)[len('file://'):], uri=True).close()
 
 
 class WhatShips(unittest.TestCase):

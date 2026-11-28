@@ -87,6 +87,16 @@ ACROSS = '\n'.join([
     '      to add',
     '                      2 mL        2 mL             1 mL       1 mL               -            -'])
 
+# Two columns of amounts (invented); each dose is a long cell, five lines in a row.
+TWO_AMOUNTS = '\n'.join([
+    '   Age                  Dose                          Water to mix it in',
+    '   Under 1 year         125 mg, 2 times a day         2 teaspoons',
+    '   1 to 4 years         250 mg, 2 times a day         1 tablespoon',
+    '   5 to 9 years         250 mg, 3 times a day         2 tablespoons',
+    '   10 to 14 years       500 mg, 2 times a day         1/4 cup',
+    '   15 years and         500 mg, 3 times a day         1/2 cup',
+    '   older'])
+
 PROSE = '\n'.join([
     'Boiling is the surest way to kill germs in water.   Bring the water to a rolling boil',
     'for 1 minute.  At altitudes above 2,000 metres, boil for 3 minutes.',
@@ -186,6 +196,48 @@ class LabelsKeepTheirValues(unittest.TestCase):
                 at = lines.index(label)
                 self.assertEqual(lines[at + 1:at + 3], ['packed', amount], text)
         self.assertNotRegex(text, r'Second crate[^\n]*\| 1 kg|Third crate[^\n]*\| 2 kg')   # never one row off
+
+    def test_two_columns_of_amounts_one_table(self):
+        """A column of long doses read as prose beside the table: the page had a table of age and water only, then the
+        whole table again."""
+        text = T.for_model(TWO_AMOUNTS)
+        self.assertEqual(text.count('Table (one row per line'), 1, text)
+        self.assertIn('Age | Dose | Water to mix it in\nUnder 1 year | 125 mg, 2 times a day | 2 teaspoons\n', text)
+        self.assertIn('15 years and older | 500 mg, 3 times a day | 1/2 cup\n', text)
+        self.assertEqual(text.count('2 teaspoons'), 1, text)
+
+    def test_a_dose_wrapped_above_its_row_keeps_the_first_row_whole(self):
+        """The first dose starts a line above its water amount: the table is read as before, not with that row cut in two."""
+        text = T.for_model('\n'.join([
+            '   Age                  Dose                                Water to mix it in',
+            '   Under 1 year         250 mg, 2 times a day after',
+            '                        food                                2 teaspoons',
+            '   1 to 4 years         250 mg, 2 times a day after food    1 tablespoon',
+            '   5 to 9 years         250 mg, 3 times a day after food    2 tablespoons',
+            '   10 to 14 years       500 mg, 2 times a day after food    1/4 cup',
+            '   15 years and         500 mg, 3 times a day after food    1/2 cup',
+            '   older']))
+        self.assertIn('Under 1 year | 250 mg, 2 times a day after food | 2 teaspoons\n', text)
+        self.assertNotIn('- | food', text)
+
+    def test_prose_that_starts_with_amounts_stays_beside_the_table(self):
+        """Prose whose lines start with amounts, at the margin or indented (where its amounts make a column of their own),
+        is not a column of the table: it stays as printed, and the table keeps only its own two columns."""
+        right = ['Water            Add Bleach', 'For 1 liter      2 drops', 'For 1 gallon     8 drops',
+                 'For 5 gallons    1/2 teaspoon', 'For 200 liters   5 teaspoons']
+        beside = (['If the water is cloudy, filter it', '2 drops in a liter is enough for', 'clear water; 1 cup more bleach',
+                   '4 liters of cloudy water needs 8', '10 drops if it smells of nothing', '1 teaspoon treats a whole bucket,',
+                   'and wait 30 minutes to drink.'],
+                  ['If the water is cloudy, filter it', 'through a clean cloth and let it', 'settle before you treat it. Then',
+                   'add the bleach and stir it well.', 'Let it stand before drinking it.', '4 liters of cloudy water needs 8',
+                   '10 drops if it smells of nothing', '1 teaspoon treats a whole bucket,', 'and wait 30 minutes to drink.'])
+        for indent in (0, 12):
+            for left in beside:
+                with self.subTest(indent=indent, left=left[1]):
+                    text = T.for_model('\n'.join((' ' * indent + f'{a:<40}{b}').rstrip() for a, b in zip(left, right + [''] * 9)))
+                    self.assertIn('Water | Add Bleach\nFor 1 liter | 2 drops\n', text)
+                    self.assertIn('For 200 liters | 5 teaspoons\n', text)
+                    self.assertNotRegex(text, r'(water needs 8|smells of nothing|whole bucket)[^\n]*\|')
 
     def test_table_laid_across_read_down_each_column(self):
         down = T._down(T._segments(ACROSS.split('\n')))

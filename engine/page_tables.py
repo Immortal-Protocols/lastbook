@@ -97,7 +97,14 @@ def _table(lines, segs, col):
     anchor = next((b for b in bands if _overlap((b['x0'], b['x1']), (cx0, cx1))), None)
     if anchor is None:
         return None
-    table = [b for b in bands if b is anchor or not _is_prose(b)]
+    # a band whose amounts sit on the anchor's own lines ("250 mg, 3 times a day" beside "2 teaspoons") is another column of the
+    # table, however long its cells: one on every row of the anchor. Prose beside a table may start a line or two with an amount,
+    # not every row; and a band that misses a row (a dose wrapped above it) is left to the reading below, as before
+    rows = {c[0] for c in col}
+    def amounts(b):
+        n = sum(s[0] in rows and bool(AMOUNT.match(s[3])) for s in b['segs'])
+        return n >= max(3, len(rows)) and n * 2 >= len(b['segs'])
+    table = [b for b in bands if b is anchor or amounts(b) or not _is_prose(b)]
     if len(table) < 2:
         return None
     # rows: each amount starts one; a line of the amount column without an amount continues the row above it

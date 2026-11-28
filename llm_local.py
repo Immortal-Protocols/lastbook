@@ -278,6 +278,23 @@ class Local:
         """Starts the model if it is stopped and waits until it is ready. Returns None when ready, else a sentence why not."""
         if cancelled():
             return 'stopped'
+        stale_proc = None
+        with self.lock:
+            if not self.enabled():
+                return 'The local AI is turned off.'
+            if self.state == 'ready' and self.proc and self.proc.poll() is None:
+                self.last_used = time.time()
+                return None
+            if self.state not in ('stopped', 'loading', 'error') or not self.path or not (self.fit or {}).get('fits'):
+                return self.message or 'The local AI is not set up on this computer.'
+            if self.state == 'loading':
+                if getattr(self, 't_progress', None) is None:
+                    self.t_progress = getattr(self, 't_spawn', None) or time.time()
+                if time.time() - self.t_progress >= START_WAIT:
+                    stale_proc, self.proc = self.proc, None
+                    self.state, self.pct, self.message = 'stopped', None, ''
+        if stale_proc is not None:
+            self._finish_stop(stale_proc, 'took too long to start')
         if deadline is not None and time.monotonic() >= deadline:
             return 'The local AI reached the time limit. Open the source pages below, or try a shorter question.'
         with self.lock:
@@ -291,12 +308,9 @@ class Local:
             if self.state != 'loading':
                 self._spawn()
             waiting_for = self.proc
-        t0 = time.time()
-        # Progress is timestamped by the reader under the same lock. Check the
-        # deadline and stop atomically so progress at the boundary cannot be lost.
+        # Progress is timestamped per spawned loader under self.lock, so caller
+        # deadlines stay separate from the process-wide START_WAIT stall budget.
         while True:
-            if deadline is not None and time.monotonic() >= deadline:
-                return 'The local AI reached the time limit. Open the source pages below, or try a shorter question.'
             with self.lock:
                 if self.proc is not waiting_for:
                     return self.message or 'The local AI start was interrupted.'
@@ -305,8 +319,8 @@ class Local:
                     return None
                 if self.state != 'loading':
                     return self.message or 'The local AI did not start.'
-                if time.time() - max(t0, self.t_progress) >= START_WAIT:
-                    # Detach atomically with the deadline check, then let the
+                if time.time() - self.t_progress >= START_WAIT:
+                    # Detach atomically with the stall check, then let the
                     # potentially slow child shutdown happen outside this lock.
                     timed_out_proc, self.proc = self.proc, None
                     self.state, self.pct, self.message = 'stopped', None, ''
@@ -316,6 +330,8 @@ class Local:
             if timed_out_proc is not None:
                 self._finish_stop(timed_out_proc, 'took too long to start')
                 return 'The local AI took too long to start.'
+            if deadline is not None and time.monotonic() >= deadline:
+                return 'The local AI reached the time limit. Open the source pages below, or try a shorter question.'
             if cancelled():
                 return 'stopped'
             if on_wait:

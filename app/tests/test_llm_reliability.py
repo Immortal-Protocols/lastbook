@@ -43,12 +43,16 @@ class Process:
         self.stdin = self
         self.requests = []
         self.killed = False
+        self.closed = False
 
     def write(self, data):
         request = json.loads(data)
         self.requests.append(request)
         if self.respond:
             self.respond(request, self.events)
+
+    def close(self):
+        self.closed = True
 
     def poll(self):
         return -9 if self.killed else None
@@ -307,6 +311,52 @@ class GenerationLifecycle(unittest.TestCase):
         self.assertEqual(self.local.state, 'loading')
         self.assertIs(self.local.proc, self.proc)
         self.assertFalse(self.proc.killed)
+
+    def test_loader_stall_budget_persists_across_chat_deadline_retries(self):
+        self.local.state, self.local.pct, self.local.t_progress = 'loading', None, 0.0
+        wall = Clock()
+
+        def step(_):
+            self.clock.advance(100.0)
+            wall.advance(100.0)
+
+        with mock.patch.object(llm_local, 'START_WAIT', 600), \
+                mock.patch.object(llm_local.time, 'time', wall), \
+                mock.patch.object(llm_local.time, 'sleep', side_effect=step):
+            # First chat attempt hits its 300s caller deadline without killing the shared loader.
+            first = self.local.ensure_running(deadline=self.clock.now + 300.0)
+            self.assertIn('time limit', first)
+            self.assertEqual(self.local.state, 'loading')
+            self.assertFalse(self.proc.killed)
+            # Retry 50s later with a fresh 300s caller deadline: process-wide START_WAIT (600s) still fires first.
+            self.clock.advance(50.0)
+            wall.advance(50.0)
+            second = self.local.ensure_running(deadline=self.clock.now + 300.0)
+        self.assertIn('too long to start', second)
+        self.assertEqual(self.proc.requests[-1], {'op': 'quit'})
+        self.assertTrue(self.proc.closed)
+        self.assertEqual(self.local.state, 'stopped')
+        self.assertIsNone(self.local.proc)
+
+    def test_retry_after_loader_stall_budget_retires_and_respawns_fresh_loader(self):
+        wedged = self.proc
+        wedged.wait = mock.Mock(side_effect=llm_local.subprocess.TimeoutExpired('lastbook-llm', 10))
+        self.local.state, self.local.pct, self.local.t_progress = 'loading', None, 0.0
+        fresh = Process(self.events)
+
+        def respawn():
+            self.local.proc, self.local.state, self.local.pct = fresh, 'ready', 100
+            self.local.t_spawn = self.local.t_progress = 605.0
+
+        with mock.patch.object(llm_local, 'START_WAIT', 600), \
+                mock.patch.object(llm_local.time, 'time', return_value=605.0), \
+                mock.patch.object(self.local, '_spawn', side_effect=respawn) as spawn:
+            why = self.local.ensure_running(deadline=self.clock.now + 300.0)
+        self.assertIsNone(why)
+        self.assertTrue(wedged.killed)
+        spawn.assert_called_once()
+        self.assertIs(self.local.proc, fresh)
+        self.assertEqual(self.local.state, 'ready')
 
     def test_spawn_initializes_unknown_progress_and_monotonic_tracking(self):
         self.local.state, self.local.proc, self.local.events = 'stopped', None, None

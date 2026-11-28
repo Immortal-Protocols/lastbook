@@ -2888,6 +2888,35 @@ class Switching(Base):
         time.sleep(0.6)
         self.assertEqual(opened, [str(lib), str(other)])
 
+    def test_a_queued_start_cannot_replace_the_waiting_switch_once_restart_wins(self):
+        """wonderdawg's case on 440ee97: another library download had entered Start just as Restart was accepted, and went on
+        to drop the waiting switch's record and stage its own pack. Start now checks under the lock Restart takes and keeps it
+        until its job is committed: a Start queued behind an accepted Restart starts nothing, and the waiting switch stays."""
+        self.addCleanup(setattr, api, 'SWITCH_PROBLEM', None)
+        lib, pend = self.waiting_switch()
+        staged = self.parent / 'LastbookData.setup' / 'unpack' / 'LastbookData'
+        record = pend.read_bytes()
+        opened = []
+        s = self.setup('manage', current=lib, on_finish=opened.append)
+        switch = s.current_info()['switch_problem']['switch']
+        got = {}
+        for name, kw in (('download', {}), ('check', {'check': True}), ('copy', {'copy_to': str(self.parent / 'drive')})):
+            with s.lock:                                                  # Start is on its way: it waits for the lock
+                t = threading.Thread(target=lambda n=name, k=kw: got.__setitem__(n, s.start('small', False, **k)))
+                t.start()
+                time.sleep(0.2)
+                if name == 'download':
+                    self.assertEqual(s.restart(switch), {'ok': True})     # and Restart wins it
+            t.join(10)
+        self.assertEqual({n: r.get('code') for n, r in got.items()}, {'download': 'restarting', 'check': 'restarting', 'copy': 'restarting'})
+        time.sleep(0.6)
+        self.assertEqual(opened, [str(lib)])                              # one relaunch, into the waiting switch
+        self.assertIsNone(s.public_job())
+        self.assertEqual(pend.read_bytes(), record)                       # the waiting switch's record, as it was
+        self.assertTrue(install.is_library(staged))
+        self.assertEqual((staged / 'library-data' / 'catalog.json').read_text(), 'new')   # not another pack staged over it
+        self.assertFalse(api._job_file(self.settings).exists())
+
     def test_a_switch_that_gave_up_names_the_library_it_kept(self):
         """The last refused start: the switch is not tried again, and the window can name the library set aside, which
         Open another library folder can open. The full path stays in the engine's message."""

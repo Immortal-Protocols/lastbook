@@ -690,13 +690,17 @@ class Setup:
         return self.current.parent if self.current else self.default_parent
 
     def start(self, pack_id=None, ai=False, folder=None, sources=None, explicit=False, repair=False, map_id=None, address_id=None, copy_to=None, check=False, as_is=False):
-        if self.restarting:      # Restart Lastbook was accepted: nothing new starts in this run (a copy, check or repair included)
-            return dict(RESTARTING)
+        """Restart Lastbook accepted: nothing new starts in this run, a copy, check or repair included. Each way in checks it
+        under self.lock, the lock restart() takes, and holds that lock until its job is committed and running: a Start that was
+        already on its way when Restart won cannot drop the waiting switch or stage another library, and a Restart that comes
+        after a job was committed finds it unfinished."""
         if copy_to:
             return self._start_copy(copy_to)
         if repair or check:
             return self._start_repair(ai, check_only=check)
         with self.lock:
+            if self.restarting:
+                return dict(RESTARTING)
             if self.job and self.job['state'] in ACTIVE + ('paused',):
                 return {'error': 'A download is already under way. Pause or cancel it first.', 'code': 'busy'}
             if self._running():
@@ -819,6 +823,8 @@ class Setup:
         check_only (Check now): the same check, and nothing is ever downloaded or changed; the result is kept (current_info 'checked')
         and the job's 'result' says what is damaged, so the person can choose Repair."""
         with self.lock:
+            if self.restarting:     # under the same lock as restart (start)
+                return dict(RESTARTING)
             if self.job and self.job['state'] in ACTIVE + ('paused',):
                 return {'error': 'A download is already under way. Pause or cancel it first.', 'code': 'busy'}
             if self._running():
@@ -897,6 +903,8 @@ class Setup:
     def _start_copy(self, where):
         """Copy the open library to <where>/LastbookData, for someone with no internet. Nothing is downloaded."""
         with self.lock:
+            if self.restarting:     # under the same lock as restart (start)
+                return dict(RESTARTING)
             if self.job and self.job['state'] in ACTIVE + ('paused',):
                 return {'error': 'Something else is under way. Let it finish, or cancel it, first.', 'code': 'busy'}
             if self._running():

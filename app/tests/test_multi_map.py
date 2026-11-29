@@ -71,6 +71,20 @@ class MultiMapTest(unittest.TestCase):
         self.assertEqual(install.active_map(self.lib), 'base')
         self.assertEqual(install.map_dirs(self.lib), set())
 
+    def test_a_base_packs_us_map_stays_selectable_after_adding_another(self):
+        make_library(self.lib)   # a pack whose pack.json map is 'base': no map-set.json, the US map flat in derived/geo
+        (self.lib / 'pack.json').write_text(json.dumps({'map': 'base'}))
+        (self.lib / 'derived' / 'geo').mkdir(parents=True)
+        (self.lib / 'derived' / 'geo' / 'national.sqlite').write_bytes(b'us-map')
+        install.add_map(self.lib, 'DE-BE', self._src('DE-BE', b'berlin'), label='Berlin')
+        self.assertEqual(install.map_dirs(self.lib), {'base', 'DE-BE'})
+        install.set_active(self.lib, 'base')
+        self.assertEqual(install.active_map(self.lib), 'base')
+        self.assertEqual(install.map_unit(self.lib), self.lib.resolve())
+        with self.assertRaises(install.Refused):   # the pack's own map is not removed separately
+            install.remove_map(self.lib, 'base')
+        self.assertEqual((self.lib / 'derived' / 'geo' / 'national.sqlite').read_bytes(), b'us-map')
+
     def test_active_map_prefers_registry(self):
         make_library(self.lib, 'CA')
         install.migrate_flat(self.lib)

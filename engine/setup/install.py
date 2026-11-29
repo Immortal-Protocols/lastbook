@@ -566,6 +566,14 @@ def _legacy_map_name(lib):
         return 'base'
 
 
+def _own_map(lib, name):
+    """The pack's own (flat) map as a registry entry. A pack whose map is 'base' still holds the US map
+    (derived/geo/national.sqlite), so it stays on the list beside maps added later; an empty library has none."""
+    if name == 'base' and not (Path(lib) / 'derived' / 'geo' / 'national.sqlite').exists():
+        return {}
+    return {name: {'label': 'United States' if name == 'base' else name, 'flat': True}}
+
+
 def _registry(lib):
     """The map registry (derived/geo/maps.json): {active, maps: {name: {label}}}, or None for a library that predates it."""
     try:
@@ -705,7 +713,7 @@ def add_map(lib, name, src, label=None, source_files=None):
     if reg is None:
         old = _legacy_map_name(lib)
         reg = {'active': old if old != 'base' else 'base',
-               'maps': {old: {'label': old, 'flat': True}} if old != 'base' else {}}
+               'maps': _own_map(lib, old)}
     if reg['maps'].get(name, {}).get('flat'):
         if not has_separate_map(lib):
             set_active(lib, name)
@@ -738,9 +746,9 @@ def migrate_flat(lib):
     if _registry_for_write(lib) is not None:
         return
     name = _legacy_map_name(lib)
-    if name == 'base':
+    if not _own_map(lib, name):
         return
-    _save_registry(lib, {'active': name, 'maps': {name: {'label': name, 'flat': True}}})
+    _save_registry(lib, {'active': name, 'maps': _own_map(lib, name)})
 
 
 def remove_map(lib, name):
@@ -854,7 +862,7 @@ def copy_map(old, new):
     """Keep separately installed maps while refreshing library content; the new pack retains its own flat map."""
     old, new = Path(old), Path(new)
     own = _legacy_map_name(new)
-    reg = {'active': own, 'maps': {own: {'label': own, 'flat': True}} if own != 'base' else {}}
+    reg = {'active': own, 'maps': _own_map(new, own)}
     previous = _registry_for_write(old) or {}
     for name in sorted(map_dirs(old)):
         if name in reg['maps']:

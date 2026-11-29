@@ -5,6 +5,7 @@ They need pyosmium, numpy and Pillow, which only a build machine has, so each gr
 import json
 import math
 import os
+import shutil
 import sqlite3
 import struct
 import subprocess
@@ -738,6 +739,31 @@ class RegionDriverTests(Temp):
         self.assertEqual(leftovers, [])
 
     @unittest.skipUnless(HAVE_POSIX, 'the region lock needs fcntl (POSIX)')
+    def test_a_note_survives_an_interruption_after_promotion(self):
+        """The review's second fixture: interrupt while a pre-existing note is being preserved, after the new build is
+        live. The note must not end up only in the backup, where the next run's recover() would delete it."""
+        import build_region
+        out, _ = self.stale_region()                       # has notes.txt
+        real_copy, real_replace = shutil.copy2, os.replace
+
+        def interrupt(path, *a, **k):
+            if Path(path).name == 'notes.txt':
+                raise KeyboardInterrupt('interrupted while preserving notes')
+            return real_copy(path, *a, **k)
+
+        def interrupt_move(src, dst, *a, **k):
+            if Path(src).name == 'notes.txt':
+                raise KeyboardInterrupt('interrupted while preserving notes')
+            return real_replace(src, dst, *a, **k)
+
+        with patch.object(build_region.shutil, 'copy2', interrupt), patch.object(build_region.os, 'replace', interrupt_move):
+            with self.assertRaises(KeyboardInterrupt):
+                self.build('GB-SW')
+        build_region.recover(out.parent, 'GB-SW')          # what the next run does
+        self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
+        leftovers = sorted(p.name for p in out.parent.iterdir() if '.building' in p.name or '.replaced' in p.name)
+        self.assertEqual(leftovers, [])
+
     def test_a_second_run_for_the_same_region_stops_without_touching_the_first(self):
         import build_region
         out, stale = self.stale_region()

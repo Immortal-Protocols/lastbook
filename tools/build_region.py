@@ -97,12 +97,29 @@ def recover(regions, code):
         shutil.rmtree(stale, ignore_errors=True)
 
 
+def carry(source, target):
+    """Copy files this tool does not write from an existing build into the new one, before anything is promoted.
+
+    Copied, not moved, so the earlier build stays whole until the swap: an interruption here leaves every preserved file
+    where it was. Done before promotion on purpose. Moving them afterwards leaves a window in which a file exists only in
+    the backup, and the next run's recover() would delete that backup once the new folder is in place."""
+    for path in sorted(source.rglob('*')):
+        rel = path.relative_to(source)
+        if path.is_dir() or (target / rel).exists() or str(rel).endswith(JOURNALS):
+            continue                          # a directory, a file the new build wrote, or an old database's journal
+        (target / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, target / rel)
+
+
 def publish(work, final, code):
     """Move a finished build over the region's folder as one step: the whole folder is replaced, or nothing changes.
 
-    The earlier build is renamed aside first and moved back if the second rename fails, so a failure here cannot leave a
-    region holding some new files and an old map-set.json. Files in the region's folder that this tool does not write are
-    carried across, at any depth."""
+    Files the region's folder holds that this tool does not write are copied into the new build first, so the swap is
+    the last thing that happens and no preserved file is ever left only in the backup. The earlier build is renamed
+    aside and moved back if the second rename fails, so a failure cannot leave a region holding some new files and an
+    old map-set.json."""
+    if final.exists():
+        carry(final, work)
     previous = final.parent / f'{final.name}.replaced.{os.getpid()}'
     if final.exists():
         os.replace(final, previous)
@@ -112,17 +129,7 @@ def publish(work, final, code):
         if previous.exists() and not final.exists():
             os.replace(previous, final)
         raise
-    if previous.exists():
-        for path in sorted(previous.rglob('*')):
-            rel = path.relative_to(previous)
-            target = final / rel
-            if path.is_dir() or target.exists():
-                continue                      # a directory the new build made, or a file the new build wrote
-            if str(rel).endswith(JOURNALS):
-                continue                      # an old database's journal must never sit beside a new database
-            target.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(path, target)
-        shutil.rmtree(previous, ignore_errors=True)
+    shutil.rmtree(previous, ignore_errors=True)      # safe: every preserved file is in the new build already
 
 
 def build(code, src, regions, as_of_iso, as_of_text, workers):

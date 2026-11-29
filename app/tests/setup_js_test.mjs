@@ -149,4 +149,23 @@ const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else
   check('and says a library zip does not', note.includes('A library zip') && !note.includes('will be used.'));
 }
 
+{   // wonderdawg on #504: the pending switch was replaced while the page showed it, so Restart answers 'nothing'. The page asks
+    // for the state again and draws it: the old "Your download is ready" alert and its Restart button go, and nothing relaunches
+  const waiting = { kind: 'waiting', message: 'Lastbook could not move the old library aside (PermissionError).', again: true, switch: 'a1b2c3d4e5f60718', pack: null };
+  const lib = sp => ({ pack: 'small', folder: '/x/LastbookData', model: null, ...(sp ? { switch_problem: sp } : {}) });
+  let n = 0;
+  const p = page({ state: () => state({ mode: 'manage', current: lib(++n === 1 ? waiting : null) }),
+    restart: { error: 'Nothing is waiting for Lastbook to restart.', code: 'nothing' } });
+  await flush();
+  const html = () => p.el('#main').innerHTML;
+  check('a waiting switch shows its alert and Restart', html().includes('Your download is ready') && html().includes('id="switchRestart"'));
+  p.el('#switchRestart').onclick(); await flush();
+  const restarts = p.calls.filter(c => c[0] === 'restart');
+  check('Restart names the switch the page was shown', restarts.length === 1 && restarts[0][1].switch === waiting.switch);
+  check('a stale Restart asks for the state again', n === 2);
+  check('and clears the old alert and its Restart', !html().includes('Your download is ready') && !html().includes('id="switchRestart"'));
+  check('without saying nothing is waiting under an old alert', !html().includes('Nothing is waiting'));
+  check('and without asking for a relaunch again', p.calls.filter(c => c[0] === 'restart' || c[0] === 'finish').length === 1);
+}
+
 process.exit(bad ? 1 : 0);

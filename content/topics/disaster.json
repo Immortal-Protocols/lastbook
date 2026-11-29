@@ -243,6 +243,8 @@
    "id": "flood",
    "label": "Flooding or a flood warning",
    "hint": "Rising water, flooded roads, storm, cyclone or monsoon",
+   "phrases": ["attic", "attics", "loft"],
+   "context": ["go", "going", "get", "should", "safe", "safest", "stuck", "trapped", "closed", "hatch", "roof", "up", "upstairs", "where", "water", "rising", "risen", "flood", "flooded", "flooding", "house", "home", "climb", "climbed", "axe", "ax"],
    "read": [
     {
      "doc": "d0fbb2e051cd46",
@@ -293,6 +295,8 @@
    "id": "tornado",
    "label": "Tornado warning — where to go now",
    "hint": "Tornadoes, funnel cloud, sirens, trailer home, caught in a car or outside",
+   "phrases": ["basement", "cellar", "twister", "twisters", "safe room", "saferoom", "interior room", "inner room", "overpass", "underpass", "under an overpass", "under a overpass", "lowest floor"],
+   "context": ["go", "going", "gone", "get", "should", "safe", "safest", "safer", "hide", "hiding", "shelter", "sheltering", "where", "during", "stay", "staying", "under", "bridge", "head", "neck", "warning", "siren", "sirens", "home", "house", "apartment", "mobile", "trailer", "car", "now", "instead", "storm", "twister", "cyclone"],
    "read": [
     {
      "doc": "d0fbb2e051cd46",

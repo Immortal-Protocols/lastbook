@@ -654,16 +654,20 @@ def doc_texts(r):
 
 
 def doc_page(r, n):
-    """(text, pages, whole) of page n as search numbers it. A section link (page n > 1 of a long web page) can outlive
-    its sections: the reader read the document's metadata while the sections file was healthy, and the file stopped
-    answering before the section was opened (engine/sections.py then goes back to whole pages). There is no section n
-    then, only the one whole page, which still holds the text: that is given, with whole=True, not an empty page."""
-    ps = doc_texts(r)
-    if 0 < n <= len(ps):
-        return ps[n - 1], len(ps), False
-    if r['kind'] == 'html' and len(ps) == 1 and n > 1:
+    """(text, pages, whole) of page n as search numbers it. A section link can outlive its sections: the reader read the
+    document's metadata (N sections) while the sections file was healthy, and the file stopped answering before the
+    section was opened (engine/sections.py then goes back to whole pages). There is no section n then, only the one whole
+    page, which still holds the text: that is given, with whole=True, for every n, section 1 included (#403 review).
+    whole is set for a long web page answered by its whole page (sections.is_long, the build's own rule), so the reader
+    can tell it from a section; a short web page is never read in sections and keeps its plain answer."""
+    if r['kind'] == 'html':
+        secs = sections.texts(r['id']) if sections.ready(library.DB, kind_of) else None
+        if secs:
+            return (secs[n - 1], len(secs), False) if 0 < n <= len(secs) else ('', len(secs), False)
+    ps = page_texts(r)
+    if r['kind'] == 'html' and len(ps) == 1 and n >= 1 and (n > 1 or sections.is_long(library.DB, r['id'])):
         return ps[0], 1, True
-    return '', len(ps), False
+    return (ps[n - 1], len(ps), False) if 0 < n <= len(ps) else ('', len(ps), False)
 
 
 def png_bytes(rgb):

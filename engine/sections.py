@@ -243,6 +243,17 @@ def sectioned(doc_id):
     return v[1] if v else 0
 
 
+def is_long(main_db, doc_id):
+    """True when build() cuts this document into sections: a web page saved whole, as one page of the library index, over
+    LONG characters (the caller checks the kind). Read from the library index, so it holds while no sections file can."""
+    con = sqlite3.connect(ro_uri(main_db), uri=True)
+    try:
+        n, longest = con.execute('SELECT count(*), max(length(body)) FROM pages WHERE doc_id=?', (doc_id,)).fetchone()
+        return n == 1 and (longest or 0) > LONG
+    finally:
+        con.close()
+
+
 def query(main_db, kind_of, select, order, match, limit, ids=None):
     """Rows of  SELECT <select> FROM pages WHERE pages MATCH ? ORDER BY <order> LIMIT ?  over the library index, with
     the rows of long HTML pages replaced by their sections (whose page is the section number).

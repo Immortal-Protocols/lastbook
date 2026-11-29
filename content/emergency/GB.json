@@ -156,7 +156,7 @@
       ],
       "works_from": [],
       "free": true,
-      "free_source": "https://www.gov.uk/call-charges",
+      "free_source": "https://beready.campaign.gov.uk/be-informed-about-hazards/power-cuts/",
       "keywords": {
         "en": [
           "105",
@@ -165,9 +165,35 @@
           "powercut"
         ]
       },
-      "when": "A UK-wide helpline for power cuts.",
-      "area_whole_country": true,
-      "source": "https://www.gov.uk/call-charges",
+      "when": "A free helpline for power cuts, run by the electricity network operators. Northern Ireland has its own number, 03457 643643.",
+      "source": [
+        "https://beready.campaign.gov.uk/be-informed-about-hazards/power-cuts/",
+        "https://www.ofcom.org.uk/phones-and-broadband/phone-numbers/three-digit-number-power-cut"
+      ],
+      "checked_on": "2026-11-29",
+      "verified": "official",
+      "area": "England, Scotland and Wales",
+      "url": "https://beready.campaign.gov.uk/be-informed-about-hazards/power-cuts/"
+    },
+    {
+      "kind": "other",
+      "name": "Power cut (Northern Ireland)",
+      "number": "03457 643643",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "power",
+          "electricity",
+          "powercut"
+        ]
+      },
+      "when": "The power cut number for Northern Ireland. 105 covers England, Scotland and Wales only, and the service is run separately in Northern Ireland.",
+      "area": "Northern Ireland",
+      "source": "https://beready.campaign.gov.uk/be-informed-about-hazards/power-cuts/",
       "checked_on": "2026-11-29",
       "verified": "official"
     }

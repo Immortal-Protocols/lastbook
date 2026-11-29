@@ -245,13 +245,17 @@ def sectioned(doc_id):
 
 def is_long(main_db, doc_id):
     """True when build() cuts this document into sections: a web page saved whole, as one page of the library index, over
-    LONG characters (the caller checks the kind). Read from the library index, so it holds while no sections file can."""
-    con = sqlite3.connect(ro_uri(main_db), uri=True)
+    LONG characters (the caller checks the kind). Read from the library index, so it holds while no sections file can.
+    Best effort: False when the library index can't be read either, so the page still opens, only unlabelled (#403)."""
     try:
-        n, longest = con.execute('SELECT count(*), max(length(body)) FROM pages WHERE doc_id=?', (doc_id,)).fetchone()
-        return n == 1 and (longest or 0) > LONG
-    finally:
-        con.close()
+        con = sqlite3.connect(ro_uri(main_db), uri=True)
+        try:
+            n, longest = con.execute('SELECT count(*), max(length(body)) FROM pages WHERE doc_id=?', (doc_id,)).fetchone()
+            return n == 1 and (longest or 0) > LONG
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return False
 
 
 def query(main_db, kind_of, select, order, match, limit, ids=None):

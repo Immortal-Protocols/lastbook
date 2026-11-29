@@ -47,10 +47,9 @@ ROUND_WAIT = _seconds('LASTBOOK_AI_ROUND_S', 300)
 PROMPT_STALL = _seconds('LASTBOOK_AI_PROMPT_STALL_S', 180)
 TOKEN_STALL = _seconds('LASTBOOK_AI_TOKEN_STALL_S', 60)
 CANCEL_GRACE = _seconds('LASTBOOK_AI_CANCEL_GRACE_S', 3)
-# Give prompt reading extra time on processor-only computers. The runner still has a separate watchdog
-# for stalled progress during prompt reading or generation.
+# FIRST_WAIT and NEXT_WAIT also cap silence in their respective phases.
 FIRST_WAIT = _seconds('LASTBOOK_AI_FIRST_WAIT_S', 600)
-SLOWEST_READ = 5          # tokens a second
+SLOWEST_READ = 5          # estimated tokens a second for the overall prompt allowance
 NEXT_WAIT = _seconds('LASTBOOK_AI_NEXT_WAIT_S', 300)
 CANCEL_WAIT = _seconds('LASTBOOK_AI_CANCEL_WAIT_S', 60)
 
@@ -567,10 +566,12 @@ class Local:
             writer.join(0.05)
             phase = 'prompt'
             report(phase, queue_ms=queue_ms)
-            prompt_limit = min(PROMPT_STALL, FIRST_WAIT) + read_budget
+            # Prompt size extends the overall deadline. The time allowed without progress is independent.
+            prompt_limit = min(PROMPT_STALL, FIRST_WAIT)
             next_limit = min(TOKEN_STALL, NEXT_WAIT)
             cancel_limit = min(CANCEL_GRACE, CANCEL_WAIT)
             limit, quiet, since_stop = prompt_limit, 0.0, 0.0
+            processed = 0
             seen = time.monotonic()
             cancel_at, cancel_reason, sent_cancel = None, None, False
             while True:
@@ -616,16 +617,19 @@ class Local:
                     failure('runner_exit', 'The local AI stopped unexpectedly. Ask again to restart it.')
                 if ev.get('id') != rid:
                     continue
-                if kind in ('phase', 'tok'):
-                    quiet = 0.0
-                    limit = next_limit if (kind == 'tok' or phase == 'generation') else prompt_limit
                 if kind == 'phase':
-                    phase = ev.get('phase', phase)
-                    if phase == 'generation':
-                        limit = next_limit
+                    native_phase = ev.get('phase', phase)
+                    if phase == 'prompt':
+                        if native_phase == 'generation':
+                            phase, limit, quiet = 'generation', next_limit, 0.0
+                        elif native_phase == 'prompt':
+                            count = ev.get('n_processed')
+                            if type(count) is int and count > processed:
+                                processed, quiet = count, 0.0
                     allowed = ('n_prompt', 'n_reused', 'n_processed', 'prompt_ms', 'gen_ms')
-                    report(phase, queue_ms=queue_ms, **{k: ev[k] for k in allowed if k in ev})
+                    report(native_phase, queue_ms=queue_ms, **{k: ev[k] for k in allowed if k in ev})
                 elif kind == 'tok':
+                    limit, quiet = next_limit, 0.0
                     if phase != 'generation':  # works with an older runner too
                         phase = 'generation'
                         report(phase, queue_ms=queue_ms)

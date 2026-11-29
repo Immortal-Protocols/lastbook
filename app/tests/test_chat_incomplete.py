@@ -167,12 +167,13 @@ class Silent(unittest.TestCase):
         thread.join(10)
         self.assertEqual((result[0]['reason'], len(text), self.program.killed), ('eog', 5, False))
 
-    def test_a_long_question_is_given_longer_to_be_read(self):
-        with mock.patch.object(llm_local, 'SLOWEST_READ', 1000):
-            thread, result, _ = self.ask(segments=[('x' * 6400, False)])    # about 2000 tokens: two more seconds
-            time.sleep(1.2)
-            self.say('done', reason='eog')
-            thread.join(10)
+    def test_a_long_question_keeps_waiting_as_prompt_batches_finish(self):
+        thread, result, _ = self.ask(segments=[('x' * 6400, False)])
+        for processed in (400, 800, 1200, 1600, 2000):
+            self.say('phase', phase='prompt', n_processed=processed)
+            time.sleep(0.25)
+        self.say('done', reason='eog')
+        thread.join(10)
         self.assertEqual((result[0]['reason'], self.program.killed), ('eog', False))
 
     def test_stop_unanswered(self):

@@ -74,6 +74,8 @@ class HeldLock:
 
 
 class GenerationLifecycle(unittest.TestCase):
+    LONG_PROMPT = [['x' * 23318, False]]  # about 7,295 estimated tokens, as in the reported CPU test
+
     def setUp(self):
         self.clock = Clock()
         self.patches = [mock.patch.object(llm_local.time, 'monotonic', self.clock),
@@ -246,26 +248,50 @@ class GenerationLifecycle(unittest.TestCase):
         self.assertFalse(self.local.gen_lock.locked())
 
     def test_long_prompt_can_finish_past_the_base_round_limit(self):
-        # About 7,295 estimated tokens, matching the reported CPU test case.
-        segments = [['x' * 23318, False]]
+        next_batch = 30
 
         def tick():
+            nonlocal next_batch
             if self.clock.now >= 310:
                 self.events.put({'ev': 'done', 'id': 1, 'reason': 'eog'})
-            elif int(self.clock.now) % 30 == 0:
-                self.events.put({'ev': 'phase', 'id': 1, 'phase': 'prompt'})
+            elif self.clock.now >= next_batch:
+                self.events.put({'ev': 'phase', 'id': 1, 'phase': 'prompt', 'n_processed': next_batch // 30 * 700})
+                next_batch += 30
 
         self.events.tick = tick
         with mock.patch.object(llm_local, 'ROUND_WAIT', 300), mock.patch.object(llm_local, 'CANCEL_GRACE', .3):
-            done = self.local.generate(segments, 10, lambda: False, lambda text: None)
+            done = self.local.generate(self.LONG_PROMPT, 10, lambda: False, lambda text: None)
         self.assertEqual(done['reason'], 'eog')
         self.assertGreaterEqual(self.clock.now, 310)
         self.assertEqual([r['op'] for r in self.proc.requests], ['gen'])
 
+    def test_equally_long_silent_prompt_retires_at_the_no_progress_limit(self):
+        with mock.patch.multiple(llm_local, ROUND_WAIT=300, PROMPT_STALL=180, FIRST_WAIT=600,
+                                 CANCEL_GRACE=3, CANCEL_WAIT=60, SLOWEST_READ=5), \
+                self.assertRaises(llm_local.GenerationError) as error:
+            self.local.generate(self.LONG_PROMPT, 10, lambda: False, lambda text: None)
+        self.assertEqual(error.exception.code, 'stall')
+        self.assertAlmostEqual(self.clock.now, 183, delta=.25)
+        self.assertEqual([r['op'] for r in self.proc.requests], ['gen', 'cancel'])
+        self.assertTrue(self.proc.killed)
+        self.assertFalse(self.local.gen_lock.locked())
+
+    def test_prompt_metadata_and_repeated_or_lower_counts_do_not_extend_the_wait(self):
+        counts = iter((100, None, 100, 90, 100))
+        def tick():
+            self.events.put({'ev': 'phase', 'id': 1, 'phase': 'prompt', 'n_processed': next(counts, 100)})
+
+        self.events.tick = tick
+        with mock.patch.multiple(llm_local, PROMPT_STALL=.4, CANCEL_GRACE=.2), \
+                self.assertRaises(llm_local.GenerationError) as error:
+            self.generate(deadline=2)
+        self.assertEqual(error.exception.code, 'stall')
+        self.assertAlmostEqual(self.clock.now, .7, delta=.2)
+
     def test_chat_waits_for_progressing_cold_load_then_budgets_the_fitted_prompt(self):
         self.local.state, self.local.t_progress = 'loading', 0.0
         events = []
-        segments = [['x' * 23318, False]]
+        segments = self.LONG_PROMPT
         generation_started = []
 
         def load_step(_):
@@ -310,7 +336,8 @@ class GenerationLifecycle(unittest.TestCase):
         self.assertFalse(self.proc.killed)
 
     def test_whole_deadline_wins_even_with_regular_native_progress(self):
-        self.events.tick = lambda: self.events.put({'ev': 'phase', 'id': 1, 'phase': 'prompt', 'n_processed': 100})
+        self.events.tick = lambda: self.events.put({'ev': 'phase', 'id': 1, 'phase': 'prompt',
+                                                    'n_processed': round(self.clock.now * 1000)})
         with mock.patch.object(llm_local, 'CANCEL_GRACE', .2), self.assertRaises(llm_local.GenerationError) as error:
             self.generate(deadline=.4)
         self.assertEqual(error.exception.code, 'deadline')

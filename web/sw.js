@@ -1,7 +1,8 @@
 // Keeps the app shell available so a clear message shows even if the library server is restarting.
-const SHELL = 'sg-shell-v17';
+const SHELL = 'sg-shell-v18';
 const FILES = ['/', '/ui/appearance.js', '/ui/plat.js', '/ui/app.css', '/ui/app.js', '/ui/map.js', '/ui/terrain3d.js', '/ui/chat.js', '/ui/speak.js', '/ui/words.js', '/ui/update.js', '/ui/video-moments.js', '/ui/icon.svg',
-  '/ui/i18n-core.js', '/ui/i18n-dom.js', '/ui/i18n-en.js', '/ui/i18n-locales.js', '/ui/i18n-app.js'];
+  '/ui/i18n-core.js', '/ui/i18n-dom.js', '/ui/i18n-en.js', '/ui/i18n-locales.js', '/ui/i18n-app.js',
+  '/ui/manifest.webmanifest', '/ui/icon-192.png', '/ui/icon-512.png', '/ui/icon-maskable-512.png', '/ui/apple-touch-icon.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const name of await caches.keys()) {

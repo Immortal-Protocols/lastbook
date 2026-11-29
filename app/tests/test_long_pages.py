@@ -224,6 +224,45 @@ def probe_build(data):
     print('PROBE ' + json.dumps({'ready': ok, 'tq_section': sec}))
 
 
+def probe_section_gone(data, how):
+    """A section link kept from a search, its document's details read while the sections were healthy, then the
+    sections file breaks before the section is opened: the reader's two requests, through the in-memory bridge (no port)."""
+    import tempfile as tf
+    server, assistant, sections = engine(data)
+    sys.path.insert(0, str(ROOT / 'app'))
+    import bridge as B
+    path = sections.ensure(server.library.DB, server.kind_of)
+    b = B.Bridge(server, 'buffer', B.ORIGIN_WINDOWS, tmpdir=tf.mkdtemp())
+
+    def get(p):
+        box, ev = [], __import__('threading').Event()
+        b.fetch('GET', B.ORIGIN_WINDOWS + p, {}, None, lambda r: (box.append(r), ev.set()), False)
+        assert ev.wait(60), p
+        r = box[0]
+        body = r.body or b''
+        if r.path:
+            body = Path(r.path).read_bytes()
+            if r.delete:
+                os.unlink(r.path)
+        r.release()
+        return r.status, json.loads(body)
+
+    hit = next(r for r in server.find('tourniquet limb')['results'] if r['id'] == BOOK)
+    sec = hit['hits'][0]['page']                         # the kept result's section
+    out = {'sec': sec, 'doc': get(f'/api/doc/{BOOK}')[1].get('sections')}   # details read while the sections are healthy
+    out['healthy'] = get(f'/api/page/{BOOK}/{sec}')[1]
+    damage(path, how)                                    # the index breaks between the two
+    status, page = get(f'/api/page/{BOOK}/{sec}')
+    out['gone'] = {'status': status, 'page': page['page'], 'pages': page['pages'], 'whole': page.get('whole'), 'asked': page.get('asked'),
+                   'has_tq': TQ in page['text'], 'length': len(page['text'])}
+    out['whole_length'] = len(server.page_texts(server.catalog()['by_id'][BOOK])[0])
+    out['doc_after'] = get(f'/api/doc/{BOOK}')[1].get('sections')   # a fresh open no longer offers sections
+    out['beyond'] = get(f'/api/page/{KITCHEN}/2')[1]                # an ordinary short page: no page 2, as before
+    out['healthy'] = {'page': out['healthy']['page'], 'has_tq': TQ in out['healthy']['text'], 'whole': out['healthy'].get('whole')}
+    out['error'] = sections.status()['error']
+    print('PROBE ' + json.dumps(out))
+
+
 def run_probe(dirname, *args, data=None):
     if data is None:
         data = Path(dirname) / 'Lastbook Data #1'
@@ -360,6 +399,27 @@ class NeverInTheWay(unittest.TestCase):
                         self.assertFalse(o['ready'])
                         self.whole_pages(o)
 
+    def test_a_section_link_opened_after_the_file_breaks(self):
+        """#403 review: the reader read the details (N sections) while the file was healthy, then opened section n after
+        it broke. It used to get page n of 1 with no text; now it gets the whole page, marked so the reader can say so."""
+        for how in ('dropped', 'garbled'):
+            with self.subTest(how=how):
+                o = run_probe(tempfile.mkdtemp(dir=self.dir.name), 'section_gone', how)
+                self.assertGreater(o['sec'], 1)
+                self.assertGreater(o['doc'], 10)
+                self.assertEqual(o['healthy'], {'page': o['sec'], 'has_tq': True, 'whole': None})
+                g = o['gone']
+                self.assertEqual(g['status'], 200)
+                self.assertTrue(g['has_tq'])                    # the passage is in what the reader shows, either way
+                if how == 'dropped':                            # the sections' text is gone: the whole page
+                    self.assertEqual((g['page'], g['pages'], g['whole'], g['asked']), (1, 1, True, o['sec']))
+                    self.assertEqual(g['length'], o['whole_length'])
+                    self.assertIsNone(o['doc_after'])           # opened afresh, it is one whole page
+                    self.assertIn('Error', o['error'])
+                else:                                           # only the search blocks: the section's own text still reads
+                    self.assertEqual((g['page'], g['whole']), (o['sec'], None))
+                self.assertEqual((o['beyond']['page'], o['beyond']['text'], o['beyond'].get('whole')), (2, '', None))   # a short page: no page 2, as before
+
 
 class Cut(unittest.TestCase):
     def test_cut_after_sentences(self):
@@ -382,6 +442,6 @@ if __name__ == '__main__':
     if len(sys.argv) >= 4 and sys.argv[1] == '--probe':
         what, args, data = sys.argv[2], sys.argv[3:-1], Path(sys.argv[-1])
         {'main': probe, 'delayed': probe_delayed, 'damaged': probe_damaged, 'reopened': probe_reopened,
-         'build': probe_build}[what](data, *args)
+         'build': probe_build, 'section_gone': probe_section_gone}[what](data, *args)
     else:
         unittest.main()

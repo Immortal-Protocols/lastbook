@@ -96,8 +96,9 @@
   //   - a longer word the guide uses as a compound of it (JOINED: ash/ashfall, after/aftershocks, snake/snakebite): 1;
   //   - anything else (pain/paint, fall/fallout, rat/rattlesnake): half. A whole word elsewhere now outranks it, and
   //     a half-typed word ("freez", "gen", "shel") still finds its guide.
-  // JOINED is the guide's prefix pairs reviewed by hand as "same" (#333). A guide word added later and not yet
-  // reviewed counts half, as "anything else", until someone reviews it and adds it here; no test fails meanwhile.
+  // JOINED is the guide's prefix pairs reviewed by hand as "same" (#333): the "same" pairs of
+  // tools/compound_pairs/compounds.en.json, written here by tools/compound_pairs/joined.py. A guide word added later
+  // and not yet reviewed counts half, as "anything else", until someone reviews it; no test fails meanwhile.
   // PART is that half for the last word of the search (the one still being typed), PART_ANY for the others; the
   // prototype measured 0 to 1 for each and kept 0.5 for both (#333 benchmark). Two search words written as one guide
   // word count 1 each ("load shedding": loadshedding). Scripts without spaces match anywhere, as before. STEMS (off)
@@ -105,7 +106,7 @@
   // stays with the second pass (word forms), as before.
   const PART = 0.5, PART_ANY = 0.5, STEMS = false, JOIN = true;
   const ENDINGS = new Set(['s', 'es', 'd', 'ed', 'n', 'en', 'ing', 'er', 'ers', 'y', 'ies', 'ion', 'ions', 'al', 'ity', 'ness']);
-  // JOINED begin
+  // JOINED begin (tools/compound_pairs/joined.py)
   const JOINED = new Set([
     'access|accessible', 'accident|accidentally', 'after|aftershock', 'after|aftershocks', 'after|afterward',
     'after|afterwards', 'air|aircon', 'air|airtight', 'along|alongside', 'amp|ampere', 'anti|antibiotic',

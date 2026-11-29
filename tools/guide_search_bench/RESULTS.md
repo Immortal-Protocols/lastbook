@@ -9,9 +9,13 @@ before this run, and the held-out set ran once on this fixed rule. The pairs on 
 (`check.py`: new 0, moved 0, gone 0).
 
 ```
-python3 -B tools/guide_search_bench/bench.py --units --out bench.json A=origin/main B=origin/main+328+338 \
-  C=origin/main@web/words.js D=origin/main+328+338@web/words.js V=origin/main@words-v1.js
+python3 -B tools/guide_search_bench/bench.py --units --out bench.json A=e0cad334 B=e0cad334+328+338 \
+  C=e0cad334@web/words.js D=e0cad334+328+338@web/words.js V=e0cad334@words-v1.js
 ```
+
+(Run as `origin/main`, which was e0cad334 at the time. It's written with the commit here because, once #552 is
+merged, `origin/main` has the rule in every arm. The older runs below name the main they ran on in their
+headings.)
 
 Arms: A = main; B = main + the guide PRs still open (#328, #338; #339 is merged; #347 no longer merges cleanly);
 C = main + the narrower rule; D = B + C; V = main + the first rule (adfc12b's `web/words.js`), for comparison.

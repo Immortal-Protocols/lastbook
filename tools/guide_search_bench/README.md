@@ -2,30 +2,34 @@
 
 A paired benchmark for changes to the guide search (`web/words.js` `rankTopics`, the "Start with a guide" list).
 It compares several versions ("arms") on the same searches. The outcome is whether the **first result is a right
-answer**, not merely a different one. The branch this lives on also carries the rule being tested: a start-of-word
-match counts half, unless the pair is a compound reviewed as `same` (`JOINED`; see the comment above `scorer` in
-`web/words.js`).
+answer**, not merely a different one. It was built to measure the #333 rule (#552): a start-of-word match counts
+half, unless the pair is a compound reviewed as `same` (`JOINED`; see the comment above `scorer` in `web/words.js`).
 
 ## Rerun
 
-From the repository root, with `origin` pointing at Immortal-Protocols/lastbook (otherwise add `--remote NAME`):
+From the repository root of a checkout that has the rule in `web/words.js`, with `origin` pointing at
+Immortal-Protocols/lastbook (otherwise add `--remote NAME`):
 
 ```
 git fetch origin main
 python3 -B tools/guide_search_bench/bench.py --units --out bench.json \
-  A=origin/main \
-  B=origin/main+328+338 \
-  C=origin/main@web/words.js \
-  D=origin/main+328+338@web/words.js
+  A=e0cad334 \
+  B=e0cad334+328+338 \
+  C=e0cad334@web/words.js \
+  D=e0cad334+328+338@web/words.js
 ```
+
+The base is pinned to `e0cad334` (e0cad3349955…), main just before the rule. Once #552 is merged, `origin/main`
+carries the rule, so `A=origin/main` and `C=origin/main@web/words.js` would both run it and measure nothing. To
+measure a later change, put the commit before it as the base and the changed `web/words.js` after `@`.
 
 On main 4cb8a20, arm B was `+322+326+327+328+330+331+332+335+338+339+432+455`. Most of those are merged now, so
 B lists only the guide PRs still open (#328 and #338 on main e0cad33). `RESULTS.md` has every run.
 
-- `A` is main.
-- `B` is main with the listed guide PRs merged in that order, in a temporary worktree. Every merge must be clean.
-- `C` is main's guides with this branch's `web/words.js`.
-- `D` is B with this branch's `web/words.js`.
+- `A` is main before the rule.
+- `B` is A with the listed guide PRs merged in that order, in a temporary worktree. Every merge must be clean.
+- `C` is A's guides with this checkout's `web/words.js` (the rule).
+- `D` is B with this checkout's `web/words.js`.
 
 An arm is `BASE[+PR...][@words.js]`. Pull request heads are fetched from the remote as `pull/N/head` and kept under
 `refs/guide-search-bench/`. Use `--dev` to leave the held-out set out while tuning.

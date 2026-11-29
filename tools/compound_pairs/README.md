@@ -21,6 +21,11 @@ reviewed changes nothing for the contributor: the new pair counts half, like any
 someone reviews it here and runs `joined.py`. Keeping the list current is upkeep for whoever maintains the search,
 not a gate on guide PRs.
 
+**Regenerating the shipped pairs bumps the asset versions.** When a maintainer runs `joined.py` and it rewrites
+`web/words.js`, the same PR must raise `words.js?v=` in `web/index.html` and `SHELL` in `web/sw.js`. Otherwise
+installed copies keep the cached `words.js` with the old `JOINED`. `joined.py` prints this reminder whenever it
+writes. `--check` writes nothing and needs no bump.
+
 ## What counts as a pair
 
 Words come from every text in `content/topics/*.json` (titles, keywords, labels, hints, phrases, notes, texts…),

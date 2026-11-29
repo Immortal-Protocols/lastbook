@@ -644,7 +644,12 @@ class RegionDriverTests(Temp):
             if label in self.FILES:
                 f = work / self.FILES[label]
                 f.parent.mkdir(parents=True, exist_ok=True)
-                f.write_bytes(b'x' * 10)
+                if label == 'terrain':      # a real database with a tile in it: the driver refuses an empty or unreadable one
+                    db = sqlite3.connect(f)
+                    db.executescript("CREATE TABLE tile(z INT, x INT, y INT, png BLOB); INSERT INTO tile VALUES (12,1,1,x'00')")
+                    db.commit(); db.close()
+                else:
+                    f.write_bytes(b'x' * 10)
 
         with patch.object(build_region, 'run', fake):
             build_region.build(code, self.dir / 'src', self.dir / 'regions', '2026-11-17T02:05:48Z', '17 Nov 2026', '4')
@@ -698,7 +703,8 @@ class RegionDriverTests(Temp):
     def test_a_rerun_replaces_the_files_of_an_earlier_run_and_leaves_the_rest(self):
         out, stale = self.stale_region()
         self.build('GB-SW')
-        self.assertEqual((out / 'derived/geo/terrain.sqlite').read_bytes(), b'x' * 10)       # whole new files, not old ones with rows added
+        import build_region
+        self.assertEqual(build_region.terrain_tiles(out / 'derived/geo/terrain.sqlite'), 1)   # the new database, not the old 'stale' file
         self.assertEqual((out / 'derived/geo/water.sqlite').read_bytes(), b'x' * 10)
         self.assertNotEqual((out / 'map-set.json').read_bytes(), b'stale')
         self.assertFalse((out / 'derived/geo/terrain.sqlite-wal').exists())                  # an old journal is not left beside a new file
@@ -763,6 +769,35 @@ class RegionDriverTests(Temp):
         self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
         leftovers = sorted(p.name for p in out.parent.iterdir() if '.building' in p.name or '.replaced' in p.name)
         self.assertEqual(leftovers, [])
+
+    def test_a_note_ending_in_journal_is_kept_but_a_replaced_databases_journal_is_not(self):
+        """The sidecar exclusion is for the databases this tool replaces. A person's own 'field-journal' is a note."""
+        out, _ = self.stale_region()
+        (out / 'field-journal').write_text('my notes', encoding='utf-8')
+        (out / 'derived/geo/terrain.sqlite-wal').write_bytes(b'old journal')
+        self.build('GB-SW')
+        self.assertEqual((out / 'field-journal').read_text(encoding='utf-8'), 'my notes')
+        self.assertFalse((out / 'derived/geo/terrain.sqlite-wal').exists())
+
+    def test_a_missing_or_unreadable_terrain_database_fails_the_build(self):
+        import build_region
+        for name, write in (('missing', False), ('garbage', True)):
+            with self.subTest(case=name):
+                calls = []
+                work = build_region.staging(self.dir / 'regions', 'GB-SW')
+
+                def fake(label, args, env=None):
+                    calls.append(label)
+                    if label == 'terrain' and write:          # not a database at all
+                        (work / 'derived/geo/terrain.sqlite').write_bytes(b'not a database')
+
+                with patch.object(build_region, 'run', fake):
+                    with self.assertRaises(SystemExit) as caught:
+                        build_region.build('GB-SW', self.dir / 'src', self.dir / 'regions', '2026-11-17T02:05:48Z', 'Nov 2026', '4')
+                self.assertIn('terrain database is missing or unreadable', str(caught.exception))
+                self.assertEqual(calls[-1], 'terrain')
+                for stale in (self.dir / 'regions').glob('GB-SW.building*'):
+                    self.fail(f'left {stale.name} behind')
 
     def test_a_region_whose_terrain_wrote_no_tiles_fails_instead_of_shipping(self):
         """The terrain builder exits 0 when no DEM cell covers the box. A measured London build did that and reported a

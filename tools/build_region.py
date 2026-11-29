@@ -109,18 +109,31 @@ def terrain_tiles(path):
         return None
 
 
-def carry(source, target):
+def owned(code):
+    """The files this tool writes for a region, so a journal is told apart from a note that merely ends in "-journal"."""
+    return set(MAP_SET_FILES) | {f'derived/geo/addresses/{code}.sqlite', 'map-set.json'}
+
+
+def carry(source, target, code):
     """Copy files this tool does not write from an existing build into the new one, before anything is promoted.
 
     Copied, not moved, so the earlier build stays whole until the swap: an interruption here leaves every preserved file
     where it was. Done before promotion on purpose. Moving them afterwards leaves a window in which a file exists only in
-    the backup, and the next run's recover() would delete that backup once the new folder is in place."""
+    the backup, and the next run's recover() would delete that backup once the new folder is in place.
+
+    An old database's journal is not carried, because it belongs to the file it was written for. That exclusion is keyed
+    on the databases this tool replaces, so a person's own file called ``field-journal`` is kept."""
+    mine = owned(code)
     for path in sorted(source.rglob('*')):
         rel = path.relative_to(source)
-        if path.is_dir() or (target / rel).exists() or str(rel).endswith(JOURNALS):
-            continue                          # a directory, a file the new build wrote, or an old database's journal
-        (target / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target / rel)
+        if path.is_dir() or (target / rel).exists():
+            continue                          # a directory, or a file the new build wrote
+        for tail in JOURNALS:
+            if str(rel).endswith(tail) and str(rel)[: -len(tail)] in mine:
+                break                         # the journal of a database this run replaced
+        else:
+            (target / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target / rel)
 
 
 def publish(work, final, code):
@@ -131,7 +144,7 @@ def publish(work, final, code):
     aside and moved back if the second rename fails, so a failure cannot leave a region holding some new files and an
     old map-set.json."""
     if final.exists():
-        carry(final, work)
+        carry(final, work, code)
     previous = final.parent / f'{final.name}.replaced.{os.getpid()}'
     if final.exists():
         os.replace(final, previous)
@@ -173,11 +186,13 @@ def build(code, src, regions, as_of_iso, as_of_text, workers):
         # The terrain builder exits 0 when it finds no cell for the box, which would ship a region with no relief,
         # contours, spot heights or 3D and nothing to say so. A measured build did exactly that: the DEM folders are
         # named by the cell's TOP latitude (n52w1 holds 51-52 N), which is not how Copernicus names its own files.
-        if terrain_tiles(geo / 'terrain.sqlite') == 0:
-            raise SystemExit(f'{code}: terrain wrote no tiles, so relief, contours, spot heights and the 3D view would be '
-                             f'missing from this region. Check the DEM cells in {dem}: each folder is named by its top '
-                             f'latitude and left longitude (n52w1 holds 51-52 N, 1-0 W), which is one degree higher than '
-                             f'the Copernicus file it usually holds')
+        tiles = terrain_tiles(geo / 'terrain.sqlite')
+        if not tiles:
+            why = 'database is missing or unreadable' if tiles is None else 'wrote no tiles'
+            raise SystemExit(f'{code}: terrain {why}, so relief, contours, spot heights and the 3D view would be missing '
+                             f'from this region. Check the DEM cells in {dem}: each folder is named by its top latitude and '
+                             f'left longitude (n52w1 holds 51-52 N, 1-0 W), which is one degree higher than the Copernicus '
+                             f'file it usually holds')
         env = {'LASTBOOK_GEO': str(geo), 'LASTBOOK_UNITS': 'metric'}
         run('water', ['tools/build_water.py', 'osm'], env)
         run('dams', ['tools/build_water.py', 'dams-osm', pbf, bbox], env)

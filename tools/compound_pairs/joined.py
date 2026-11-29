@@ -44,6 +44,8 @@ def main():
         sys.exit(f'JOINED is out of date: run python3 -B tools/compound_pairs/joined.py ({n} pairs reviewed "same")')
     WORDS.write_text(text[:m.start(2)] + new + text[m.end(2):], encoding='utf-8', newline='\n')
     print(f'wrote {n} pairs to JOINED in web/words.js')
+    print('web/words.js changed: in the same PR, raise words.js?v= in web/index.html and SHELL in web/sw.js, '
+          'or installed copies keep the old JOINED')
 
 
 if __name__ == '__main__':

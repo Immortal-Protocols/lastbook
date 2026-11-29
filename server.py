@@ -653,6 +653,19 @@ def doc_texts(r):
     return page_texts(r)
 
 
+def doc_page(r, n):
+    """(text, pages, whole) of page n as search numbers it. A section link (page n > 1 of a long web page) can outlive
+    its sections: the reader read the document's metadata while the sections file was healthy, and the file stopped
+    answering before the section was opened (engine/sections.py then goes back to whole pages). There is no section n
+    then, only the one whole page, which still holds the text: that is given, with whole=True, not an empty page."""
+    ps = doc_texts(r)
+    if 0 < n <= len(ps):
+        return ps[n - 1], len(ps), False
+    if r['kind'] == 'html' and len(ps) == 1 and n > 1:
+        return ps[0], 1, True
+    return '', len(ps), False
+
+
 def png_bytes(rgb):
     """8-bit RGB array to PNG with the standard library, so the package does not need Pillow."""
     h, w = rgb.shape[:2]
@@ -2080,8 +2093,8 @@ class Handler(library.Handler):
                     self.end_headers()
                     self.wfile.write(data)
                     return
-                ps = doc_texts(r)   # a long web page's sections
-                return self.send_json({'page': n, 'pages': len(ps), 'text': ps[n - 1] if 0 < n <= len(ps) else ''})
+                text, pages, whole = doc_page(r, n)   # a long web page's section, or its whole page once the sections are gone
+                return self.send_json({'page': 1 if whole else n, 'pages': pages, 'text': text, **({'whole': True, 'asked': n} if whole else {})})
             if path.startswith('/api/transcript/'):
                 t = transcript(path[16:])
                 return self.send_json(t if t is not None else {'error': 'unknown video'}, 200 if t is not None else 404)

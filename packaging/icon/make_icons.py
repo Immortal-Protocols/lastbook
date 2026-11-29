@@ -17,6 +17,7 @@ Then, from the masters (needs Pillow and numpy; iconutil on a Mac for the .icns)
   packaging/Lastbook.icns           Mac app (lastbook_macos.spec), 16 to 512 at @1x and @2x
   packaging/icon/Lastbook.ico       Windows: Lastbook.exe, the installer and uninstaller, shortcuts, Apps & features
   web/icon.svg, web/icon-192.png, web/icon-512.png               the app's own pages
+  web/brand-light.png, web/brand-dark.png                       transparent marks for the phone header
   website/favicon.svg, favicon.ico, apple-touch-icon.png     the live chooser
   website-next/favicon.svg, favicon.ico, apple-touch-icon.png, img/icon-192.png, img/icon-512.png
 """
@@ -135,6 +136,19 @@ def write_icns(img, path):
         subprocess.run(['iconutil', '-c', 'icns', str(d), '-o', str(path)], check=True)
 
 
+def write_header_marks():
+    art = Image.open(HERE / 'art.png').convert('RGBA')
+    art = art.crop(art.getbbox())
+    # Lighten the book ink for dark mode, keeping the gold rays and original alpha.
+    ink = Image.fromarray(np.asarray(art)[:, :, 0] < 128)
+    dark = art.copy()
+    dark.paste((248, 233, 200), mask=ink)
+    dark.putalpha(art.getchannel('A'))
+    for theme, mark in (('light', art), ('dark', dark)):
+        mark.thumbnail((96, 96), Image.LANCZOS)
+        mark.save(ROOT / 'web' / f'brand-{theme}.png', optimize=True)
+
+
 def main():
     if '--master' in sys.argv:
         masters()
@@ -148,6 +162,7 @@ def main():
     write_svg(flat_tile, ROOT / 'web' / 'icon.svg')
     for s, im in sizes.items():
         im.save(ROOT / 'web' / f'icon-{s}.png', optimize=True)
+    write_header_marks()
     for site, img_dir in (('website', None), ('website-next', 'img')):     # the live chooser has no web manifest, so no icon-192/512
         base = ROOT / site
         if not base.is_dir():

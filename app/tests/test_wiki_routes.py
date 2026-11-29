@@ -72,7 +72,7 @@ STALE_HARNESS=r'''
 const fs=require('fs'),[app,chat,map]=process.argv.slice(1,4).map(f=>fs.readFileSync(f,'utf8'));
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // The text of the function (or one-line let/const) starting at the first line matching re; a function ends at the first indent+'}' line
-function grab(text,re,indent=''){const L=text.split('\n'),i=L.findIndex(l=>re.test(l));if(i<0)return '';if(!/\{\s*(\/\/.*)?$/.test(L[i]))return L[i];let j=i+1;while(L[j]!==indent+'}')j++;return L.slice(i,j+1).join('\n')}
+function grab(text,re,indent=''){const L=text.split(/\r?\n/),i=L.findIndex(l=>re.test(l));if(i<0)return '';if(!/\{\s*(\/\/.*)?$/.test(L[i]))return L[i];let j=i+1;while(L[j]!==indent+'}')j++;return L.slice(i,j+1).join('\n')}
 const any=()=>new Proxy(function(){},{get:(t,k)=>k===Symbol.toPrimitive?()=>'':k==='then'?undefined:any(),apply:()=>any(),construct:()=>any(),set:()=>true,has:()=>true});
 // Runs code inside with(scope): a global the code reaches for that the case did not give is a do-nothing stand-in
 function loadIn(code,over,ret){
@@ -118,7 +118,7 @@ const CASES=[['home','#/guides','home','continueItems',[]],['videos','#/videos',
 @unittest.skipUnless(NODE,'needs Node')
 class StaleRoutes(unittest.TestCase):
  def test_a_slow_earlier_page_does_not_render_over_a_newer_one(self):
-  r=subprocess.run([NODE,'-e',STALE_HARNESS,*(str(ROOT/'web'/f) for f in ('app.js','chat.js','map.js'))],capture_output=True,text=True,encoding='utf-8',check=True)
+  r=subprocess.run([NODE,'-e',STALE_HARNESS,*(str(ROOT/'web'/f) for f in ('app.js','chat.js','map.js'))],capture_output=True,text=True,encoding='utf-8',check=True,timeout=60)
   for row in json.loads(r.stdout):
    with self.subTest(view=row['name']):
     self.assertNotIn('error',row,row)

@@ -6,8 +6,9 @@
 <title data-i18n="setup.title">Set up Lastbook</title>
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="/ui/icon.svg" type="image/svg+xml">
+<script src="/ui/appearance.js?v=1"></script>
 <script src="/ui/plat.js?v=2"></script>
-<link rel="stylesheet" href="/ui/app.css?v=23">
+<link rel="stylesheet" href="/ui/app.css?v=33">
 <link rel="stylesheet" href="/ui/setup.css?v=7">
 </head>
 <body class="setup">
@@ -15,6 +16,9 @@
   <span class="s-brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6c0 5 3.8 9.3 9 10 5.2-.7 9-5 9-10V6z" fill="currentColor" fill-opacity=".2"/><path d="M12 2 3 6v6c0 5 3.8 9.3 9 10 5.2-.7 9-5 9-10V6z M8 12l3 3 5-6"/></svg><span>Lastbook</span></span>
   <a class="s-back" id="sBack" href="/#/library" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18 9 12l6-6"/></svg><span data-i18n="setup.back">Back to the library</span></a>
 </header>
+<div class="s-appearance">
+  <label class="appearance">Appearance<select data-appearance aria-label="Appearance"><optgroup label="Appearance"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></optgroup></select></label>
+</div>
 <form id="languageSettings" class="s-language" hidden>
   <div class="s-language-controls">
     <label for="interfaceLanguage" data-i18n="language.label">Interface language</label>
@@ -37,6 +41,6 @@
 <script src="/ui/i18n-en.js?v=3"></script>
 <script src="/ui/i18n-locales.js?v=3"></script>
 <script src="/ui/i18n-app.js?v=3"></script>
-<script src="/ui/setup.js?v=14"></script>
+<script src="/ui/setup.js?v=15"></script>
 </body>
 </html>

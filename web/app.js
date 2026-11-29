@@ -13,6 +13,22 @@ if (CAN_CONTRIBUTE) $('#sideContribute').hidden = false;
 if (IN_WINDOW && window.LBUpdate) LBUpdate.watch($('#sideUpdate'));   // the opt-in "Update available" row (web/update.js); hidden unless notices are on and found one
 $('.skip').addEventListener('click', e => { e.preventDefault(); main.focus() });
 
+/* Appearance stays on this device; the shared initializer also covers setup/manage. */
+function appearanceControls(root = document) { if (typeof Appearance !== 'undefined') Appearance.controls(root) }
+function syncWikiTheme() {
+  const wf = typeof $ === 'function' ? $('#wframe') : document.querySelector?.('#wframe');
+  if (!wf) return;
+  try {
+    const fd = wf.contentDocument;
+    if (fd && fd.documentElement && typeof lookOf === 'function') lookOf(fd);
+  } catch { }
+}
+if (typeof Appearance !== 'undefined') {
+  Appearance.onChange(syncWikiTheme);
+  Appearance.setSaveErrorHandler(() => toast('Appearance changed for this visit. This browser could not save it.'));
+  appearanceControls();
+}
+
 /* ---------------------------------------------------------------- icons -- */
 const I = {
   water: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/><path d="M9 14a3 3 0 0 0 3 3"/>',
@@ -790,7 +806,7 @@ async function watch(id, t, from) {
     }
   });
   vid.addEventListener('pause', saveProg);
-  leaving = () => { saveProg(); vid.pause() };
+  leaving = () => { saveProg(); vid.pause(); vid.removeAttribute('src'); vid.load() };   // let go of the file: a paused player off the page keeps its connection, and a browser has only six
   // keep "Ask about this video" pointing at the current moment
   vid.addEventListener('pause', () => { const a = $('#askv'); if (a) a.href = `#/ask?about=${encodeURIComponent('video:' + id + ':' + Math.round(vid.currentTime))}&${fromQ()}` });
   let cues = [];
@@ -1018,6 +1034,7 @@ async function reader(id, page, from, view) {
       const txt = (t.text || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
       body.innerHTML = `${isPdf || isWeb ? '<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
     } catch (e) { body.innerHTML = errorBox(e, 'Couldn’t load the text.') }
+    if (stale(me)) return;   // the person has gone to another page: its keys are not this page's
   }
   if (!isPdf) return;
   main.onkeydown = e => {
@@ -1190,6 +1207,8 @@ const roman = n => { let s = ''; for (const [v, r] of [[1000, 'm'], [900, 'cm'],
 // (the system accent in the apps, Lastbook green in a browser).
 function lookOf(fd) {
   const cs = getComputedStyle(html), r = fd.documentElement.style;
+  const theme = html.dataset.theme;
+  if (theme) r.colorScheme = theme; else r.removeProperty('color-scheme');
   const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; probe.hidden = true; document.body.append(probe);
   r.setProperty('--lb-link', getComputedStyle(probe).color); probe.remove();
   for (const [k, v] of [['--lb-ink', '--ink'], ['--lb-ink2', '--ink2'], ['--lb-line', '--line2'], ['--lb-font', '--font'], ['--lb-display', '--display']]) { const x = cs.getPropertyValue(v).trim(); if (x) r.setProperty(k, x) }
@@ -1243,6 +1262,7 @@ async function searchPage(q, kind) {
   $('#searchQF').addEventListener('submit', e => { e.preventDefault(); input.blur(); go(input.value.trim(), true) });
   let tmr;
   input.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => go(input.value.trim(), false), 350) });
+  leaving = () => clearTimeout(tmr);   // a search still waiting for the person to stop typing belongs to this page
   // as-you-type: update results and the address; a new search is one new history entry, not one per keystroke
   let fresh = true;   // the next change starts a new entry
   function go(nq, commit) {

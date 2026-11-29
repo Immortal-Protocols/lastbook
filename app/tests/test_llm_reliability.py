@@ -245,6 +245,70 @@ class GenerationLifecycle(unittest.TestCase):
         self.assertLess(self.clock.now, .5)
         self.assertFalse(self.local.gen_lock.locked())
 
+    def test_long_prompt_can_finish_past_the_base_round_limit(self):
+        # About 7,295 estimated tokens, matching the reported CPU test case.
+        segments = [['x' * 23318, False]]
+
+        def tick():
+            if self.clock.now >= 310:
+                self.events.put({'ev': 'done', 'id': 1, 'reason': 'eog'})
+            elif int(self.clock.now) % 30 == 0:
+                self.events.put({'ev': 'phase', 'id': 1, 'phase': 'prompt'})
+
+        self.events.tick = tick
+        with mock.patch.object(llm_local, 'ROUND_WAIT', 300), mock.patch.object(llm_local, 'CANCEL_GRACE', .3):
+            done = self.local.generate(segments, 10, lambda: False, lambda text: None)
+        self.assertEqual(done['reason'], 'eog')
+        self.assertGreaterEqual(self.clock.now, 310)
+        self.assertEqual([r['op'] for r in self.proc.requests], ['gen'])
+
+    def test_chat_waits_for_progressing_cold_load_then_budgets_the_fitted_prompt(self):
+        self.local.state, self.local.t_progress = 'loading', 0.0
+        events = []
+        segments = [['x' * 23318, False]]
+        generation_started = []
+
+        def load_step(_):
+            self.clock.advance(10)
+            self.local.t_progress = self.clock.now
+            self.local.pct = int(self.clock.now / 10)
+            if self.clock.now >= 310:
+                self.local.state = 'ready'
+
+        def generate(segs, max_tokens, cancelled, on_text, on_event=None, deadline=None):
+            generation_started.append((self.clock.now, deadline))
+            self.clock.advance(310)
+            on_text('Complete answer.')
+            return {'reason': 'eog'}
+
+        with mock.patch.object(llm_local.time, 'time', self.clock), \
+                mock.patch.object(llm_local.time, 'sleep', side_effect=load_step), \
+                mock.patch.object(assistant, 'LOCAL', self.local), mock.patch.object(assistant, 'CHOSEN', False), \
+                mock.patch.object(assistant, 'CHAT_WAIT', 300), \
+                mock.patch.object(assistant, 'context_for', return_value=None), \
+                mock.patch.object(assistant, '_fit_prompt', return_value=segments), \
+                mock.patch.object(self.local, 'generate', side_effect=generate):
+            assistant.chat([{'role': 'user', 'content': 'question'}], 'fixture', events.append, lambda: False)
+
+        self.assertEqual(generation_started, [(310, 310 + 300 + llm_local.prompt_read_seconds(segments))])
+        self.assertGreaterEqual(len([ev for ev in events if ev.get('pct')]), 2)
+        self.assertEqual(events[-1]['type'], 'done')
+
+    def test_stop_during_cold_load_does_not_retire_the_shared_runner(self):
+        self.local.state, self.local.t_progress = 'loading', 0.0
+        events = []
+        with mock.patch.object(llm_local.time, 'time', self.clock), \
+                mock.patch.object(llm_local.time, 'sleep', side_effect=self.clock.advance), \
+                mock.patch.object(assistant, 'LOCAL', self.local), mock.patch.object(assistant, 'CHOSEN', False), \
+                mock.patch.object(assistant, 'context_for', return_value=None):
+            assistant.chat([{'role': 'user', 'content': 'question'}], 'fixture', events.append, lambda: self.clock.now >= .3)
+
+        self.assertEqual(events[-1]['type'], 'stopped')
+        self.assertEqual(self.clock.now, .5)
+        self.assertIs(self.local.proc, self.proc)
+        self.assertEqual(self.proc.requests, [])
+        self.assertFalse(self.proc.killed)
+
     def test_whole_deadline_wins_even_with_regular_native_progress(self):
         self.events.tick = lambda: self.events.put({'ev': 'phase', 'id': 1, 'phase': 'prompt', 'n_processed': 100})
         with mock.patch.object(llm_local, 'CANCEL_GRACE', .2), self.assertRaises(llm_local.GenerationError) as error:
@@ -406,22 +470,22 @@ class AssistantDeadline(unittest.TestCase):
         fake_local.available.return_value = True
         fake_local.ensure_running.return_value = None
         deadlines = []
-        def model_round(msgs, tools, cancelled, wrote, set_state, runtime, deadline):
-            deadlines.append(deadline)
+        def model_round(msgs, tools, cancelled, wrote, set_state, runtime, reserve_prompt):
+            deadlines.append(reserve_prompt(60))
             return '', {0: {'id': 'call_0', 'name': 'read_pages', 'args': '{}'},
                         1: {'id': 'call_1', 'name': 'read_pages', 'args': '{}'}}
         def context(about, sess):
             sess.add(source)
             return 'Reference page'
         def tool(*args):
-            clock.advance(301)
+            clock.advance(361)
             return 'page text', {'count': 1}
         with mock.patch.object(assistant.time, 'monotonic', clock), mock.patch.object(assistant, 'CHAT_WAIT', 300), \
              mock.patch.object(assistant, 'LOCAL', fake_local), mock.patch.object(assistant, 'context_for', side_effect=context), \
              mock.patch.object(assistant, '_local_round', side_effect=model_round), \
              mock.patch.object(assistant, 'run_tool', side_effect=tool) as run_tool:
             assistant.chat([{'role': 'user', 'content': 'question'}], {'doc_id': 'guide'}, events.append, lambda: False)
-        self.assertEqual(deadlines, [300])
+        self.assertEqual(deadlines, [360])
         run_tool.assert_called_once()
         self.assertEqual(events[-1]['type'], 'error')
         self.assertEqual(events[-1]['reason'], 'deadline')

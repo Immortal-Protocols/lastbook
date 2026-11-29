@@ -788,7 +788,7 @@ def _http_round(msgs, tools, cancelled, wrote, set_state):
     return content, calls
 
 
-def _local_round(msgs, tools, cancelled, wrote, set_state, on_runtime=None, deadline=None):
+def _local_round(msgs, tools, cancelled, wrote, set_state, on_runtime=None, reserve_prompt=None):
     """One native model turn, including the evidence that fit into its context."""
     import llm_local
     evidence = set()
@@ -803,6 +803,7 @@ def _local_round(msgs, tools, cancelled, wrote, set_state, on_runtime=None, dead
         if len(visible) > sent[0]:
             wrote(visible[sent[0]:])
             sent[0] = len(visible)
+    deadline = reserve_prompt(llm_local.prompt_read_seconds(segs)) if reserve_prompt else None
     try:
         done = LOCAL.generate(segs, ROUND_TOKENS, cancelled, piece, on_event=on_runtime, deadline=deadline)
     except llm_local.GenerationError as e:
@@ -867,7 +868,6 @@ def _fit_prompt(msgs, tools, llm_local, on_evidence=None):
 def chat(messages, about, emit, cancelled):
     """Run one assistant turn. emit(event: dict) streams to the browser; cancelled() -> True stops early."""
     t0 = time.time()
-    started = time.monotonic()
     deadline = None
     question = next((m['content'] for m in reversed(messages) if m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
     sess = Session(question)
@@ -951,7 +951,6 @@ def chat(messages, about, emit, cancelled):
     if local or CHOSEN:
         msgs[0] = {'role': 'system', 'content': SYSTEM_TEXT_ONLY}
     if local:
-        deadline = started + CHAT_WAIT
         if stop_if_needed():
             return
         set_state('starting')
@@ -961,7 +960,7 @@ def chat(messages, about, emit, cancelled):
             if pct != shown[0]:
                 shown[0] = pct
                 emit({'type': 'state', 'state': 'starting', 'pct': pct})
-        why = LOCAL.ensure_running(loading, cancelled, deadline=deadline)
+        why = LOCAL.ensure_running(loading, cancelled)
         if stop_if_needed():
             return
         if why == 'stopped':
@@ -970,7 +969,16 @@ def chat(messages, about, emit, cancelled):
         if why:
             emit({'type': 'error', 'error': 'model_unavailable', 'text': why})
             return
+        # Progressing loads have their own watchdog. Budget the answer from readiness.
+        deadline = time.monotonic() + CHAT_WAIT
     first = {'at': None}
+
+    def reserve_prompt(seconds):
+        nonlocal deadline
+        # Allow for each fitted prompt once, including later rounds that read new tool results.
+        if time.monotonic() < deadline:
+            deadline += seconds
+        return deadline
 
     def wrote(piece):
         set_state('writing')
@@ -1004,7 +1012,7 @@ def chat(messages, about, emit, cancelled):
                 if event.get('phase') == 'complete':
                     runtime_rounds.append(dict(event, round=rnd + 1))
 
-            got = _local_round(round_messages, round_tools, cancelled, wrote, set_state, runtime, deadline)
+            got = _local_round(round_messages, round_tools, cancelled, wrote, set_state, runtime, reserve_prompt)
         else:
             got = _http_round(round_messages, round_tools, cancelled, wrote, set_state)
         if cancelled():

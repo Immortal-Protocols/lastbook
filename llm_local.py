@@ -47,8 +47,8 @@ ROUND_WAIT = _seconds('LASTBOOK_AI_ROUND_S', 300)
 PROMPT_STALL = _seconds('LASTBOOK_AI_PROMPT_STALL_S', 180)
 TOKEN_STALL = _seconds('LASTBOOK_AI_TOKEN_STALL_S', 60)
 CANCEL_GRACE = _seconds('LASTBOOK_AI_CANCEL_GRACE_S', 3)
-# A running model that says nothing for this long is stuck, and is shut down. The program says nothing while it reads
-# the question, so the first wait grows with the question on processor-only computers.
+# Give prompt reading extra time on processor-only computers. The runner still has a separate watchdog
+# for stalled progress during prompt reading or generation.
 FIRST_WAIT = _seconds('LASTBOOK_AI_FIRST_WAIT_S', 600)
 SLOWEST_READ = 5          # tokens a second
 NEXT_WAIT = _seconds('LASTBOOK_AI_NEXT_WAIT_S', 300)
@@ -489,7 +489,7 @@ class Local:
         """
         import queue
         started = time.monotonic()
-        deadline = min(deadline if deadline is not None else float('inf'), started + ROUND_WAIT)
+        deadline = deadline if deadline is not None else float('inf')
         with self.lock:
             self.next_id += 1
             rid = self.next_id
@@ -545,6 +545,8 @@ class Local:
                 if not proc or self.state != 'ready':
                     failure('unavailable', self.message or 'The local AI is not running.')
                 self.last_used = time.time()
+            read_budget = prompt_read_seconds(segments)
+            deadline = min(deadline, time.monotonic() + ROUND_WAIT + read_budget)
             while True:
                 try:
                     events.get_nowait()  # only old request events; this request has not been sent
@@ -565,7 +567,7 @@ class Local:
             writer.join(0.05)
             phase = 'prompt'
             report(phase, queue_ms=queue_ms)
-            prompt_limit = min(PROMPT_STALL, FIRST_WAIT) + size_of(segments) / SLOWEST_READ
+            prompt_limit = min(PROMPT_STALL, FIRST_WAIT) + read_budget
             next_limit = min(TOKEN_STALL, NEXT_WAIT)
             cancel_limit = min(CANCEL_GRACE, CANCEL_WAIT)
             limit, quiet, since_stop = prompt_limit, 0.0, 0.0
@@ -853,6 +855,10 @@ def _strip_thinking(text):
 def size_of(segments):
     """A rough count of tokens, on the high side: about 3.2 characters a token for English text."""
     return sum(len(s) for s, _ in segments) / 3.2 + 8 * len(segments)
+
+
+def prompt_read_seconds(segments):
+    return size_of(segments) / SLOWEST_READ
 
 
 # ------------------------------------------------------------------------------------------------- Gemma's tool calls --

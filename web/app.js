@@ -1014,6 +1014,7 @@ async function reader(id, page, from, view) {
       catch { toast('This page could not be read aloud. Try again.'); return '' }   // shown, not only spoken: the sound may be off
       hadText = !!(t.text || '').trim();
       if (!hadText) toast('This page has no text that can be read aloud.');
+      if (t.whole) { hadText = false; return t.text }   // the whole page, read once: there is no next section to go on to
       return hadText ? (isPdf ? `Page ${page}. ` : secs ? `Section ${page}. ` : '') + t.text : 'This page has no text that can be read aloud.';
     }, (isPdf || secs) && page < total ? () => { if (!hadText) return; try { sessionStorage.setItem('sg.speakOn', id) } catch { } location.hash = go(page + 1) } : null);
     let goingOn = null;
@@ -1032,6 +1033,7 @@ async function reader(id, page, from, view) {
   if (innerWidth >= 1060 && !html.classList.contains('insp-off')) $('.about-src', main).open = true;
   const pg = $('#pg'); if (pg) pg.addEventListener('change', () => { const n = parseInt(pg.value, 10); if (n >= 1 && n <= total) location.hash = go(n) });
   const body = $('#docbody');
+  let whole = false;   // a section asked for, the whole page given (server.doc_page)
   if (view === 'page') {
     const w = Math.min(1600, Math.round(Math.min(innerWidth, 1000) * (devicePixelRatio || 1) * 1.42));   // w is the longer side of the page, and most pages stand upright (A4: 1.41 times as tall as wide)
     body.innerHTML = `<div class="pagewrap"><img class="pageimg" alt="Page ${page} of ${esc(d.title)}" src="${pageImg(id, page, w)}"></div>`;
@@ -1053,12 +1055,15 @@ async function reader(id, page, from, view) {
     try {
       const t = await api(`/api/page/${encodeURIComponent(id)}/${isPdf || secs ? page : 1}`);
       const txt = (t.text || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-      body.innerHTML = `${isPdf || isWeb ? '<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
+      // The sections stopped answering after this page's details were read (server.doc_page): its whole page, without section arrows
+      if (secs && t.whole) { whole = true; const bar = $('.rbar', main); if (bar) bar.remove() }
+      body.innerHTML = `${whole ? `<div class="notice" data-whole>Section ${page} can’t be opened on its own right now, so the whole page is shown below, with the passage further down. You can also <a href="${go(1, 'web')}">show it as the saved web page</a>.</div>`: ''}${isPdf || isWeb ?'<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
     } catch (e) { body.innerHTML = errorBox(e, 'Couldn’t load the text.') }
     if (stale(me)) return;   // the person has gone to another page: its keys are not this page's
   }
+  if (whole) return;   // no section to link to or walk from
   if (secs && page > 1) sectionLink(id, page);
-  if (!(isPdf || (secs && view === 'text'))) return;   // a long web page's sections walk with the arrows in Text only
+  if (!(isPdf || (secs && view === 'text'))) return;  // a long web page's sections walk with the arrows in Text only
   main.onkeydown = e => {
     if (e.target.tagName === 'INPUT' || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;   // Shift+Arrow selects text
     let next = page;

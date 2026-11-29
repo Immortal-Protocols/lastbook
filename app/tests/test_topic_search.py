@@ -558,8 +558,20 @@ WHERE_TO_GO_UNDISTURBED = {
     'twisted ankle': ['hurt', 'bone'], 'twisted my knee': ['hurt', 'bone'],
     'storm warning': ['disaster', 'flood'], 'cyclone shelter': ['disaster', 'flood'],
     'mobile home tornado': ['disaster', 'tornado'], 'funnel cloud': ['disaster', 'tornado'],
+    # A cyclone is the flood choice's subject, so naming one has to close the gate even though the search also
+    # names a basement. "cyclone" was in the tornado context list in the first revision of this PR, which took
+    # these two away from the flood choice; it is not any more.
+    'should i go to the basement in a cyclone': ['disaster', 'flood'],
+    'basement in a cyclone': ['disaster', 'flood'], 'cyclone basement': ['disaster', 'flood'],
+    # The reading says overpass, so the tornado choice claims overpasses and not underpasses. Both forms were
+    # phrases in the first revision; only the overpass one is now.
+    'car under an overpass': ['disaster', 'tornado'],
 }
-TOPS = sorted({*TOPS, *WHERE_TO_GO, *WHERE_TO_GO_UNDISTURBED})
+# Searches that must not reach the tornado choice. Where "car in underpass" should land is a separate question --
+# it gets the wildfire choice today -- so it is not pinned to a result.
+NOT_TORNADO = ['car in underpass', 'underpass', 'stuck in an underpass',
+               'should i go to the basement in a cyclone', 'basement in a cyclone']
+TOPS = sorted({*TOPS, *WHERE_TO_GO, *WHERE_TO_GO_UNDISTURBED, *NOT_TORNADO})
 
 # A poisoning is usually told as drinking something, not swallowing it, and the question that follows is whether to
 # make the person vomit. The poison choice's own readings answer both ("Do not induce vomiting or give milk, water
@@ -921,6 +933,9 @@ class TopicSearch(unittest.TestCase):
             for q, first in {**WHERE_TO_GO, **WHERE_TO_GO_UNDISTURBED}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in NOT_TORNADO:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertNotIn(['disaster', 'tornado'], top[q])
 
     def test_avalanche_landslide_and_volcano(self):
         for r in self.modes:

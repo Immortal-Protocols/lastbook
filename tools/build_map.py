@@ -3,11 +3,6 @@
 map database the app can draw offline.
 
   python3 tools/build_map.py derived/geo/socal.gpkg derived/geo/map.sqlite
-  python3 tools/build_map.py england.gpkg national.sqlite --bbox=-6.57,49.71,-1.33,52.27 \
-      --source "OpenStreetMap contributors, via Geofabrik england-latest-free.gpkg.zip (ODbL 1.0)" --as-of 2026-11-17
-
---bbox=W,S,E,N (with an equals sign: a negative west value is not a flag) keeps only features whose box meets it (a region cut from a larger extract; docs/REGIONS-UK.md). --source and
---as-of replace the meta lines that otherwise describe the Southern California extract.
 
 Input is a copy extracted from library-data/geography/openstreetmap/socal-latest-free.gpkg.zip;
 the original archive is only read. Output tables:
@@ -17,19 +12,14 @@ the original archive is only read. Output tables:
   meta(key, value)
 """
 import math, sqlite3, struct, sys, time
+from argparse import ArgumentParser
 from array import array
 
-import argparse
-_ap = argparse.ArgumentParser()
-_ap.add_argument('src')
-_ap.add_argument('dst')
-_ap.add_argument('--bbox', help='W,S,E,N')
-_ap.add_argument('--source')
-_ap.add_argument('--as-of')
-_args = _ap.parse_args()
-SRC, DST = _args.src, _args.dst
-BOX = tuple(float(v) for v in _args.bbox.split(',')) if _args.bbox else None
 Q = 1e6
+
+# --bbox=W,S,E,N on the command line: keep only features whose box meets it, so one region can be cut from a
+# country-sized extract (docs/REGIONS-UK.md). None keeps everything, which is what the Southern California build does.
+BOX = None
 
 ROAD_Z = {'motorway': 5, 'trunk': 6, 'motorway_link': 10, 'trunk_link': 10, 'primary': 8, 'primary_link': 12,
           'secondary': 10, 'secondary_link': 13, 'tertiary': 11, 'tertiary_link': 13, 'residential': 13,
@@ -133,16 +123,17 @@ def area_z(minx, maxx, miny, maxy, base):
     return max(base, min(16, z))
 
 
-def main():
-    t0 = time.time()
-    src = sqlite3.connect(SRC)
-    dst = sqlite3.connect(DST)
-    dst.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
-      DROP TABLE IF EXISTS feat; DROP TABLE IF EXISTS feat_idx; DROP TABLE IF EXISTS poi; DROP TABLE IF EXISTS meta;
+MAP_SCHEMA = '''DROP TABLE IF EXISTS feat; DROP TABLE IF EXISTS feat_idx; DROP TABLE IF EXISTS poi; DROP TABLE IF EXISTS meta;
       CREATE TABLE feat(id INTEGER PRIMARY KEY, layer TEXT, cls TEXT, name TEXT, minz INTEGER, geom BLOB);
       CREATE VIRTUAL TABLE feat_idx USING rtree(id, minx, maxx, miny, maxy, minz, maxz);
       CREATE TABLE poi(id INTEGER PRIMARY KEY, cls TEXT, name TEXT, lon REAL, lat REAL);
-      CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);''')
+      CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);'''
+
+
+def build(src, dst, metadata):
+    t0 = time.time()
+    dst.executescript('PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;')
+    dst.executescript(MAP_SCHEMA)
     fid = [0]
 
     def add(layer, cls, name, minz, parts):
@@ -219,14 +210,26 @@ def main():
             pid += 1
             dst.execute('INSERT INTO poi VALUES (?,?,?,?,?)', (pid, cls, name, (minx + maxx) / 2, (miny + maxy) / 2))
     dst.execute('CREATE INDEX poi_cls ON poi(cls, lon, lat)')
-    dst.executemany('INSERT INTO meta VALUES (?,?)', [
-        ('source', _args.source or 'OpenStreetMap contributors, via Geofabrik socal-latest-free.gpkg.zip (ODbL 1.0)'),
-        ('data_as_of', _args.as_of or '2026-10-25T21:21:21Z'),
-        ('bounds', _args.bbox or '-121.36,32.50,-114.10,35.89'),
-        ('built', time.strftime('%Y-%m-%dT%H:%M:%S')),
-    ])
+    dst.executemany('INSERT INTO meta VALUES (?,?)', metadata.items())
     dst.commit()
     print('done features', fid[0], 'pois', pid, round(time.time() - t0), 's', flush=True)
+    return fid[0]
 
 
-main()
+if __name__ == '__main__':
+    parser = ArgumentParser(description='Convert a Geofabrik GeoPackage into a map database.')
+    parser.add_argument('src')
+    parser.add_argument('dst')
+    parser.add_argument('--bbox', help='W,S,E,N: keep only this box (write --bbox=-6.57,49.71,... ; a negative west value is not a flag)')
+    parser.add_argument('--source', help='the meta source line, in place of the Southern California one')
+    parser.add_argument('--as-of', help='the meta data_as_of line, in place of the Southern California one')
+    args = parser.parse_args()
+    BOX = tuple(float(v) for v in args.bbox.split(',')) if args.bbox else None
+    src, dst = args.src, args.dst
+    with sqlite3.connect(src) as source, sqlite3.connect(dst) as output:
+        build(source, output, {
+            'source': args.source or 'OpenStreetMap contributors, via Geofabrik socal-latest-free.gpkg.zip (ODbL 1.0)',
+            'data_as_of': args.as_of or '2026-10-25T21:21:21Z',
+            'bounds': args.bbox or '-121.36,32.50,-114.10,35.89',
+            'built': time.strftime('%Y-%m-%dT%H:%M:%S'),
+        })

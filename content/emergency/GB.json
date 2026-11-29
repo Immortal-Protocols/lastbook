@@ -1,0 +1,175 @@
+{
+  "country": "United Kingdom",
+  "code": "GB",
+  "calling_code": "+44",
+  "languages": [
+    "en"
+  ],
+  "general": "999",
+  "services": [
+    {
+      "kind": "general",
+      "name": "Emergency services (999)",
+      "number": "999",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline",
+        "voip"
+      ],
+      "works_from_source": "https://www.gov.uk/guidance/999-and-112-the-uks-national-emergency-numbers",
+      "free": true,
+      "free_source": "https://www.gov.uk/call-charges",
+      "url": "https://www.gov.uk/guidance/999-and-112-the-uks-national-emergency-numbers",
+      "keywords": {
+        "en": [
+          "999",
+          "emergency",
+          "ambulance",
+          "fire",
+          "police",
+          "coastguard"
+        ]
+      },
+      "when": "Any emergency: police, ambulance, fire or coastguard. An agent answers with \"emergency, which service?\" and the call goes to the control room for the caller's area.",
+      "area_whole_country": true,
+      "source": "https://www.gov.uk/guidance/999-and-112-the-uks-national-emergency-numbers",
+      "checked_on": "2026-11-29",
+      "verified": "official"
+    },
+    {
+      "kind": "general",
+      "name": "Emergency services (112)",
+      "number": "112",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline",
+        "voip"
+      ],
+      "works_from_source": "https://www.gov.uk/guidance/999-and-112-the-uks-national-emergency-numbers",
+      "free": true,
+      "free_source": "https://www.gov.uk/call-charges",
+      "url": "https://www.gov.uk/guidance/999-and-112-the-uks-national-emergency-numbers",
+      "keywords": {
+        "en": [
+          "112",
+          "emergency"
+        ]
+      },
+      "when": "The pan-European emergency number, which works in the UK and reaches the same national emergency service as 999.",
+      "area_whole_country": true,
+      "source": "https://www.gov.uk/guidance/999-and-112-the-uks-national-emergency-numbers",
+      "checked_on": "2026-11-29",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "NHS 111",
+      "number": "111",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.gov.uk/call-charges",
+      "url": "https://www.nhs.uk/nhs-services/urgent-and-emergency-care-services/when-to-use-111/",
+      "keywords": {
+        "en": [
+          "111",
+          "nhs",
+          "medical",
+          "urgent",
+          "nurse",
+          "advice",
+          "dental"
+        ]
+      },
+      "when": "Urgent medical help that is not a 999 emergency: it says where to go, and covers out-of-hours GP, dental and mental-health support. NHS 111 online is for people aged 5 and over; call 111 for a child under 5. Call 999 or go to A&E in an emergency.",
+      "area": "England",
+      "source": "https://www.nhs.uk/nhs-services/urgent-and-emergency-care-services/when-to-use-111/",
+      "checked_on": "2026-11-29",
+      "verified": "official"
+    },
+    {
+      "kind": "police",
+      "name": "Police non-emergency (101)",
+      "number": "101",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.gov.uk/contact-police",
+      "url": "https://www.gov.uk/contact-police",
+      "keywords": {
+        "en": [
+          "101",
+          "police",
+          "crime"
+        ]
+      },
+      "when": "Police matters that are not an emergency. Call 999 instead if a crime is in progress or someone is in immediate danger.",
+      "source": "https://www.gov.uk/contact-police",
+      "checked_on": "2026-11-29",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Samaritans",
+      "number": "116 123",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.samaritans.org/how-we-can-help/contact-samaritan/",
+      "free": true,
+      "free_source": "https://www.samaritans.org/how-we-can-help/contact-samaritan/",
+      "url": "https://www.samaritans.org/how-we-can-help/contact-samaritan/",
+      "keywords": {
+        "en": [
+          "116123",
+          "samaritans",
+          "suicide",
+          "crisis",
+          "listening"
+        ]
+      },
+      "when": "Someone to talk to at any time if you are struggling to cope or thinking about suicide. Answered by volunteers at branches across the UK and Ireland, and the number does not appear on the phone bill.",
+      "source": "https://www.samaritans.org/how-we-can-help/contact-samaritan/",
+      "checked_on": "2026-11-29",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Power cut helpline (105)",
+      "number": "105",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.gov.uk/call-charges",
+      "keywords": {
+        "en": [
+          "105",
+          "power",
+          "electricity",
+          "powercut"
+        ]
+      },
+      "when": "A UK-wide helpline for power cuts.",
+      "area_whole_country": true,
+      "source": "https://www.gov.uk/call-charges",
+      "checked_on": "2026-11-29",
+      "verified": "official"
+    }
+  ]
+}

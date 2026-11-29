@@ -764,6 +764,30 @@ class RegionDriverTests(Temp):
         leftovers = sorted(p.name for p in out.parent.iterdir() if '.building' in p.name or '.replaced' in p.name)
         self.assertEqual(leftovers, [])
 
+    def test_a_region_whose_terrain_wrote_no_tiles_fails_instead_of_shipping(self):
+        """The terrain builder exits 0 when no DEM cell covers the box. A measured London build did that and reported a
+        finished region with no relief, contours, spot heights or 3D at all."""
+        import build_region
+        calls = []
+        out = self.dir / 'regions' / 'GB-SW'
+        work = build_region.staging(self.dir / 'regions', 'GB-SW')
+
+        def fake(label, args, env=None):
+            calls.append(label)
+            if label == 'terrain':                     # a real, empty terrain database: the silent case
+                db = sqlite3.connect(work / 'derived/geo/terrain.sqlite')
+                db.executescript('CREATE TABLE tile(z INT, x INT, y INT, png BLOB)')
+                db.commit(); db.close()
+
+        with patch.object(build_region, 'run', fake):
+            with self.assertRaises(SystemExit) as caught:
+                build_region.build('GB-SW', self.dir / 'src', self.dir / 'regions', '2026-11-17T02:05:48Z', '17 Nov 2026', '4')
+        self.assertIn('terrain wrote no tiles', str(caught.exception))
+        self.assertIn('n52w1', str(caught.exception))          # names the convention that goes wrong
+        self.assertEqual(calls[-1], 'terrain')                 # it stops there, before paying for the rest
+        self.assertFalse(out.exists())
+        self.assertEqual([p.name for p in (self.dir / 'regions').glob('GB-SW.building*')], [])
+
     def test_a_second_run_for_the_same_region_stops_without_touching_the_first(self):
         import build_region
         out, stale = self.stale_region()

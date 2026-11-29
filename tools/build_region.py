@@ -97,6 +97,18 @@ def recover(regions, code):
         shutil.rmtree(stale, ignore_errors=True)
 
 
+def terrain_tiles(path):
+    """Tiles written into a terrain database, or None when the file cannot be read as one."""
+    try:
+        db = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        try:
+            return db.execute('SELECT count(*) FROM tile').fetchone()[0]
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return None
+
+
 def carry(source, target):
     """Copy files this tool does not write from an existing build into the new one, before anything is promoted.
 
@@ -158,6 +170,14 @@ def build(code, src, regions, as_of_iso, as_of_text, workers):
         run('terrain', ['tools/build_terrain.py', f'--bbox={bbox}', '--workers', workers],
             {'LASTBOOK_TERRAIN_SRC': str(dem), 'LASTBOOK_TERRAIN_OUT': str(geo / 'terrain.sqlite'),
              'LASTBOOK_TERRAIN_SOURCE': 'Copernicus DEM GLO-30 (DSM), 2021 release'})
+        # The terrain builder exits 0 when it finds no cell for the box, which would ship a region with no relief,
+        # contours, spot heights or 3D and nothing to say so. A measured build did exactly that: the DEM folders are
+        # named by the cell's TOP latitude (n52w1 holds 51-52 N), which is not how Copernicus names its own files.
+        if terrain_tiles(geo / 'terrain.sqlite') == 0:
+            raise SystemExit(f'{code}: terrain wrote no tiles, so relief, contours, spot heights and the 3D view would be '
+                             f'missing from this region. Check the DEM cells in {dem}: each folder is named by its top '
+                             f'latitude and left longitude (n52w1 holds 51-52 N, 1-0 W), which is one degree higher than '
+                             f'the Copernicus file it usually holds')
         env = {'LASTBOOK_GEO': str(geo), 'LASTBOOK_UNITS': 'metric'}
         run('water', ['tools/build_water.py', 'osm'], env)
         run('dams', ['tools/build_water.py', 'dams-osm', pbf, bbox], env)

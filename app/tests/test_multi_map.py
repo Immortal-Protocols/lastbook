@@ -72,10 +72,7 @@ class MultiMapTest(unittest.TestCase):
         self.assertEqual(install.map_dirs(self.lib), set())
 
     def test_a_base_packs_us_map_stays_selectable_after_adding_another(self):
-        make_library(self.lib)   # a pack whose pack.json map is 'base': no map-set.json, the US map flat in derived/geo
-        (self.lib / 'pack.json').write_text(json.dumps({'map': 'base'}))
-        (self.lib / 'derived' / 'geo').mkdir(parents=True)
-        (self.lib / 'derived' / 'geo' / 'national.sqlite').write_bytes(b'us-map')
+        self.base_pack(self.lib)
         install.add_map(self.lib, 'DE-BE', self._src('DE-BE', b'berlin'), label='Berlin')
         self.assertEqual(install.map_dirs(self.lib), {'base', 'DE-BE'})
         install.set_active(self.lib, 'base')
@@ -84,6 +81,33 @@ class MultiMapTest(unittest.TestCase):
         with self.assertRaises(install.Refused):   # the pack's own map is not removed separately
             install.remove_map(self.lib, 'base')
         self.assertEqual((self.lib / 'derived' / 'geo' / 'national.sqlite').read_bytes(), b'us-map')
+
+    def base_pack(self, folder):
+        make_library(folder)   # a pack whose pack.json map is 'base': no map-set.json, the US map flat in derived/geo
+        (folder / 'pack.json').write_text(json.dumps({'map': 'base'}))
+        (folder / 'derived' / 'geo').mkdir(parents=True, exist_ok=True)
+        (folder / 'derived' / 'geo' / 'national.sqlite').write_bytes(b'us-map')
+
+    def test_a_list_written_without_the_base_map_gets_it_back(self):
+        self.base_pack(self.lib)
+        unit = self.lib / 'derived' / 'geo' / 'maps' / 'DE-BE'
+        make_map_unit(unit, 'DE-BE', b'berlin')
+        (self.lib / 'derived' / 'geo' / 'maps.json').write_text(json.dumps({'active': 'DE-BE', 'maps': {'DE-BE': {'label': 'Berlin'}}}))
+        self.assertEqual(install.map_dirs(self.lib), {'base', 'DE-BE'})
+        self.assertEqual(install.active_map(self.lib), 'DE-BE')
+        install.set_active(self.lib, 'base')
+        self.assertEqual(install.active_map(self.lib), 'base')
+
+    def test_refreshing_a_base_pack_does_not_copy_its_us_map_as_a_separate_one(self):
+        self.base_pack(self.lib)
+        install.add_map(self.lib, 'DE-BE', self._src('DE-BE', b'berlin'), label='Berlin')
+        install.set_active(self.lib, 'base')
+        new = make_library(self.tmp / 'All', 'us')   # a bigger pack with its own US map
+        install.copy_map(self.lib, new)
+        self.assertEqual(install.map_dirs(new), {'us', 'DE-BE'})
+        self.assertFalse((new / 'derived' / 'geo' / 'maps' / 'base').exists())
+        self.assertEqual(install.active_map(new), 'us')   # the old pack's own map is gone: the new pack's own is shown
+        self.assertEqual((new / 'derived' / 'geo' / 'national.sqlite').read_bytes(), b'national-bytes')
 
     def test_active_map_prefers_registry(self):
         make_library(self.lib, 'CA')

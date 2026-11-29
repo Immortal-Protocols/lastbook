@@ -590,6 +590,8 @@ def _registry(lib):
             return None
         if d.get('active') not in (None, 'base') and d.get('active') not in d['maps']:
             return None
+        if 'base' not in d['maps'] and _legacy_map_name(lib) == 'base':
+            d['maps'] = {**_own_map(lib, 'base'), **d['maps']}   # a list written before the pack's own US map was on it
         return d
     except (OSError, ValueError):
         return None
@@ -865,8 +867,8 @@ def copy_map(old, new):
     reg = {'active': own, 'maps': _own_map(new, own)}
     previous = _registry_for_write(old) or {}
     for name in sorted(map_dirs(old)):
-        if name in reg['maps']:
-            continue  # the refreshed pack supplies this map
+        if name in reg['maps'] or name == 'base':
+            continue  # the refreshed pack supplies this map; 'base' is always a pack's own, never a separate install
         source = map_unit(old, name)
         destination = new / 'derived' / 'geo' / 'maps' / name
         for rel in map_files(source):

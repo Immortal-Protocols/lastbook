@@ -18,9 +18,16 @@ const Chat = (() => {
   const ABOUT_STARTERS = { doc: ['Explain this page in simple words', 'What are the warnings on this page?', 'Is there a video that shows this?'],
     video: ['Summarise what this video shows', 'What safety points does this video make?', 'Find a manual page that covers the same thing'],
     topic: ['What should I do first?', 'What are the most important warnings?', 'Which video should I watch first?'] };
-  const STATES = { starting: 'Starting the local AI…', thinking: 'Thinking…', searching: 'Searching the library…', reading: 'Reading the pages it found…', writing: 'Writing the answer…' };
+  // Said with an answer that did not finish, on screen and in what is copied or saved: its warnings may be what is missing.
+  const CUT = {
+    length: 'It reached the length limit before it finished.',
+    disconnected: 'The connection was lost before the answer finished.',
+    interrupted: 'It stopped before it finished.',
+  };
+  const cutText = m => `This answer is incomplete. ${CUT[m.incomplete] || CUT.interrupted} Steps or warnings may be missing.`;
+  const STATES = { starting: 'Starting the local AI…', thinking: 'Thinking…', searching: 'Searching the library…', reading: 'Reading the pages it found…', writing: 'Writing the answer…', queued: 'Waiting for the local AI…', prompt: 'Preparing the question…', generation: 'Writing the answer…' };
   // Where an answer is: search, then read, then write (none yet while the local AI starts). A later round can search again, so a step can light up a second time.
-  const STAGES = ['Search', 'Read', 'Write'], STAGE_AT = { starting: -1, thinking: 0, searching: 0, reading: 1, writing: 2 };
+  const STAGES = ['Search', 'Read', 'Write'], STAGE_AT = { starting: -1, thinking: 0, searching: 0, reading: 1, writing: 2, queued: -1, prompt: 1, generation: 2 };
   // The stage the answer is at, and how far the local AI has loaded (null: no figure, so the bar sweeps).
   const stage = m => ({ at: STAGE_AT[m.state] ?? 0, pct: m.state === 'starting' && m.pct != null ? Math.max(0, Math.min(100, +m.pct || 0)) : null });
   const stageClass = (i, at) => i < at ? 'done' : i === at ? 'now' : '';
@@ -29,18 +36,40 @@ const Chat = (() => {
     const stages = STAGES.map((t, i) => `<li class="${stageClass(i, at)}">${t}</li>`).join('');
     return `<ol class="wk-stages" aria-hidden="true">${stages}</ol><span class="wk-bar${pct === null ? ' run' : ''}" aria-hidden="true"><span${pct === null ? '' : ` style="width:${pct}%"`}></span></span>`;
   }
-  let chats = load(), live = {};   // live[chatId] = {abort, state, steps}
+  let storageError = '';
+  let chats = load(), live = {};   // live[chatId] = {abort, running}
+  const sourceOpen = new Map();
+  const progressOpen = new Map();
+  const progressKey = i => (cur ? cur.id : 'live') + ':' + (i ?? 0);
+  const wideSources = () => typeof matchMedia === 'function' && matchMedia('(min-width: 700px)').matches;
+  const isOpen = d => 'open' in d ? !!d.open : d.hasAttribute('open');
   let status = null;
 
-  function load() { try { return JSON.parse(localStorage.getItem('sg.chats')) || [] } catch { return [] } }
+  function load() {
+    try {
+      if (localStorage.getItem('sg.chatKeep') === 'no') return [];
+      const saved = JSON.parse(localStorage.getItem('sg.chats') || '[]');
+      if (!Array.isArray(saved)) throw new Error('invalid history');
+      return saved.filter(c => c && typeof c.id === 'string' && typeof c.title === 'string' && Array.isArray(c.messages)).map(c => ({ ...c,
+        messages: c.messages.filter(m => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').map(m => m.running ? { ...m, running: false, error: 'This answer was interrupted when the page closed.' } : m) }));
+    } catch { storageError = 'Chat history could not be read. New chats are available for this visit.'; return [] }
+  }
   const keep = () => { try { return localStorage.getItem('sg.chatKeep') !== 'no' } catch { return true } };
-  function persist() { if (!keep()) return; try { localStorage.setItem('sg.chats', JSON.stringify(chats.slice(0, 60))) } catch { } }
+  function persist() {
+    if (!keep()) return true;
+    try { localStorage.setItem('sg.chats', JSON.stringify(chats.slice(0, 60))); storageError = ''; storageNotice(); return true }
+    catch { storageError = 'Chat history could not be saved. Keep this page open and export any chats you need.'; storageNotice(); return false }
+  }
+  function storageNotice() {
+    const el = $('#chatStorage'); if (!el) return;
+    el.textContent = storageError;
+  }
   const byId = id => chats.find(c => c.id === id);
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   const count = () => chats.length;
 
-  async function getStatus() {
-    try { status = await (await fetch('/api/assistant/status')).json() } catch { status = { online: false, error: 'server' } }
+  async function getStatus(signal) {
+    try { status = await (await fetch('/api/assistant/status', { signal })).json() } catch { status = { online: false, error: 'server' } }
     return status;
   }
 
@@ -72,9 +101,11 @@ const Chat = (() => {
         <div class="chat-top">
           <button class="btn plain chat-histbtn" id="openSide" aria-label="Show chats">${ico("clock")}<span>Chats</span></button>
           <div class="chat-status" id="chatStatus" aria-live="polite"></div>
+          <button class="btn plain chat-export" type="button" id="exportChat" hidden>Export chat</button>
           <a class="btn plain" href="#/ask" id="newChat" aria-label="New chat">${ico('ask')}<span>New</span></a>
         </div>
         ${q.get('from') && !cur ? `<div style="margin:2px 0 8px">${backButton(q.get('from'))}</div>` : ''}
+        <p class="chat-storage notice small" id="chatStorage" role="status"></p>
         <div class="ai-setup" id="aiSetup" hidden></div>
         <div class="chat-log" id="chatLog" role="log" aria-live="polite" aria-label="Conversation"></div>
         <form class="composer" id="composer">
@@ -88,7 +119,7 @@ const Chat = (() => {
         </form>
         <div class="ask-more" id="askMore" hidden></div>
       </section></div>`;
-    renderSide(); renderCtx(); renderLog(); setBusy(!!busy());   // back on a chat whose answer is still being written: its Stop button
+    renderSide(); renderCtx(); renderLog(); setBusy(!!busy()); storageNotice();
     const ta = $('#chatIn');
     ta.addEventListener('input', autosize);
     ta.addEventListener('keydown', e => {
@@ -96,19 +127,20 @@ const Chat = (() => {
       if (e.key === 'Escape') stop();
     });
     $('#composer').addEventListener('submit', e => { e.preventDefault(); if (busy()) { if (e.submitter) stop(); return } send(ta.value) });   // Enter while an answer is written leaves it be: only the Stop button stops it
+    $('#exportChat').onclick = () => { if (cur) exportChat(cur) };
     $('#openSide').onclick = () => side(true);
     $('#closeSide').onclick = () => side(false);
     $('#keepChats').onchange = e => {
-      try { localStorage.setItem('sg.chatKeep', e.target.checked ? 'yes' : 'no') } catch { }
-      if (!e.target.checked) { try { localStorage.removeItem('sg.chats') } catch { } toast('Chats will be forgotten when you close this page') } else { persist(); toast('Chats will be kept on this device') }
+      try { localStorage.setItem('sg.chatKeep', e.target.checked ? 'yes' : 'no') } catch { e.target.checked = keep(); storageError = 'The chat history setting could not be saved.'; storageNotice(); return }
+      if (!e.target.checked) { try { localStorage.removeItem('sg.chats'); storageError = ''; storageNotice(); toast('Chats will be forgotten when you close this page') } catch { storageError = 'Saved chats could not be removed. This browser is blocking local storage.'; storageNotice() } } else if (persist()) toast('Chats will be kept on this device')
     };
-    $('#clearChats').onclick = () => { if (!confirm('Delete all chats on this device?')) return; Object.values(live).forEach(l => l.abort && l.abort()); chats = []; try { localStorage.removeItem('sg.chats') } catch { } location.hash = '#/ask' };
+    $('#clearChats').onclick = () => { if (!confirm('Delete all chats on this device?')) return; Object.values(live).forEach(l => l.abort && l.abort()); chats = []; try { localStorage.removeItem('sg.chats'); storageError = '' } catch { storageError = 'Saved chats could not be deleted. This browser is blocking local storage.' } location.hash = '#/ask'; cur = null; renderSide(); renderLog(); storageNotice() };
     // A link in the chats list (New chat on the new-chat screen, the chat already open) may not change the page: close the list
     $('#chatSide').addEventListener('click', e => { if (e.target.closest('a[href]') && $('#chatSide.open')) side(false, '#chatIn') });
     // Widened past the chats column's breakpoint: the list is a column there, not a cover over the chat
     const wide = matchMedia('(min-width: 1000px)'), widened = () => { if (wide.matches && $('#chatSide.open')) side(false, '#chatIn') };
     wide.addEventListener('change', widened);
-    leaving = () => { document.removeEventListener('keydown', escStop); wide.removeEventListener('change', widened) };
+    leaving = () => { document.removeEventListener('keydown', escStop); wide.removeEventListener('change', widened); clearTimeout(polling) };
     document.addEventListener('keydown', escStop);
     statusLine();
     const initial = q.get('q');
@@ -198,6 +230,7 @@ const Chat = (() => {
     const el = $('#csList'); if (!el) return;
     el.innerHTML = chats.length ? chats.map(c => `<li><a href="#/ask/${c.id}" ${cur && cur.id === c.id ? 'aria-current="page"' : ''}><b>${esc(c.title)}</b><small>${new Date(c.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · ${c.messages.filter(m => m.role === 'user').length} question${c.messages.filter(m => m.role === 'user').length > 1 ? 's' : ''}</small></a><button class="iconbtn" data-del="${c.id}" aria-label="Delete this chat">×</button></li>`).join('')
       : '<li class="muted small" style="padding:8px 4px">No chats yet.</li>';
+    const ex = $('#exportChat'); if (ex) ex.hidden = !cur || !cur.messages.length;
     const clr = $('#clearChats'); if (clr) clr.hidden = !chats.length;   // nothing to delete
     $$('[data-del]', el).forEach(b => b.onclick = () => { const id = b.dataset.del; live[id]?.abort?.(); chats = chats.filter(c => c.id !== id); persist(); if (cur && cur.id === id) location.hash = '#/ask'; else renderSide() });
     // the list fades at an edge with more chats past it, so a row cut off there reads as more to scroll to
@@ -225,9 +258,9 @@ const Chat = (() => {
       log.innerHTML = `<div class="chat-empty">
         <div class="ce-mark">${ico('ask')}</div>
         <h1>Chat</h1>
-        <p class="lead">Answers are built only from the manuals, guides and video transcripts on this computer — with the exact page or video moment for each point.</p>
+        <p class="lead">Ask about the manuals, guides, transcripts and maps on this device. Open the linked sources to check an answer.</p>
         <div class="starters">${st.map(t => ['ask', t]).map(([i, t]) => `<button class="starter" ${tcStyle(i)} data-start="${esc(t)}"><span class="ico">${ico(i)}</span><span>${esc(t)}</span></button>`).join('')}</div>
-        <p class="small muted" style="margin-top:18px">It reads text only: it can’t see inside videos without captions, scanned pages without text, or raw map files. It tells you when the library has nothing on a question.</p></div>`;
+        <p class="small muted" style="margin-top:18px">It reads text only: it can’t see inside videos without captions, scanned pages without text, or raw map files.</p></div>`;
       $$('[data-start]', log).forEach(b => b.onclick = () => send(b.dataset.start));
       fitEmpty();
       return;
@@ -256,11 +289,11 @@ const Chat = (() => {
     for (let k = shown.length; k > 2 && over(); k -= 2) shown.slice(k - 2, k).forEach(x => x.style.display = 'none');
     for (const x of extra) if (over()) x.style.display = 'none';
   }
-  addEventListener('resize', () => { if ($('.chat-empty')) fitEmpty() });
+  addEventListener('resize', () => { if (typeof $ === 'function' && $('.chat-empty')) fitEmpty() });
   function updateBot(i) {
     const el = $('#m' + i); if (!el || !cur) return renderLog();
     const m = cur.messages[i], l = live[cur.id], running = l && l.running && i === cur.messages.length - 1;
-    if (running && !m.error && !m.fallback) { patchStream(el, m); wire(el); return }
+    if (running && !m.error && !m.fallback) { patchStream(el, m, i); wire(el); return }
     el.innerHTML = botHtml(m, i); wire(el);
   }
   /* An answer being written changes many times a second. Rebuilding the whole message each time loaded every page thumbnail
@@ -317,25 +350,54 @@ const Chat = (() => {
     if (!n) { n = parent.ownerDocument.createElement(tag); n.className = cls; place(n) }
     if (n.lbHtml !== inner) { n.innerHTML = inner; n.lbHtml = inner }
   }
-  function patchStream(el, m) {
+  function patchStream(el, m, i) {
     const doc = el.ownerDocument, { at, pct } = stage(m);
     let work = kid(el, 'working');
     if (!work) {   // the same parts progress() writes, made here when the message has none yet
       work = doc.createElement('div'); work.className = 'working';
+      const stopBtn = doc.createElement('button');
+      stopBtn.className = 'btn plain';
+      stopBtn.setAttribute('type', 'button');
+      stopBtn.setAttribute('data-act', 'stop');
+      stopBtn.textContent = 'Stop';
+      stopBtn.onclick = stop;
       const ol = doc.createElement('ol'); ol.className = 'wk-stages'; ol.setAttribute('aria-hidden', 'true');
       for (const t of STAGES) { const li = doc.createElement('li'); li.textContent = t; ol.append(li) }
       const bar = doc.createElement('span'); bar.className = 'wk-bar'; bar.setAttribute('aria-hidden', 'true'); bar.append(doc.createElement('span'));
-      work.append(doc.createElement('b'), ol, bar);
+      work.append(doc.createElement('b'), stopBtn, ol, bar);
       el.prepend(work);
     }
     const label = esc(STATES[m.state] || 'Working…') + (m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''), b = work.children[0];
     if (b.lbHtml !== label) { b.innerHTML = label; b.lbHtml = label }
-    // The stage list and the bar keep their elements, so the spinner and the bar's sweep carry on.
+    // The Stop button, stage list and bar keep their elements, so focus, the spinner and the bar's sweep carry on.
     [...kid(work, 'wk-stages').children].forEach((li, k) => { const c = stageClass(k, at); if (li.className !== c) li.className = c });
     const bar = kid(work, 'wk-bar'), fill = bar.children[0], width = pct === null ? '' : pct + '%';
     bar.classList.toggle('run', pct === null);
     if (fill.style.width !== width) fill.style.width = width;
-    region(work, 'ul', 'steps', (m.steps || []).map(s => `<li>${stepText(s)}</li>`).join(''), n => work.append(n));
+    const stepList = m.steps || [], stepHtml = stepList.map(s => `<li>${stepText(s)}</li>`).join('');
+    const pKey = progressKey(i);
+    let wd = kid(work, 'work-details');
+    if (!stepHtml) {
+      if (wd) wd.remove();
+    } else {
+      if (!wd) {
+        wd = doc.createElement('details');
+        wd.className = 'also work-details';
+        wd.setAttribute('data-progress-group', pKey);
+        if (progressOpen.get(pKey)) { wd.open = true; wd.setAttribute('open', '') }
+        wd.ontoggle = () => progressOpen.set(pKey, isOpen(wd));
+        const sum = doc.createElement('summary'), ul = doc.createElement('ul');
+        ul.className = 'steps';
+        wd.append(sum, ul);
+        work.append(wd);
+      } else if (wd.getAttribute('data-progress-group') !== pKey) {
+        wd.setAttribute('data-progress-group', pKey);
+      }
+      const sum = wd.children[0], ul = kid(wd, 'steps');
+      const sumText = `Search progress (${stepList.length})`;
+      if (sum && sum.lbText !== sumText) { sum.textContent = sumText; sum.lbText = sumText }
+      if (ul && ul.lbHtml !== stepHtml) { ul.innerHTML = stepHtml; ul.lbHtml = stepHtml }
+    }
     const html = m.content ? md(m.content, m) : '';
     let ans = kid(el, 'answer');
     if (!html) { if (ans) ans.remove() }
@@ -345,35 +407,54 @@ const Chat = (() => {
     }
 
     const found = m.sources || [];
-    region(el, 'div', 'prefound', found.length ? `<p class="small muted">Pages found so far — you can open them while the answer is written:</p>${srcCards(found.slice(0, 6), true)}` : '', n => el.append(n));
+    region(el, 'div', 'prefound', found.length ? sourceGroup(found.slice(0, 6), 'Pages found so far', i, 'found', true) : '', n => el.append(n));
   }
   // sources-finish:start (app/tests/test_chat_steps.py)
-  // After a normal `done` event, `cited` is the final list. If the user stops mid-stream,
-  // `cited` is empty, so keep the sources already received.
-  const sourcesForFinish = m => m.cited || (m.stopped ? (m.sources || []) : []) || [];
+  // Retrieved pages remain available as related reading. Only a verified terminal list supports citations.
+  const sourcesForFinish = m => m.cited || [];
   // sources-finish:end
   function botHtml(m, i) {
     const l = live[cur.id], running = l && l.running && i === cur.messages.length - 1;
     const steps = (m.steps || []).map(s => `<li>${stepText(s)}</li>`).join('');
     const found = m.sources || [];
+    const pKey = progressKey(i);
     let h = '';
-    if (running) h += `<div class="working"><b>${esc(STATES[m.state] || 'Working…')}${m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''}</b>${progress(m)}${steps ? `<ul class="steps">${steps}</ul>` : ''}</div>`;
+    if (running) h += `<div class="working"><b>${esc(STATES[m.state] || 'Working…')}${m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''}</b><button type="button" class="btn plain" data-act="stop">Stop</button>${progress(m)}${steps ? `<details class="also work-details" data-progress-group="${esc(pKey)}"${progressOpen.get(pKey) ? ' open' : ''}><summary>Search progress (${m.steps.length})</summary><ul class="steps">${steps}</ul></details>` : ''}</div>`;
+    if (m.stopped && !m.error) h += '<p class="notice small">Answer stopped. Any text below may be incomplete.</p>';
     if (m.error) h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}</div></div>`;
-    if (m.content) h += `<div class="answer">${md(m.content, m)}</div>`;
-    if (running && found.length) h += `<div class="prefound"><p class="small muted">Pages found so far — you can open them while the answer is written:</p>${srcCards(found.slice(0, 6), true)}</div>`;
-    if (m.fallback) h += srcFilter(m.fallback, m.srcType, i) + srcCards(m.fallback, true, m.srcType);
+    // A message still marked running that nothing is writing any more was cut off, by a reload for instance.
+    const cut = !running && m.content && !m.stopped && (m.incomplete || (m.running ? 'interrupted' : null));
+    if (cut) { m.incomplete = cut; h += `<div class="ans-error">${ico('warn')}<div><b>${esc(cutText(m))}</b><p>${sourcesForFinish(m).length ? 'Check the linked pages' : 'Check a guide or the library'}, or ask again${cut === 'length' ? ' about it one step at a time' : ''}.</p></div></div>` }
+    if (m.content) {
+      const [notice, body] = answerParts(m), linked = sourcesForFinish(m);
+      h += `<div class="answer">${notice ? `<div class="verified-notice">${md(notice, { cited: linked, running: m.running })}</div><hr>` : ''}<div class="answer-body">${md(body, { cited: m.running ? undefined : bodySources(m), sources: m.running ? m.sources : undefined, running: m.running })}</div></div>`;
+    }
+    if (cut) h += `<p class="notice small">The answer breaks off here. It is incomplete.</p>`;
+    if (running && found.length) h += `<div class="prefound">${sourceGroup(found.slice(0, 6), 'Pages found so far', i, 'found', true)}</div>`;
+    if (m.fallback?.length) h += sourceGroup(m.fallback, 'Matching library pages', i, 'fallback', true, true, m.srcType);
     if (!running && m.content) {
       const cited = sourcesForFinish(m);
-      if ((m.invalid || []).length) h += `<p class="small" style="color:var(--stop)">The model referred to sources that don’t exist (${m.invalid.join(', ')}); those markers were removed.</p>`;
+      if (!m.error && unavailableKeys(m).length) h += `<p class="notice small">${esc(citationWarning(m))}</p>`;
       h += `<div class="legend small"><span><span class="lg-c">1</span> linked to a page or video</span><span><span class="lg-u">dotted</span> the model’s own wording, not linked to a source</span></div>`;
-      if (cited.length) h += `<h3 class="srch">Sources (${cited.length})</h3>${srcFilter(cited, m.srcType, i)}${srcCards(cited, false, m.srcType)}`;
+      if (cited.length) h += sourceGroup(cited, 'Sources', i, 'cited', false, false, m.srcType);
       else h += `<p class="notice small">This answer has no linked sources. Treat it as unverified.</p>`;
-      const other = (m.consulted || []).filter(s => s.kind !== 'place');
-      if (other.length) h += `<details class="also"><summary>Also looked at (${other.length}, not used)</summary>${srcCards(other.slice(0, 10), true)}</details>`;
+      const other = (m.consulted || m.sources || []).filter(s => s.kind !== 'place');
+      if (other.length) {
+        const label = m.cited == null ? 'Related pages found before the answer ended' : 'Also looked at';
+        h += `<details class="also"><summary>${label} (${other.length})</summary>${srcCards(other.slice(0, 10), true)}</details>`;
+      }
       if ((m.steps || []).length) h += `<details class="also"><summary>How it searched (${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}${m.latency ? `, ${m.latency.total_s}s` : ''})</summary><ul class="steps">${steps}</ul></details>`;
-      h += `<div class="ans-actions"><button class="btn plain" data-act="copy" data-i="${i}">Copy</button><button class="btn plain" data-act="save" data-i="${i}">${ico('save')}Save answer</button><button class="btn plain" data-act="export">Export chat</button>${i === cur.messages.length - 1 ? `<button class="btn plain" data-act="retry">Ask again</button>` : ''}</div>`;
+    }
+    if (!running) {
+      h += `<div class="ans-actions">${m.content ? `<button class="btn plain" data-act="copy" data-i="${i}">Copy</button><button class="btn plain" data-act="save" data-i="${i}">${ico('save')}Save answer</button>` : ''}<button class="btn plain" data-act="export">Export chat</button>${i === cur.messages.length - 1 ? `<button class="btn plain" data-act="retry">Ask again</button>` : ''}</div>`;
     }
     return h;
+  }
+  function sourceGroup(sources, label, i, kind, compact, fallback = false, type = '') {
+    const key = (cur ? cur.id : 'live') + ':' + (i ?? 0) + ':' + kind;
+    const open = sourceOpen.has(key) ? sourceOpen.get(key) : fallback || wideSources();
+    const filter = kind === 'found' ? '' : srcFilter(sources, type, i);
+    return `<details class="chat-sources ${fallback ? 'fallback-sources' : ''}" data-source-group="${esc(key)}"${open ? ' open' : ''}><summary>${esc(label)} <span class="source-count">${sources.length}</span><span class="source-hint">Open a page to check</span></summary>${filter}${srcCards(sources, compact, filter ? type : '')}</details>`;
   }
   function stepText(s) {
     // s.args is the model's own tool call, as it sent it: use only plain text and numbers from it, never convert anything else.
@@ -440,9 +521,24 @@ const Chat = (() => {
   }
 
   /* markdown-lite with citation chips; sentences without a citation are marked as the model's own wording */
-  function md(text, m) {
-    const keys = new Set((m.cited || m.sources || []).map(s => s.key));
-    const cite = k => keys.has(k) || !m.cited ? `<a class="cite" href="#src-${k}" data-key="${k}" title="Source ${k}">${k.replace(/^S/, '')}</a>` : '';
+  function unavailableKeys(m) {
+    return Array.isArray(m.invalid) ? m.invalid.filter(k => typeof k === 'string' && /^[SM]\d+$/.test(k)) : [];
+  }
+  function citationWarning(m) {
+    return `This answer is unverified. Evidence for these citation keys was unavailable: ${unavailableKeys(m).join(', ')}.`;
+  }
+  function answerParts(m) {
+    const notice = m.verifiedNotice, prefix = notice + '\n\n---\n\n';
+    return notice && m.content.startsWith(prefix) ? [notice, m.content.slice(prefix.length)] : ['', m.content];
+  }
+  function bodySources(m) {
+    const invalid = new Set(unavailableKeys(m));
+    return sourcesForFinish(m).filter(s => !invalid.has(s.key));
+  }
+  function md(text, { cited, sources, running }) {
+    const keys = new Set((cited || sources || []).map(s => s.key));
+    const hasCitation = s => Array.from(s.matchAll(/\[([SM]\d+)\]/g)).some(([, k]) => keys.has(k));
+    const cite = k => keys.has(k) ? `<a class="cite" href="#src-${k}" data-key="${k}" title="Source ${k}">${k.replace(/^S/, '')}</a>` : `[${k}]`;
     const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|\W)\*(?!\s)(.+?)\*(?=\W|$)/g, '$1<em>$2</em>')
       .replace(/\[([SM]\d+)\]/g, (_, k) => cite(k));
     const lines = text.replace(/\r/g, '').split('\n');
@@ -463,7 +559,7 @@ const Chat = (() => {
     const flush = () => {
       if (!table) return;
       const head = table.length > 1 && SEP.test(table[1]) ? cells(table[0]) : null, rows = table.slice(head ? 2 : 0).filter(r => !SEP.test(r)).map(cells);
-      const cited = section !== 'main' || m.running || /\[[SM]\d+\]/.test(table.join(' ') + ' ' + before);
+      const cited = section !== 'main' || running || hasCitation(table.join(' ') + ' ' + before);
       const no = cited ? '' : ' title="Not linked to a source"', width = head ? head.length : (rows[0] || []).length;
       // A row with more or fewer cells than the header would put numbers under the wrong heading, so show the lines as written.
       if (rows.some(r => r.length !== width)) out += `<p class="ans-raw${cited ? '' : ' uncited'}"${no}>${table.map(inline).join('<br>')}</p>`;
@@ -471,8 +567,8 @@ const Chat = (() => {
       table = null; before = '';  // a key before one table says nothing about the next
     };
     const mark = raw => {  // wrap sentences that carry no citation (main sections only)
-      if (section !== 'main' || m.running) return inline(raw);
-      return raw.split(/(?<=[.!?])\s+(?=[A-Z(“"])/).map(sn => /\[[SM]\d+\]/.test(sn) || sn.replace(/\*|_/g, '').trim().length < 28 || /:$/.test(sn.trim()) ? inline(sn) : `<span class="uncited" title="Not linked to a source">${inline(sn)}</span>`).join(' ');
+      if (section !== 'main' || running) return inline(raw);
+      return raw.split(/(?<=[.!?])\s+(?=[A-Z(“"])/).map(sn => hasCitation(sn) || sn.replace(/\*|_/g, '').trim().length < 28 || /:$/.test(sn.trim()) ? inline(sn) : `<span class="uncited" title="Not linked to a source">${inline(sn)}</span>`).join(' ');
     };
     for (let ln of lines) {
       const t = ln.trim();
@@ -506,6 +602,7 @@ const Chat = (() => {
   function wire(el) {
     $$('[data-act]', el).forEach(b => b.onclick = () => {
       const i = +b.dataset.i, m = cur.messages[i];
+      if (b.dataset.act === 'stop') stop();
       if (b.dataset.act === 'copy') { navigator.clipboard?.writeText(plain(m)).then(() => toast('Copied'), () => toast('Couldn’t copy')) }
       if (b.dataset.act === 'save') {
         const q = cur.messages[i - 1]?.content || cur.title;
@@ -514,29 +611,76 @@ const Chat = (() => {
       if (b.dataset.act === 'export') exportChat(cur);
       if (b.dataset.act === 'retry') { const q = cur.messages[cur.messages.length - 2]?.content; cur.messages.splice(-2, 2); send(q) }
     });
+    $$('[data-source-group]', el).forEach(d => d.ontoggle = () => sourceOpen.set(d.dataset.sourceGroup, isOpen(d)));
+    $$('[data-progress-group]', el).forEach(d => d.ontoggle = () => progressOpen.set(d.dataset.progressGroup, isOpen(d)));
     $$('.srcfilter button', el).forEach(b => b.onclick = () => { showType(b.parentNode, b.dataset.type); persist() });
-    // citation chips scroll to their card instead of changing the route; a card the filter hides comes back with all the others
-    $$('a.cite', el).forEach(a => a.onclick = e => { e.preventDefault(); const c = $('#src-' + a.dataset.key, el.closest('.msg') || el); if (c && c.hidden) { const f = c.parentNode.previousElementSibling; if (f && f.matches('.srcfilter')) { showType(f, ''); persist() } } if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1200) } });
+    // citation chips scroll to their card instead of changing the route; open collapsed groups and reveal filtered-out cards
+    $$('a.cite', el).forEach(a => a.onclick = e => {
+      e.preventDefault();
+      const c = $('#src-' + a.dataset.key, el.closest('.msg') || el);
+      if (!c) return;
+      const group = c.closest('details');
+      if (group) {
+        group.open = true;
+        if (group.dataset && group.dataset.sourceGroup) sourceOpen.set(group.dataset.sourceGroup, true);
+      }
+      if (c.hidden) {
+        const f = c.parentNode && c.parentNode.previousElementSibling;
+        if (f && f.matches('.srcfilter')) { showType(f, ''); persist() }
+      }
+      const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      c.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+      c.classList.add('flash');
+      setTimeout(() => c.classList.remove('flash'), 1200);
+    });
     $$('.srcfilter', el).forEach(f => { const type = (cur && cur.messages[+f.dataset.i] && cur.messages[+f.dataset.i].srcType) || ''; if (type) showType(f, type) });
   }
+  function draftWarning(m) {
+    if (unavailableKeys(m).length) return citationWarning(m);
+    if (m.stopped) return 'Answer stopped; may be incomplete.';
+    if (m.error) return 'Answer failed; any text may be incomplete.';
+    if (m.running) return 'Answer still in progress.';
+    return m.complete === false ? 'This answer is incomplete.' : '';
+  }
   function plain(m) {
-    const map = Object.fromEntries((m.cited || []).map(s => [s.key, s]));
-    let t = m.content.replace(/\[([SM]\d+)\]/g, (_, k) => map[k] ? `[${k.replace(/^S/, '')}]` : '');
-    if ((m.cited || []).length) t += '\n\nSources:\n' + m.cited.map(s => `[${s.key.replace(/^S/, '')}] ${s.title} — ${s.publisher || ''}${s.year ? ', ' + s.year : ''}${s.page ? ', page ' + s.page : ''}${s.t != null ? ', at ' + clock(s.t) : ''}  ${location.origin}/${srcHref(s).replace(/&?from=[^&]*/, '')}`).join('\n');
+    const links = (text, sources) => {
+      const keys = new Set(sources.map(s => s.key));
+      return text.replace(/\[([SM]\d+)\]/g, (marker, k) => keys.has(k) ? `[${k.replace(/^S/, '')}]` : marker);
+    };
+    const [notice, body] = answerParts(m), warning = unavailableKeys(m).length ? citationWarning(m) : (m.incomplete ? '' : draftWarning(m));
+    let t = (warning ? `[${warning}]\n\n` : '') + (notice ? links(notice, m.cited || []) + '\n\n---\n\n' : '') + links(body, bodySources(m));
+    if (m.incomplete) t = `${cutText(m)}\n\n${t}\n\n(The answer breaks off here.)`;
+    if ((m.cited || []).length) t += '\n\nSources:\n' + m.cited.map(s => `[${s.key.replace(/^S/, '')}] ${s.title} — ${s.publisher || ''}${s.year ? ', ' + s.year : ''}${s.page ? ', page ' + s.page : ''}${s.t != null ? ', at ' + clock(s.t) : ''}  ${s.kind === 'place' ? '(offline map reference)' : srcHref(s).replace(/&?from=[^&]*/, '')}`).join('\n');
     return t;
   }
   function exportChat(c) {
-    let md = `# ${c.title}\n\nExported from Lastbook (offline library) on ${new Date().toLocaleString()}.\nAnswers were written by a local AI model from the library's documents. Check the linked pages; get trained help for anything serious.\n`;
-    for (const m of c.messages) md += m.role === 'user' ? `\n## Question\n\n${m.content}\n` : `\n## Answer\n\n${m.content ? plain(m) : '(no answer: ' + (m.error || 'stopped') + ')'}\n`;
+    let md = `# ${exportText(c.title)}\n\nExported from Lastbook (offline library) on ${new Date().toLocaleString()}.\nAnswers were written by a local AI model from the library's documents. Check the linked pages; get trained help for anything serious.\n`;
+    for (const m of c.messages) {
+      if (m.role === 'user') { md += `\n## Question\n\n${exportText(m.content)}\n`; continue }
+      const w = !m.content ? draftWarning(m) : '';
+      md += `\n## Answer\n\n${w ? `[${exportText(w)}]\n\n` : ''}${m.content ? exportText(plain(m)) : '(No written answer.)'}${m.fallback?.length ? '\n\nMatching library pages:\n' + m.fallback.map(s => exportText(s.title) + (s.page ? ', page ' + s.page : '') + (s.kind === 'place' ? '' : ' ' + srcHref(s).replace(/&?from=[^&]*/, ''))).join('\n') : ''}\n`;
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-    a.download = `survival-chat-${new Date().toISOString().slice(0, 10)}.md`;
+    a.download = `lastbook-chat-${new Date().toISOString().slice(0, 10)}.md`;
     document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove() }, 500);
-    toast('Saved as a file on this device');
+    toast('Chat export requested. Check your downloads.');
+  }
+  // Export conversation and library references only, never diagnostics, origins or storage metadata.
+  function exportText(value) {
+    return String(value || '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+      .replace(/\b(Bearer)\s+[^\s]+/gi, '$1 [redacted]')
+      .replace(/\b(api[_ -]?key|access[_ -]?token|password|secret)\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, '$1=[redacted]')
+      .replace(/(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)[^\s)"<>]+/gi, '[local path]');
   }
   // Earlier answers' [S#] keys only mean something inside their own turn; give the model readable references instead.
   function history_(c) {
-    return c.messages.filter(m => m.content).map(m => {
+    return c.messages.filter(m => {
+      if (!m.content) return false;
+      if (m.role === 'user') return true;
+      const done = m.complete === true || (m.complete == null && Array.isArray(m.cited) && Array.isArray(m.consulted));
+      return done && !m.stopped && !m.incomplete && !m.error && !m.running && !unavailableKeys(m).length;
+    }).map(m => {
       if (m.role !== 'assistant') return { role: m.role, content: m.content };
       const map = Object.fromEntries((m.cited || []).map(s => [s.key, s]));
       return { role: 'assistant', content: m.content.replace(/\[([SM]\d+)\]/g, (_, k) => map[k] ? `(${map[k].title}${map[k].page ? ', p. ' + map[k].page : ''}${map[k].t != null ? ', ' + clock(map[k].t) : ''})` : '') };
@@ -558,14 +702,16 @@ const Chat = (() => {
     c.messages.push(m);
     c.updated = Date.now(); persist();
     const ta = $('#chatIn'); if (ta) { ta.value = ''; autosize() }
-    renderSide(); renderCtx(); renderLog(); setBusy(true); scrollEnd(true);
     const idx = c.messages.length - 1, ctl = new AbortController();
     live[c.id] = { running: true, abort: () => ctl.abort() };
+    renderSide(); renderCtx(); renderLog(); setBusy(true); scrollEnd(true);
     const redraw = throttle(() => { if (cur === c) { updateBot(idx); scrollEnd() } }, 80);
+    let ended = false;      // the server said how the answer ended: `done`, `error` or `stopped`
     try {
-      const st = await getStatus();
+      const st = await getStatus(ctl.signal);
+      if (ctl.signal.aborted) throw new DOMException('Stopped', 'AbortError');
       if (!st.online) throw Object.assign(new Error('offline'), { offline: true, why: st.local ? localLine(st.local)[1] : st.server && `The model server at ${st.server.address} is not answering. Check that it is running.` });
-      const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history_(c).slice(0, -1).concat([{ role: 'user', content: text }]), about: c.about }), signal: ctl.signal });
+      const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history_(c), about: c.about }), signal: ctl.signal });
       if (!r.ok || !r.body) throw new Error('The server refused the question (' + r.status + ').');
       const rd = r.body.getReader(), dec = new TextDecoder();
       let buf = '';
@@ -579,43 +725,72 @@ const Chat = (() => {
           if (!chunk.startsWith('data:')) continue;
           let ev; try { ev = JSON.parse(chunk.slice(5)) } catch { continue }
           onEvent(m, ev);
+          if (ev.type === 'done' || ev.type === 'error' || ev.type === 'stopped') ended = true;
           redraw();
         }
       }
-      if (m.running && !m.content && !m.error) m.error = 'The answer stopped unexpectedly.';
-      if (m.offline && !m.fallback) await fallback(m, text);   // the model went away: the matching pages, before the answer is saved and drawn
+      if (!ended && !m.content && !m.error) m.error = 'The answer stopped unexpectedly.';
+      if (m.offline && !m.fallback) await fallback(m, text, ctl.signal);   // the model went away: wait for matching pages before saving and drawing
     } catch (e) {
       if (e.name === 'AbortError') { m.stopped = true; if (!m.content) m.error = 'Stopped.' }
-      else if (e.offline || /model_unavailable/.test(e.message)) { m.offline = true; m.error = e.why || 'The local assistant model isn’t running right now.'; await fallback(m, text) }
-      else m.error = e instanceof TypeError ? 'The connection was lost before the answer finished.' : e.message || 'Something went wrong.';   // the browser's own words ("network error") say nothing to the person
+      else if (e.offline || /model_unavailable/.test(e.message)) { m.offline = true; m.error = e.why || 'The local assistant model isn’t running right now.'; await fallback(m, text, ctl.signal) }
+      else if (e instanceof TypeError) { m.disconnected = true; m.error = 'The connection was lost before the answer finished.' }
+      else m.error = e.message || 'Something went wrong.';
     }
+    // Text with no `done` behind it (`done` sets `cited`) is only part of an answer, unless the person stopped it.
+    if (m.content && !m.stopped && m.cited == null) {
+      m.incomplete = m.disconnected ? 'disconnected' : 'interrupted';
+      if (!ended) delete m.error;      // a broken connection's own words ("network error") say less than the notice
+    }
+    delete m.disconnected;
+    if (m.stopped && m.content && !m.content.endsWith('(Stopped.)')) m.content += '\n\n(Stopped.)';
+    if (!m.complete && !m.consulted && !m.fallback?.length && !m.cited?.length) m.consulted = m.sources;
     m.running = false; delete m.state;
-    if (m.stopped && m.content) m.content += '\n\n(Stopped.)';
-    // Stopped or cut off by an error, the `done` event never arrives, so `cited` would be empty and the finished view
-    // would say the answer is unverified. Keep the sources already received.
-    if (m.content && m.cited == null && (m.sources || []).length) m.cited = m.sources;
     live[c.id].running = false;
     c.updated = Date.now(); persist();
     if (cur === c) { updateBot(idx); setBusy(false); scrollEnd(); const t = $('#chatIn'); if (t && matchMedia('(hover:hover)').matches) t.focus({ preventScroll: true }) }
   }
   function onEvent(m, ev) {
-    if (ev.type === 'state') { m.state = ev.state; m.pct = ev.pct }
+    if (ev.type === 'runtime' && ['queued', 'prompt', 'generation'].includes(ev.phase)) m.state = ev.phase;
+    else if (ev.type === 'state') { m.state = ev.state; m.pct = ev.pct }
     else if (ev.type === 'found') m.steps.push({ name: 'found', count: ev.count });
     else if (ev.type === 'tool') { if (ev.phase === 'start') m.steps.push({ name: ev.name, args: ev.args }); else { const s = [...m.steps].reverse().find(x => x.name === ev.name && !x.summary); if (s) s.summary = ev.summary } m.state = 'searching' }
     else if (ev.type === 'sources') m.sources = ev.sources;
     else if (ev.type === 'delta') m.content += ev.text;
     else if (ev.type === 'reset') m.content = '';
-    else if (ev.type === 'done') { m.content = ev.answer; m.cited = ev.sources; m.consulted = ev.consulted; m.invalid = ev.invalid; m.latency = ev.latency; m.content = m.content.replace(/\[([SM]\d+)\]/g, (x, k) => (ev.invalid || []).includes(k) ? '' : x) }
+    else if (ev.type === 'done') {
+      if (ev.incomplete) m.incomplete = ev.incomplete;
+      m.content = ev.answer; m.cited = ev.sources; m.consulted = ev.consulted; m.invalid = ev.invalid; m.latency = ev.latency;
+      m.complete = !ev.incomplete && !unavailableKeys(m).length;
+      if (!m.complete && unavailableKeys(m).length) m.error = citationWarning(m);
+    }
     else if (ev.type === 'error') {
-      if (ev.error === 'model_unavailable') { m.offline = true; m.error = ev.text }
-      else { m.error = ev.text; if (ev.sources) m.fallback = ev.sources.slice(0, 8) }
+      if (ev.incomplete) m.incomplete = ev.incomplete;
+      if (ev.error === 'invalid_citations') {
+        m.complete = false; m.content = ev.answer ?? m.content; m.cited = ev.verified_sources || [];
+        m.consulted = ev.consulted || []; m.invalid = ev.invalid; m.verifiedNotice = ev.verified_notice;
+        m.error = citationWarning(m);
+      }
+      else if (ev.error === 'model_unavailable') { m.offline = true; m.error = ev.text }
+      else {
+        m.error = ev.text;
+        if (ev.answer != null) m.content = ev.answer;
+        if (ev.verified_notice) m.verifiedNotice = ev.verified_notice;
+        if (Array.isArray(ev.verified_sources)) {
+          m.cited = ev.verified_sources;
+          if (Array.isArray(ev.consulted)) m.consulted = ev.consulted;
+          if (Array.isArray(ev.invalid)) m.invalid = ev.invalid;
+        } else if (ev.sources) {
+          if (m.content) { if (!m.sources?.length) m.sources = ev.sources } else m.fallback = ev.sources.slice(0, 8);
+        }
+      }
     }
     else if (ev.type === 'stopped') m.stopped = true;
   }
-  async function fallback(m, q) {
-    // the server reads the first 200 characters only, and a whole long question would make the address too long to send
-    try { const d = await api('/api/retrieve?q=' + encodeURIComponent([...q].slice(0, 200).join('')) + '&k=8'); m.fallback = d.results.map((r, i) => ({ ...r, key: '' })); if (!m.fallback.length) m.error += ' The library search also found nothing for this question.' }
-    catch { m.fallback = []; m.error += ' The library search did not work either.' }
+  async function fallback(m, q, signal) {
+    // the server reads the first 200 characters only, and a very long question would exceed the URL limit
+    try { if (signal?.aborted) return; const d = await api('/api/retrieve?q=' + encodeURIComponent([...q].slice(0, 200).join('')) + '&k=8', { signal }); m.fallback = d.results.map((r, i) => ({ ...r, key: '' })); if (!m.fallback.length) m.error += ' The library search also found nothing for this question.' }
+    catch (e) { if (e.name === 'AbortError') { m.stopped = true; return } m.fallback = []; m.searchError = true; m.error += ' The library search did not work either.' }
   }
   function stop() { if (cur && live[cur.id]) live[cur.id].abort() }
   function setBusy(on) {

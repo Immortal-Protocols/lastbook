@@ -632,7 +632,7 @@ class RegionDriverTests(Temp):
         import build_region
         calls = []
         out = self.dir / 'regions' / code
-        work = self.dir / 'regions' / f'{code}.building'
+        work = build_region.staging(self.dir / 'regions', code)      # its own folder per run
 
         def fake(label, args, env=None):
             calls.append((label, [str(a) for a in args], env or {}))
@@ -661,7 +661,8 @@ class RegionDriverTests(Temp):
 
     def test_each_builder_is_pointed_at_this_regions_folder(self):
         calls, final = self.build('GB-LON')
-        out = final.parent / 'GB-LON.building'                # builders write here, and the result is moved over the region's folder at the end
+        import build_region
+        out = build_region.staging(final.parent, 'GB-LON')    # builders write here, and the result is moved over the region's folder at the end
         by = {c[0]: c for c in calls}
         self.assertEqual(by['terrain'][2]['LASTBOOK_TERRAIN_OUT'], str(out / 'derived/geo/terrain.sqlite'))
         self.assertEqual(by['terrain'][2]['LASTBOOK_TERRAIN_SRC'], str(self.dir / 'src' / 'dem'))
@@ -699,7 +700,7 @@ class RegionDriverTests(Temp):
         self.assertNotEqual((out / 'map-set.json').read_bytes(), b'stale')
         self.assertFalse((out / 'derived/geo/terrain.sqlite-wal').exists())                  # an old journal is not left beside a new file
         self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')            # nothing else in the folder was touched
-        self.assertFalse((self.dir / 'regions' / 'GB-SW.building').exists())
+        self.assertEqual([p.name for p in (self.dir / 'regions').glob('GB-SW.building*')], [])   # this run's own folder is gone
 
     def test_a_failed_run_leaves_the_earlier_output_alone(self):
         out, stale = self.stale_region()
@@ -709,6 +710,67 @@ class RegionDriverTests(Temp):
             with self.subTest(file=f):
                 self.assertEqual((out / f).read_bytes(), b'stale')
         self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
+
+    def test_a_failure_during_the_swap_puts_the_earlier_build_back(self):
+        """The review's fixture: the second file replacement fails. The region must not end up holding new files and an old
+        map-set.json."""
+        import build_region
+        out, stale = self.stale_region()
+        final, real, failed = out, os.replace, []
+
+        def replace(src, dst, *a, **k):
+            if Path(dst) == final and not failed:      # the staging -> region rename, once
+                failed.append(src)
+                raise OSError('injected: the second replacement failed')
+            return real(src, dst, *a, **k)
+
+        with patch.object(build_region.os, 'replace', replace):
+            with self.assertRaises(OSError):
+                self.build('GB-SW')
+        self.assertEqual(len(failed), 1)
+        for f in stale:
+            with self.subTest(file=f):
+                self.assertEqual((out / f).read_bytes(), b'stale')
+        self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
+        leftovers = sorted(p.name for p in out.parent.iterdir() if '.building' in p.name or '.replaced' in p.name)
+        self.assertEqual(leftovers, [])
+
+    def test_a_second_run_for_the_same_region_stops_without_touching_the_first(self):
+        import build_region
+        out, stale = self.stale_region()
+        regions = self.dir / 'regions'
+        fd = build_region.lock_for(regions, 'GB-SW')      # what a first run holds for the whole build
+        try:
+            r = subprocess.run([sys.executable, '-B', str(TOOLS / 'build_region.py'), 'GB-SW', '--src', str(self.dir),
+                                '--out', str(regions), '--as-of', '2026-11-17T02:05:48Z'], capture_output=True, text=True)
+        finally:
+            os.close(fd)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('already being built by another run', r.stderr)
+        for f in stale:
+            with self.subTest(file=f):
+                self.assertEqual((out / f).read_bytes(), b'stale')
+        self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
+
+    def test_a_run_killed_mid_swap_is_put_back_before_the_next_build(self):
+        import build_region
+        regions = self.dir / 'regions'
+        dead = regions / 'GB-SW.replaced.4242'
+        (dead / 'derived/geo').mkdir(parents=True)
+        (dead / 'derived/geo/terrain.sqlite').write_bytes(b'earlier')
+        (dead / 'map-set.json').write_bytes(b'earlier set')
+        (regions / 'GB-SW.building.4242').mkdir(parents=True)      # a killed run's scratch folder
+        build_region.recover(regions, 'GB-SW')
+        self.assertEqual((regions / 'GB-SW/derived/geo/terrain.sqlite').read_bytes(), b'earlier')
+        self.assertEqual((regions / 'GB-SW/map-set.json').read_bytes(), b'earlier set')
+        self.assertFalse(dead.exists())
+        self.assertFalse((regions / 'GB-SW.building.4242').exists())
+
+    def test_each_run_builds_in_its_own_folder(self):
+        import build_region
+        regions = self.dir / 'regions'
+        self.assertNotEqual(build_region.staging(regions, 'GB-SW'), build_region.staging(regions, 'GB-LON'))
+        self.assertIn(str(os.getpid()), build_region.staging(regions, 'GB-SW').name)
 
     def test_an_unknown_region_code_is_refused_before_anything_runs(self):
         r = subprocess.run([sys.executable, '-B', str(TOOLS / 'build_region.py'), 'GB-XX', '--src', str(self.dir), '--out', str(self.dir / 'o'),

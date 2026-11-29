@@ -12,9 +12,20 @@ derived/geo/addresses/<CODE>.sqlite, library-data/geography/resources/atlas.sqli
 real library; copy those folders into one yourself (one map set at a time). The box for each code is `bbox.padded_0_15` in
 docs/regions-uk-proposed.json. Per region: map, empty map.sqlite, addresses, terrain, water, dams, orchards, atlas, building
 heights, place finder. Aerial photos are not built (there is no UK source). Needs pyosmium, numpy, Pillow, tifffile and
-imagecodecs on the build machine only. A step that fails stops the run and prints its error.
+imagecodecs on the build machine only.
+
+A rebuild replaces a region or changes nothing:
+  - Every run builds in WORK/regions/<CODE>.building.<pid>, its own folder, and the finished folder is moved over
+    WORK/regions/<CODE> in one rename. A step that fails stops the run, prints its error and leaves the earlier build and its
+    map-set.json exactly as they were, because nothing has been moved yet.
+  - A run takes WORK/regions/<CODE>.lock for the whole build. A second run for the same region stops before it builds
+    anything and says so, rather than deleting the first run's work. It does not wait: a region takes minutes.
+  - A run killed between the two renames of that swap leaves the earlier build in WORK/regions/<CODE>.replaced.<pid> and no
+    WORK/regions/<CODE>. The next run for that region puts it back before it starts (recover()), so kill -9 costs the build
+    that did not finish and nothing else.
+  - Files in WORK/regions/<CODE> that this tool does not write are carried across the swap, as before.
 """
-import argparse, json, os, shutil, sqlite3, subprocess, sys, time
+import argparse, fcntl, json, os, shutil, sqlite3, subprocess, sys, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -25,6 +36,7 @@ SRC_PBF = 'OpenStreetMap contributors (ODbL), via Geofabrik england-latest.osm.p
 MAP_SET_FILES = ['derived/geo/national-status.json', 'derived/geo/map.sqlite', 'derived/geo/national.sqlite', 'derived/geo/terrain.sqlite',
                  'derived/geo/water.sqlite', 'derived/geo/crops.sqlite', 'library-data/geography/resources/atlas.sqlite',
                  'derived/geo/buildings.sqlite', 'derived/geo/places.sqlite']     # what map-set.json lists, and what a finished build replaces
+JOURNALS = ('-wal', '-shm', '-journal')       # never carried across a rebuild: they belong to the database they were written for
 NAMES = {'GB-NE': 'North East England', 'GB-NW': 'North West England', 'GB-YH': 'Yorkshire and The Humber', 'GB-EM': 'East Midlands',
          'GB-WM': 'West Midlands', 'GB-EE': 'East of England', 'GB-LON': 'London', 'GB-SE': 'South East England',
          'GB-SW': 'South West England'}
@@ -40,19 +52,73 @@ def run(label, args, env=None):
         raise SystemExit(f'{label} failed')
 
 
+def lock_for(regions, code):
+    """Take this region's lock for the whole run, or stop before anything is built.
+
+    Non-blocking on purpose: a region takes minutes, so a second run should say why it stopped rather than look hung. The
+    file is left in place (a lock file removed while another process holds it is a race); the lock itself is released when
+    the process exits or the descriptor is closed."""
+    regions.mkdir(parents=True, exist_ok=True)
+    path = regions / f'{code}.lock'
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        raise SystemExit(f'{code} is already being built by another run (it holds {path}); nothing was changed here')
+    os.truncate(fd, 0)
+    os.write(fd, f'{os.getpid()}\n'.encode())
+    return fd
+
+
+def staging(regions, code):
+    """Where this run builds. Its own folder per process, so two runs can never build into or clear the same one."""
+    return regions / f'{code}.building.{os.getpid()}'
+
+
+def recover(regions, code):
+    """Put back a build that a killed run left mid-swap, and clear leftovers of runs that are gone.
+
+    Called with this region's lock held, so no other run can be mid-swap while this looks. A run killed between the two
+    renames leaves <code>.replaced.<pid> and no <code>; that folder is the earlier build and is restored here. Leftovers of
+    finished or killed builds are removed, because the lock proves no live run owns them."""
+    final = regions / code
+    for leftover in sorted(regions.glob(f'{code}.replaced.*')):
+        if final.exists():
+            shutil.rmtree(leftover, ignore_errors=True)
+        else:
+            os.replace(leftover, final)
+            print(f'{code}: put back the earlier build a killed run left in {leftover.name}', flush=True)
+    for stale in sorted(regions.glob(f'{code}.building.*')):
+        shutil.rmtree(stale, ignore_errors=True)
+
+
 def publish(work, final, code):
-    """Move a finished build over the region's folder, file by file. Only these files are replaced (whole, so no tile or row of an earlier
-    run or box survives in them); anything else in that folder is left alone."""
-    tails = ('', '-wal', '-shm', '-journal')
-    for rel in [*MAP_SET_FILES, f'derived/geo/addresses/{code}.sqlite', 'map-set.json']:
-        dst = final / rel
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        for tail in tails[1:]:                     # an old file's journal must not be paired with the new file
-            Path(f'{dst}{tail}').unlink(missing_ok=True)
-        for tail in tails:
-            src = Path(f'{work / rel}{tail}')
-            if src.exists():
-                os.replace(src, Path(f'{dst}{tail}'))
+    """Move a finished build over the region's folder as one step: the whole folder is replaced, or nothing changes.
+
+    The earlier build is renamed aside first and moved back if the second rename fails, so a failure here cannot leave a
+    region holding some new files and an old map-set.json. Files in the region's folder that this tool does not write are
+    carried across, at any depth."""
+    previous = final.parent / f'{final.name}.replaced.{os.getpid()}'
+    if final.exists():
+        os.replace(final, previous)
+    try:
+        os.replace(work, final)
+    except OSError:
+        if previous.exists() and not final.exists():
+            os.replace(previous, final)
+        raise
+    if previous.exists():
+        for path in sorted(previous.rglob('*')):
+            rel = path.relative_to(previous)
+            target = final / rel
+            if path.is_dir() or target.exists():
+                continue                      # a directory the new build made, or a file the new build wrote
+            if str(rel).endswith(JOURNALS):
+                continue                      # an old database's journal must never sit beside a new database
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(path, target)
+        shutil.rmtree(previous, ignore_errors=True)
 
 
 def build(code, src, regions, as_of_iso, as_of_text, workers):
@@ -60,41 +126,44 @@ def build(code, src, regions, as_of_iso, as_of_text, workers):
     boxes = {r['code']: r['bbox']['padded_0_15'] for r in json.loads((REPO / 'docs/regions-uk-proposed.json').read_text(encoding='utf-8'))['regions']}
     bbox = ','.join(str(v) for v in boxes[code])      # --bbox=... keeps a negative west value from reading as a flag
     final = regions / code
-    out = regions / f'{code}.building'            # built here and moved over `final` only when every step has worked, so a failed run costs nothing
+    out = staging(regions, code)                  # its own folder, and moved over `final` only when every step has worked
     shutil.rmtree(out, ignore_errors=True)
     geo = out / 'derived/geo'
     (geo / 'addresses').mkdir(parents=True, exist_ok=True)
     (out / 'library-data/geography/resources').mkdir(parents=True, exist_ok=True)
     print(f'{code} {bbox}', flush=True)
     t0 = time.time()
-    run('map', ['tools/build_map.py', gpkg, geo / 'national.sqlite', f'--bbox={bbox}', '--source', SRC_GPKG, '--as-of', as_of_iso])
-    # street tiles need an (empty) map.sqlite beside national.sqlite, and the app reads national-status.json
-    db = sqlite3.connect(geo / 'map.sqlite')
-    db.executescript('''CREATE TABLE IF NOT EXISTS feat(id INTEGER PRIMARY KEY, layer TEXT, cls TEXT, name TEXT, minz INTEGER, geom BLOB);
+    try:
+        run('map', ['tools/build_map.py', gpkg, geo / 'national.sqlite', f'--bbox={bbox}', '--source', SRC_GPKG, '--as-of', as_of_iso])
+        # street tiles need an (empty) map.sqlite beside national.sqlite, and the app reads national-status.json
+        db = sqlite3.connect(geo / 'map.sqlite')
+        db.executescript('''CREATE TABLE IF NOT EXISTS feat(id INTEGER PRIMARY KEY, layer TEXT, cls TEXT, name TEXT, minz INTEGER, geom BLOB);
       CREATE VIRTUAL TABLE IF NOT EXISTS feat_idx USING rtree(id, minx, maxx, miny, maxy, minz, maxz);
       CREATE TABLE IF NOT EXISTS poi(id INTEGER PRIMARY KEY, cls TEXT, name TEXT, lon REAL, lat REAL);
       CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);''')
-    db.commit(); db.close()
-    (geo / 'national-status.json').write_text('{"state":"complete"}', encoding='utf-8')
-    run('addresses', ['tools/build_addresses_osm.py', pbf, geo / f'addresses/{code}.sqlite', f'--bbox={bbox}', '--source', SRC_PBF])
-    run('terrain', ['tools/build_terrain.py', f'--bbox={bbox}', '--workers', workers],
-        {'LASTBOOK_TERRAIN_SRC': str(dem), 'LASTBOOK_TERRAIN_OUT': str(geo / 'terrain.sqlite'),
-         'LASTBOOK_TERRAIN_SOURCE': 'Copernicus DEM GLO-30 (DSM), 2021 release'})
-    env = {'LASTBOOK_GEO': str(geo), 'LASTBOOK_UNITS': 'metric'}
-    run('water', ['tools/build_water.py', 'osm'], env)
-    run('dams', ['tools/build_water.py', 'dams-osm', pbf, bbox], env)
-    run('crops', ['tools/build_crops_osm.py', gpkg, geo / 'crops.sqlite', f'--bbox={bbox}', '--source', SRC_GPKG])
-    run('atlas', ['tools/build_atlas_osm.py', pbf, out / 'library-data/geography/resources/atlas.sqlite', f'--bbox={bbox}', '--source', SRC_PBF])
-    run('heights', ['tools/build_osm_heights.py', pbf],
-        {'BUILDINGS_OUT': str(geo / 'buildings.sqlite'), 'LASTBOOK_BBOX': bbox, 'LASTBOOK_BUILDINGS_SOURCE': SRC_PBF})
-    run('places', ['tools/build_places_osm.py', geo / 'national.sqlite', geo / f'addresses/{code}.sqlite', geo / 'places.sqlite',
-                   '--area', NAMES[code]])
-    size = {f: (out / f).stat().st_size for f in MAP_SET_FILES}
-    (out / 'map-set.json').write_text(json.dumps({'name': code, 'files': size, 'bytes': sum(size.values()), 'seconds': round(time.time() - t0),
-                                                 'units': 'metric', 'country': 'GB', 'credit': CREDIT, 'as_of': as_of_text}, indent=1),
-                                      encoding='utf-8')
-    publish(out, final, code)
-    shutil.rmtree(out, ignore_errors=True)
+        db.commit(); db.close()
+        (geo / 'national-status.json').write_text('{"state":"complete"}', encoding='utf-8')
+        run('addresses', ['tools/build_addresses_osm.py', pbf, geo / f'addresses/{code}.sqlite', f'--bbox={bbox}', '--source', SRC_PBF])
+        run('terrain', ['tools/build_terrain.py', f'--bbox={bbox}', '--workers', workers],
+            {'LASTBOOK_TERRAIN_SRC': str(dem), 'LASTBOOK_TERRAIN_OUT': str(geo / 'terrain.sqlite'),
+             'LASTBOOK_TERRAIN_SOURCE': 'Copernicus DEM GLO-30 (DSM), 2021 release'})
+        env = {'LASTBOOK_GEO': str(geo), 'LASTBOOK_UNITS': 'metric'}
+        run('water', ['tools/build_water.py', 'osm'], env)
+        run('dams', ['tools/build_water.py', 'dams-osm', pbf, bbox], env)
+        run('crops', ['tools/build_crops_osm.py', gpkg, geo / 'crops.sqlite', f'--bbox={bbox}', '--source', SRC_GPKG])
+        run('atlas', ['tools/build_atlas_osm.py', pbf, out / 'library-data/geography/resources/atlas.sqlite', f'--bbox={bbox}', '--source', SRC_PBF])
+        run('heights', ['tools/build_osm_heights.py', pbf],
+            {'BUILDINGS_OUT': str(geo / 'buildings.sqlite'), 'LASTBOOK_BBOX': bbox, 'LASTBOOK_BUILDINGS_SOURCE': SRC_PBF})
+        run('places', ['tools/build_places_osm.py', geo / 'national.sqlite', geo / f'addresses/{code}.sqlite', geo / 'places.sqlite',
+                       '--area', NAMES[code]])
+        size = {f: (out / f).stat().st_size for f in MAP_SET_FILES}
+        (out / 'map-set.json').write_text(json.dumps({'name': code, 'files': size, 'bytes': sum(size.values()), 'seconds': round(time.time() - t0),
+                                                     'units': 'metric', 'country': 'GB', 'credit': CREDIT, 'as_of': as_of_text}, indent=1),
+                                          encoding='utf-8')
+        publish(out, final, code)
+    except BaseException:
+        shutil.rmtree(out, ignore_errors=True)    # this run's own folder only; the earlier build was never touched
+        raise
     print(f'{code} done in {time.time() - t0:.0f}s, {sum(size.values()) / 1e9:.2f} GB', flush=True)
 
 
@@ -111,7 +180,12 @@ def main():
             sys.exit(f'unknown region code {c}; one of {", ".join(sorted(NAMES))}')
     text = time.strftime('%d %b %Y', time.strptime(a.as_of[:10], '%Y-%m-%d')).lstrip('0')
     for c in a.codes:
-        build(c, a.src, a.out, a.as_of, text, a.workers)
+        fd = lock_for(a.out, c)
+        try:
+            recover(a.out, c)
+            build(c, a.src, a.out, a.as_of, text, a.workers)
+        finally:
+            os.close(fd)                          # releases the lock
 
 
 if __name__ == '__main__':

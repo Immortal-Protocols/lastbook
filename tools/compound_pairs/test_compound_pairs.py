@@ -228,6 +228,18 @@ class SameOnEverySystem(unittest.TestCase):
         raw = json.dumps(data, ensure_ascii=False).encode('utf-8')
         (Path(d) / name).write_bytes((b'\xef\xbb\xbf' if bom else b'') + raw)
 
+    def test_tool_files_are_not_ignored(self):
+        # Copying these tools into another branch and running "git add" must take every file check.py needs.
+        # (An earlier "review*.html" pattern also matched review_template.html and silently left it out.)
+        if not shutil.which('git'):
+            self.skipTest('git not installed')
+        names = [p.name for p in check.HERE.iterdir() if p.is_file() and p.suffix in ('.py', '.html', '.md')
+                 and p.name not in ('review.html', 'review-recheck.html')]
+        self.assertIn('review_template.html', names)
+        r = subprocess.run(['git', 'check-ignore', '--no-index', *names], cwd=check.HERE,
+                           capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(r.stdout.split(), [], 'ignored by .gitignore')
+
     def test_file_order_is_code_points(self):
         # Path ordering ignores case on Windows only; file_key doesn't. "B" < "a" in code points everywhere, so the
         # example comes from B.json. Upper-case .JSON counts too.

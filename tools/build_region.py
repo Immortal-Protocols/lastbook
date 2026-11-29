@@ -25,7 +25,7 @@ A rebuild replaces a region or changes nothing:
     that did not finish and nothing else.
   - Files in WORK/regions/<CODE> that this tool does not write are carried across the swap, as before.
 """
-import argparse, fcntl, json, os, shutil, sqlite3, subprocess, sys, time
+import argparse, json, os, shutil, sqlite3, subprocess, sys, time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -58,6 +58,10 @@ def lock_for(regions, code):
     Non-blocking on purpose: a region takes minutes, so a second run should say why it stopped rather than look hung. The
     file is left in place (a lock file removed while another process holds it is a race); the lock itself is released when
     the process exits or the descriptor is closed."""
+    try:
+        import fcntl                             # POSIX: the build machine this tool runs on, as packaging/state_maps.py
+    except ImportError:
+        raise SystemExit('region builds need a POSIX build machine (fcntl is unavailable here)')
     regions.mkdir(parents=True, exist_ok=True)
     path = regions / f'{code}.lock'
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)

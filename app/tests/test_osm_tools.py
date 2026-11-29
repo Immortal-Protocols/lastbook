@@ -19,6 +19,8 @@ TOOLS = REPO / 'tools'
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(REPO))
 
+HAVE_POSIX = os.name == 'posix'      # build_region.lock_for uses fcntl, so the lock test needs a POSIX box
+
 try:
     import osmium
     from osmium.osm import mutable
@@ -735,6 +737,7 @@ class RegionDriverTests(Temp):
         leftovers = sorted(p.name for p in out.parent.iterdir() if '.building' in p.name or '.replaced' in p.name)
         self.assertEqual(leftovers, [])
 
+    @unittest.skipUnless(HAVE_POSIX, 'the region lock needs fcntl (POSIX)')
     def test_a_second_run_for_the_same_region_stops_without_touching_the_first(self):
         import build_region
         out, stale = self.stale_region()

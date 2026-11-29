@@ -251,13 +251,20 @@ def probe_section_gone(data, how):
     sec = hit['hits'][0]['page']                         # the kept result's section
     out = {'sec': sec, 'doc': get(f'/api/doc/{BOOK}')[1].get('sections')}   # details read while the sections are healthy
     out['healthy'] = get(f'/api/page/{BOOK}/{sec}')[1]
+
+    def brief(page):
+        return {'page': page['page'], 'pages': page['pages'], 'whole': page.get('whole'), 'asked': page.get('asked'),
+                'has_tq': TQ in page['text'], 'length': len(page['text'])}
+    out['healthy_1'] = brief(get(f'/api/page/{BOOK}/1')[1])         # section 1 too: the reader's default page
     damage(path, how)                                    # the index breaks between the two
     status, page = get(f'/api/page/{BOOK}/{sec}')
-    out['gone'] = {'status': status, 'page': page['page'], 'pages': page['pages'], 'whole': page.get('whole'), 'asked': page.get('asked'),
-                   'has_tq': TQ in page['text'], 'length': len(page['text'])}
+    out['gone'] = dict(brief(page), status=status)
+    status, page = get(f'/api/page/{BOOK}/1')
+    out['gone_1'] = dict(brief(page), status=status)
     out['whole_length'] = len(server.page_texts(server.catalog()['by_id'][BOOK])[0])
     out['doc_after'] = get(f'/api/doc/{BOOK}')[1].get('sections')   # a fresh open no longer offers sections
     out['beyond'] = get(f'/api/page/{KITCHEN}/2')[1]                # an ordinary short page: no page 2, as before
+    out['short_1'] = get(f'/api/page/{KITCHEN}/1')[1]               # and its page 1 is never marked whole
     out['healthy'] = {'page': out['healthy']['page'], 'has_tq': TQ in out['healthy']['text'], 'whole': out['healthy'].get('whole')}
     out['error'] = sections.status()['error']
     print('PROBE ' + json.dumps(out))
@@ -401,7 +408,8 @@ class NeverInTheWay(unittest.TestCase):
 
     def test_a_section_link_opened_after_the_file_breaks(self):
         """#403 review: the reader read the details (N sections) while the file was healthy, then opened section n after
-        it broke. It used to get page n of 1 with no text; now it gets the whole page, marked so the reader can say so."""
+        it broke. It used to get page n of 1 with no text; now it gets the whole page, marked so the reader can say so.
+        Section 1 too: it used to get the whole page as a plain "page 1 of 1", which the reader took for section 1."""
         for how in ('dropped', 'garbled'):
             with self.subTest(how=how):
                 o = run_probe(tempfile.mkdtemp(dir=self.dir.name), 'section_gone', how)
@@ -411,14 +419,24 @@ class NeverInTheWay(unittest.TestCase):
                 g = o['gone']
                 self.assertEqual(g['status'], 200)
                 self.assertTrue(g['has_tq'])                    # the passage is in what the reader shows, either way
+                h1, g1 = o['healthy_1'], o['gone_1']
+                self.assertEqual((h1['page'], h1['pages'], h1['whole']), (1, o['doc'], None))   # healthy: section 1 of N
+                self.assertLess(h1['length'], o['whole_length'])
+                self.assertEqual(g1['status'], 200)
                 if how == 'dropped':                            # the sections' text is gone: the whole page
                     self.assertEqual((g['page'], g['pages'], g['whole'], g['asked']), (1, 1, True, o['sec']))
                     self.assertEqual(g['length'], o['whole_length'])
+                    # section 1 as well (#403 review): the same whole page, marked, not a plain "page 1 of 1"
+                    self.assertEqual((g1['page'], g1['pages'], g1['whole'], g1['asked']), (1, 1, True, 1))
+                    self.assertEqual(g1['length'], o['whole_length'])
+                    self.assertTrue(g1['has_tq'])
                     self.assertIsNone(o['doc_after'])           # opened afresh, it is one whole page
                     self.assertIn('Error', o['error'])
-                else:                                           # only the search blocks: the section's own text still reads
+                else:                                           # only the search blocks: the sections' own text still reads
                     self.assertEqual((g['page'], g['whole']), (o['sec'], None))
+                    self.assertEqual(g1, dict(h1, status=200))
                 self.assertEqual((o['beyond']['page'], o['beyond']['text'], o['beyond'].get('whole')), (2, '', None))   # a short page: no page 2, as before
+                self.assertIsNone(o['short_1'].get('whole'))    # and its page 1 is not marked whole
 
 
 class Cut(unittest.TestCase):

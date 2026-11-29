@@ -94,11 +94,16 @@ enum InstallCatalog {
     }
 
     /// The local AI model the app knows (LocalAI's KnownModels identities), if the download list has it.
-    static var model: CatalogEntry? {
-        entries.first { e in
+    static var model: CatalogEntry? { model(in: entries) }
+
+    /// The model to offer for download: an available known model when the list has one, whatever its position
+    /// among disabled entries; otherwise the first known model (so its row can say why it can't be downloaded).
+    static func model(in entries: [CatalogEntry]) -> CatalogEntry? {
+        let known = entries.filter { e in
             guard e.kind == .model, let f = e.files.first, let spec = KnownModels.named(f.name) else { return false }
             return f.sha256 == spec.sha256
         }
+        return known.first { $0.available } ?? known.first
     }
 
     static func entry(_ kind: CatalogEntry.Kind, _ id: String) -> CatalogEntry? { entries.first { $0.kind == kind && $0.id == id } }

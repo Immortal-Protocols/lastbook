@@ -565,11 +565,20 @@ class ChileAddressTests(unittest.TestCase):
         """Precedence when several parts name a comuna that has this house. "El Bosque", "La Florida" and "Santiago"
         each match one row, so counting hints ties. The order decides: the villa comes before the comuna, so the
         comuna is the last part that names one, except a final "Santiago" after another comuna, which is the city.
-        La Florida comes first; El Bosque and Santiago may follow, since the text alone cannot rule them out."""
-        result = find_addresses('Los Castaños 742, El Bosque, La Florida, Santiago', self.geo)
-        self.assertTrue(result, 'found nothing')
-        self.assertEqual(result[0]['lat'], -33.52, result)
-        self.assertNotIn(-33.51, [r['lat'] for r in result], 'Maipú matches no hint')
+        The other named comunas may follow the winner, since the text alone cannot rule them out; Maipú, named by no
+        part, must not appear. The three queries want three different winners, so a search that ignores the order of
+        the parts, or returns rows in the order they are stored, fails at least one."""
+        cases = [
+            ('Los Castaños 742, El Bosque, La Florida, Santiago', -33.52),     # villa El Bosque, comuna La Florida
+            ('Los Castaños 742, La Florida, El Bosque, Santiago', -33.56),     # villa La Florida, comuna El Bosque
+            ('Los Castaños 742, Santiago', -33.44),                            # no other comuna: Santiago is the comuna
+        ]
+        for query, lat in cases:
+            with self.subTest(query=query):
+                result = find_addresses(query, self.geo)
+                self.assertTrue(result, f'{query!r} found nothing')
+                self.assertEqual(result[0]['lat'], lat, result)
+                self.assertNotIn(-33.51, [r['lat'] for r in result], 'Maipú matches no part')
 
     @unittest.expectedFailure
     def test_trailing_city_does_not_exclude(self):

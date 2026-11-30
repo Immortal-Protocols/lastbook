@@ -53,6 +53,8 @@ _IS_GALLERY = re.compile(rb"""\bclass=["'][^"']*\bimage-gallery\b""", re.I)
 _BASE_URL = re.compile(rb"""\bdata-base-url=["']([^"']*)["']""", re.I)
 _HREF = re.compile(rb"""\bhref=["']([^"']+)["']""", re.I)
 _TRACK = re.compile(rb'<track\b[^>]*>', re.I)
+_VIDEO_END = re.compile(rb'</video\s*>', re.I)
+_AUDIO_END = re.compile(rb'</audio\s*>', re.I)
 _TRACK_SRC = re.compile(rb"""\bsrc=["']([^"'>]+\.vtt)["']""", re.I)
 _TAG = re.compile(r'<[^>]+>')
 # A saved spreadsheet whose rows name their cells and hold nothing. The largest page in the library is 99.7% these: a million table rows, which no web view can lay out
@@ -398,7 +400,19 @@ def rewrite(data, read_local=None):
     if vtt:
         block = b'<details class="lb-transcript" open><summary>Transcript</summary><p>' + html.escape(transcript_text(vtt)).encode() + b'</p></details>'
         i = data.find(b'video-tab-content-section')
-        i = data.find(b'>', i) + 1 if i >= 0 else data.find(b'</video>') + 8
+        if i >= 0:
+            i = data.find(b'>', i) + 1
+        else:   # after the first </video> past the track, as before; then any case, then </audio>.
+            # Not found was -1 + 8, inside <!DOCTYPE
+            i = data.find(b'</video>', t.end())
+            close = None if i >= 0 else _VIDEO_END.search(data, t.end()) or _AUDIO_END.search(data, t.end())
+            if i >= 0:
+                i += 8
+            elif close:
+                i = close.end()
+            else:   # never closed: close it first, or the browser hides the transcript inside it
+                i = len(data)
+                block = b'</audio></video>' + block
         data = data[:i] + block + data[i:]
     end = _upto(data)
     m = _HEAD.search(data, 0, end) or _DOCTYPE.search(data, 0, end)

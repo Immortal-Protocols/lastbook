@@ -338,6 +338,32 @@ class VideoTranscripts(unittest.TestCase):
         result = saved_pages.rewrite(page, lambda src: vtt if src == 'captions.vtt' else None)
         self.assertIn(b'<p>The label reads 12 litres.</p>', result)
 
+    SAVED_PLAYERS = {   # name: (page, the end tag the transcript goes after)
+        'audio': (b'<!DOCTYPE html><html><body><audio controls><track src="a.vtt"></audio><p>after</p></body></html>', b'</audio>'),
+        'uppercase': (b'<!DOCTYPE html><html><body><VIDEO><TRACK SRC="a.vtt"></VIDEO><p>after</p></body></html>', b'</VIDEO>'),
+        'unclosed': (b'<!DOCTYPE html><html><body><video><track src="a.vtt"></body></html>', b'</video>'),
+        'video': (b'<!DOCTYPE html><html><body><video><track src="a.vtt"></video><p>after</p></body></html>', b'</video>'),
+        'noscript': (b'<!DOCTYPE html><html><body><noscript><video><track src="a.vtt"></video></noscript><p>after</p></body></html>', b'</video>'),
+        'audio inside': (b'<!DOCTYPE html><html><body><video><track src="a.vtt"><audio src="b.mp3"></audio></video><p>after</p></body></html>', b'</video>'),
+        'audio in video': (b'<!DOCTYPE html><html><body><video><audio><track src="a.vtt"></audio></video><p>after</p></body></html>', b'</video>'),
+        'AUDIO IN VIDEO': (b'<!DOCTYPE html><html><body><VIDEO><AUDIO><TRACK SRC="a.vtt"></AUDIO></VIDEO><p>after</p></body></html>', b'</VIDEO>'),
+        'comment': (b'<!DOCTYPE html><html><body><video controls><!-- <audio> fallback --><track src="a.vtt"></video><p>Between players</p><audio controls></audio></body></html>', b'</video>'),
+        'closed audio': (b'<!DOCTYPE html><html><body><video><audio></audio><track src="a.vtt"></video><div hidden><audio></audio></div></body></html>', b'</video>'),
+        'commented end tag': (b'<!DOCTYPE html><html><body><video><track src="a.vtt"><!-- </VIDEO> --></video><p>after</p></body></html>', b'--></video>'),
+        'svg title': (b'<!DOCTYPE html><html><body><svg><title/></svg><video><track src="a.vtt"></video><p>after</p></body></html>', b'</video>'),
+    }
+
+    def test_saved_transcript_goes_after_its_player_not_into_the_doctype(self):
+        """Only a lowercase </video> was looked for: with <audio>, </VIDEO> or no end tag, find() gave -1 and the
+        transcript went to byte 7, inside <!DOCTYPE, so the page showed 'PE html>' and laid out in quirks mode."""
+        vtt = b'WEBVTT\n\n00:01.000 --> 00:02.000\nhello\n'
+        for name, (page, close) in self.SAVED_PLAYERS.items():
+            with self.subTest(name):
+                result = saved_pages.rewrite(page, lambda src: vtt if src == 'a.vtt' else None)
+                self.assertTrue(result.startswith(b'<!DOCTYPE html>' + saved_pages.CSS), result[:40])
+                self.assertEqual(result.count(b'<details class="lb-transcript"'), 1)
+                self.assertIn(close + b'<details class="lb-transcript" open><summary>Transcript</summary><p>hello</p></details>', result)
+
     def test_trailing_whitespace_does_not_repeat_saved_course_caption(self):
         page = b'<html><body><video><track src="captions.vtt"></video></body></html>'
         expected = 'hello everyone today we compare water filters'

@@ -474,10 +474,11 @@ class OntarioAddressTests(unittest.TestCase):
 
 
 class ChileAddressTests(unittest.TestCase):
-    """Invented Chilean addresses, as people in Chile write them (docs/REGIONS-CL.md, #133).
+    """Synthetic Chilean addresses, in the forms people in Chile write them (docs/REGIONS-CL.md, #133).
 
-    Every street, house number and postal code here is made up; the comunas are real, used only for how their names
-    collide. Chile writes the street first and the number after it ("Los Castaños 742"), then optional unit, villa or
+    Every combination of street, house number and comuna here is synthetic, and so is the postal code. The street
+    names ("Los Castaños", "10 de Julio", "Los Aromos") and the comunas are recognizable Chilean names, chosen for how
+    they read and collide; no row is meant to be, or to locate, a real address. Chile writes the street first and the number after it ("Los Castaños 742"), then optional unit, villa or
     barrio, comuna and city parts, any of which can share a name with a comuna ("El Bosque") or be the city "Santiago".
 
     The index is a guess at what the shared builder will make for the Santiago Metropolitan Region: its own
@@ -497,7 +498,9 @@ class ChileAddressTests(unittest.TestCase):
         (self.geo / 'addresses').mkdir()
         self.write_index('CL-RM', [
             ('742', 'Los Castaños', 'La Florida', -33.52),
-            ('742', 'Los Castaños', 'Maipú', -33.51),           # same street and number in another comuna
+            ('742', 'Los Castaños', 'Maipú', -33.51),           # same street and number in other comunas:
+            ('742', 'Los Castaños', 'El Bosque', -33.56),       # one named like the villa in the queries below,
+            ('742', 'Los Castaños', 'Santiago', -33.44),        # one named like the city
             ('1234', '10 de Julio', 'Santiago', -33.45),
             ('1234', 'Pasaje 3', 'Puente Alto', -33.61),
             ('S/N', 'Los Aromos', 'Pirque', -33.67),
@@ -532,13 +535,14 @@ class ChileAddressTests(unittest.TestCase):
     def test_number_first_with_same_accents(self):
         # Works because the query and the index lose the ñ the same way ("casta os"), not because ñ is handled.
         result = find_addresses('742 Los Castaños', self.geo)
-        self.assertEqual(sorted(r['lat'] for r in result), [-33.52, -33.51, 32.0])
+        self.assertEqual(sorted(r['lat'] for r in result), [-33.56, -33.52, -33.51, -33.44, 32.0])
 
     def test_number_first_with_comuna(self):
         for query in ('742 Los Castaños La Florida', '742 Los Castaños, La Florida'):
             with self.subTest(query=query):
                 self.assertFinds(query, 'La Florida', -33.52)
         self.assertFinds('742 Los Castaños Maipú', 'Maipú', -33.51)
+        self.assertFinds('742 Los Castaños El Bosque', 'El Bosque', -33.56)
 
     def test_number_first_street_with_a_number(self):
         self.assertFinds('1234 10 de Julio', 'Santiago', -33.45)
@@ -552,10 +556,20 @@ class ChileAddressTests(unittest.TestCase):
         self.assertFinds('Los Castaños 742, La Florida', 'La Florida', -33.52)
 
     @unittest.expectedFailure
+    def test_extra_place_words_do_not_hide_the_house(self):
+        """A villa that names no comuna is just an extra hint: La Florida matches, the other comunas match nothing."""
+        self.assertFinds('Los Castaños 742, Villa Exemplar, La Florida', 'La Florida', -33.52)
+
+    @unittest.expectedFailure
     def test_villa_named_like_a_comuna_and_city_santiago(self):
-        """"El Bosque" is a villa here and also a comuna; "Santiago" is the city, not the comuna. Every part after the
-        street is a place hint: La Florida matches, Maipú matches none, so La Florida comes first."""
-        self.assertFinds('Los Castaños 742, El Bosque, La Florida, Santiago', 'La Florida', -33.52)
+        """Precedence when several parts name a comuna that has this house. "El Bosque", "La Florida" and "Santiago"
+        each match one row, so counting hints ties. The order decides: the villa comes before the comuna, so the
+        comuna is the last part that names one, except a final "Santiago" after another comuna, which is the city.
+        La Florida comes first; El Bosque and Santiago may follow, since the text alone cannot rule them out."""
+        result = find_addresses('Los Castaños 742, El Bosque, La Florida, Santiago', self.geo)
+        self.assertTrue(result, 'found nothing')
+        self.assertEqual(result[0]['lat'], -33.52, result)
+        self.assertNotIn(-33.51, [r['lat'] for r in result], 'Maipú matches no hint')
 
     @unittest.expectedFailure
     def test_trailing_city_does_not_exclude(self):

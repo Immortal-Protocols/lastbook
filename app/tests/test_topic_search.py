@@ -530,6 +530,49 @@ NOT_LANDSLIDE = ['bulging can', 'bulging cans', 'can is bulging', 'bulging disc'
                  'cracks in the wall', 'cracked wall', 'cracks', 'cracks in the foundation']
 TOPS = sorted({*TOPS, *BULGING, *NOT_LANDSLIDE})
 
+# #507: where to go, and where not to go. The tornado readings name "safe room or basement", "a small interior room
+# on the lowest floor" and "not under an overpass" twice; the flood reading says to avoid closed attics. None of
+# those words were in any guide, so "should i go to the basement" reached the medicine and tool guides, "shelter
+# under an overpass" reached the chemical shelter-in-place choice, and "stuck in the attic" reached the choking
+# choice through "stuck" in "food stuck in throat". [guide, choice] that must come first.
+WHERE_TO_GO = {
+    'basement': ['disaster', 'tornado'], 'cellar': ['disaster', 'tornado'],
+    'storm cellar': ['disaster', 'tornado'], 'go to the basement': ['disaster', 'tornado'],
+    'should i go to the basement': ['disaster', 'tornado'],
+    'is the basement safe in a tornado': ['disaster', 'tornado'],
+    'safe room': ['disaster', 'tornado'], 'interior room': ['disaster', 'tornado'],
+    'overpass': ['disaster', 'tornado'], 'shelter under an overpass': ['disaster', 'tornado'],
+    'hide under an overpass': ['disaster', 'tornado'], 'is an overpass safe': ['disaster', 'tornado'],
+    'twister': ['disaster', 'tornado'],
+    'attic': ['disaster', 'flood'], 'go to the attic': ['disaster', 'flood'],
+    'stuck in the attic': ['disaster', 'flood'], 'loft': ['disaster', 'flood'],
+}
+# A basement that is wet is a flood question, not a tornado one, and the gate is what keeps it: "flooded",
+# "flooding" and "water" are in neither the tornado context list nor the choice's own words, so a search naming
+# one never reaches the tornado phrases. "twisted" is not "twister", and a root cellar is still food storage.
+WHERE_TO_GO_UNDISTURBED = {
+    'basement flooding': ['disaster', 'flood'], 'flooded basement': ['disaster', 'flood'],
+    'water in my basement': ['land', 'water-source'],
+    'root cellar storage': ['preserve', 'nopower'],
+    'loft apartment': ['disaster', 'highrise-fire'], 'loft bed': ['grow', 'small-space'],
+    'twisted ankle': ['hurt', 'bone'], 'twisted my knee': ['hurt', 'bone'],
+    'storm warning': ['disaster', 'flood'], 'cyclone shelter': ['disaster', 'flood'],
+    'mobile home tornado': ['disaster', 'tornado'], 'funnel cloud': ['disaster', 'tornado'],
+    # A cyclone is the flood choice's subject, so naming one has to close the gate even though the search also
+    # names a basement. "cyclone" was in the tornado context list in the first revision of this PR, which took
+    # these two away from the flood choice; it is not any more.
+    'should i go to the basement in a cyclone': ['disaster', 'flood'],
+    'basement in a cyclone': ['disaster', 'flood'], 'cyclone basement': ['disaster', 'flood'],
+    # The reading says overpass, so the tornado choice claims overpasses and not underpasses. Both forms were
+    # phrases in the first revision; only the overpass one is now.
+    'car under an overpass': ['disaster', 'tornado'],
+}
+# Searches that must not reach the tornado choice. Where "car in underpass" should land is a separate question --
+# it gets the wildfire choice today -- so it is not pinned to a result.
+NOT_TORNADO = ['car in underpass', 'underpass', 'stuck in an underpass',
+               'should i go to the basement in a cyclone', 'basement in a cyclone']
+TOPS = sorted({*TOPS, *WHERE_TO_GO, *WHERE_TO_GO_UNDISTURBED, *NOT_TORNADO})
+
 # A poisoning is usually told as drinking something, not swallowing it, and the question that follows is whether to
 # make the person vomit. The poison choice's own readings answer both ("Do not induce vomiting or give milk, water
 # or charcoal"), but on 51658f5 no guide held "drank", so a child drinking fuel reached the small-engine guide,
@@ -883,6 +926,16 @@ class TopicSearch(unittest.TestCase):
             for q in DRANK_NOT_POISON:
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertNotIn(['hurt', 'poison'], top[q])
+
+    def test_where_to_go_in_a_tornado_and_a_flood(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**WHERE_TO_GO, **WHERE_TO_GO_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in NOT_TORNADO:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertNotIn(['disaster', 'tornado'], top[q])
 
     def test_avalanche_landslide_and_volcano(self):
         for r in self.modes:

@@ -292,6 +292,42 @@ class Browser(unittest.TestCase):
             page.get_by_role('link', name='Back to the library').click()
             expect(page.locator('.side').get_by_role('link', name='Guides')).to_be_visible()
 
+    def test_french_and_back_to_english_in_both_selectors(self):
+        """Français is offered in Setup and in Settings, and switching from it back to English works in both."""
+        self.configure_setup()
+        with serve(server.setup_api.SetupServer, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin)
+            select = page.get_by_label('Interface language')
+            self.assertEqual(select.locator('[lang="fr"]').inner_text(), 'Français')
+            select.select_option('fr')
+            page.get_by_role('button', name='Save language').click()
+            expect(page.get_by_role('status')).to_have_text('Langue enregistrée.')
+            expect(page.locator('h1')).to_have_text('Configurer Lastbook')
+            self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': 'fr'})
+            page.get_by_label('Langue de l’interface').select_option('en')
+            page.get_by_role('button', name='Enregistrer la langue').click()
+            expect(page.get_by_role('status')).to_have_text('Language saved.')
+            expect(page.locator('h1')).to_have_text('Set up Lastbook')
+            expect(page.get_by_label('Interface language')).to_have_value('en')
+            self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': 'en'})
+
+        self.language_file.write_text('{"language":"fr"}', encoding='utf-8')
+        self.configure_setup(current=DATA)
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin + '/#/guides')
+            sidebar = page.locator('.side')
+            expect(sidebar.get_by_role('link', name='Guides')).to_have_attribute('lang', 'fr')     # same word, French markup
+            sidebar.get_by_role('link', name='Paramètres').click()
+            expect(page.locator('h1')).to_have_text('Bibliothèque et IA locale')
+            page.get_by_label('Langue de l’interface').select_option('en')
+            page.get_by_role('button', name='Enregistrer la langue').click()
+            expect(page.get_by_role('status')).to_have_text('Language saved.')
+            expect(page.locator('h1')).to_have_text('Library and local AI')
+            expect(page.get_by_label('Interface language')).to_have_value('en')
+            self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': 'en'})
+            page.get_by_role('link', name='Back to the library').click()
+            expect(page.locator('.side').get_by_role('link', name='Guides')).not_to_have_attribute('lang', 'fr')
+
     def test_setup_polling_and_a_completed_action_preserve_the_selector(self):
         setup = self.configure_setup()
         setup.job = {'state': 'downloading', 'items': []}
@@ -494,7 +530,7 @@ class Browser(unittest.TestCase):
     def test_a_remembered_value_that_is_not_a_supported_language_is_ignored(self):
         self.configure_setup(current=DATA)
         with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
-            page.add_init_script("localStorage.setItem('lastbook.ui-language', 'fr')")
+            page.add_init_script("localStorage.setItem('lastbook.ui-language', 'it')")
             with delay_language_reply(http, 'GET') as (arrived, release):
                 page.goto(origin + '/#/guides', wait_until='commit')
                 self.assertTrue(arrived.wait(5))

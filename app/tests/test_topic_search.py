@@ -534,15 +534,21 @@ TOPS = sorted({*TOPS, *BULGING, *NOT_LANDSLIDE})
 # on the lowest floor" and "not under an overpass" twice; the flood reading says to avoid closed attics. None of
 # those words were in any guide, so "should i go to the basement" reached the medicine and tool guides, "shelter
 # under an overpass" reached the chemical shelter-in-place choice, and "stuck in the attic" reached the choking
-# choice through "stuck" in "food stuck in throat". [guide, choice] that must come first.
+# choice through "stuck" in "food stuck in throat".
+#
+# A bare place name is a hint word, not a phrase. A phrase sorts its guide first and drops the rest, which is right
+# for wording that names the hazard ("storm cellar", "under an overpass") and wrong for a place that several
+# hazards share: as a phrase, "basement" pushed every other guide out of the list. As a hint word it ranks and
+# suppresses nothing. [guide, choice] that must come first; the row does not say it is the only one.
 WHERE_TO_GO = {
-    'basement': ['disaster', 'tornado'], 'cellar': ['disaster', 'tornado'],
+    'basement': ['disaster', 'tornado'],
     'storm cellar': ['disaster', 'tornado'], 'go to the basement': ['disaster', 'tornado'],
     'should i go to the basement': ['disaster', 'tornado'],
     'is the basement safe in a tornado': ['disaster', 'tornado'],
     'safe room': ['disaster', 'tornado'], 'interior room': ['disaster', 'tornado'],
-    'overpass': ['disaster', 'tornado'], 'shelter under an overpass': ['disaster', 'tornado'],
-    'hide under an overpass': ['disaster', 'tornado'], 'is an overpass safe': ['disaster', 'tornado'],
+    'shelter under an overpass': ['disaster', 'tornado'],
+    'hide under an overpass': ['disaster', 'tornado'],
+    'car under an overpass': ['disaster', 'tornado'],
     'twister': ['disaster', 'tornado'],
     'attic': ['disaster', 'flood'], 'go to the attic': ['disaster', 'flood'],
     'stuck in the attic': ['disaster', 'flood'], 'loft': ['disaster', 'flood'],
@@ -565,12 +571,17 @@ WHERE_TO_GO_UNDISTURBED = {
     'basement in a cyclone': ['disaster', 'flood'], 'cyclone basement': ['disaster', 'flood'],
     # The reading says overpass, so the tornado choice claims overpasses and not underpasses. Both forms were
     # phrases in the first revision; only the overpass one is now.
-    'car under an overpass': ['disaster', 'tornado'],
+    # "overpass" is in no hint: "over" starts "overpass", so putting it in one gave "boiled over" and "tipped over"
+    # a tornado result. It stays in the phrases that name the hazard, and bare "overpass" is left as main has it.
+    'is an overpass safe': ['food', 'outage'],
+    # "cellar" is in no hint either: "cell" starts "cellar", and "cell service" is a search this file already pins.
+    # Only "storm cellar" reaches the choice.
 }
 # Searches that must not reach the tornado choice. Where "car in underpass" should land is a separate question --
 # it gets the wildfire choice today -- so it is not pinned to a result.
 NOT_TORNADO = ['car in underpass', 'underpass', 'stuck in an underpass',
-               'should i go to the basement in a cyclone', 'basement in a cyclone']
+               'should i go to the basement in a cyclone', 'basement in a cyclone',
+               'overpass', 'cellar', 'boiled over', 'tipped over', 'cell service', 'cell phone']
 TOPS = sorted({*TOPS, *WHERE_TO_GO, *WHERE_TO_GO_UNDISTURBED, *NOT_TORNADO})
 
 # A poisoning is usually told as drinking something, not swallowing it, and the question that follows is whether to

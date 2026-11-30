@@ -242,8 +242,8 @@
   {
    "id": "flood",
    "label": "Flooding or a flood warning",
-   "hint": "Rising water, flooded roads, storm, cyclone or monsoon",
-   "phrases": ["attic", "attics", "loft"],
+   "hint": "Rising water, flooded roads, storm, cyclone or monsoon, attic, loft",
+   "phrases": ["go to the attic", "up to the attic", "into the attic", "stuck in the attic", "trapped in the attic", "closed attic", "attic hatch"],
    "context": ["go", "going", "get", "should", "safe", "safest", "stuck", "trapped", "closed", "hatch", "roof", "up", "upstairs", "where", "water", "rising", "risen", "flood", "flooded", "flooding", "house", "home", "climb", "climbed", "axe", "ax"],
    "read": [
     {
@@ -294,8 +294,8 @@
   {
    "id": "tornado",
    "label": "Tornado warning — where to go now",
-   "hint": "Tornadoes, funnel cloud, sirens, trailer home, caught in a car or outside",
-   "phrases": ["basement", "cellar", "twister", "twisters", "safe room", "saferoom", "interior room", "inner room", "overpass", "overpasses", "under an overpass", "under a overpass", "lowest floor"],
+   "hint": "Tornadoes, funnel cloud, sirens, trailer home, caught in a car or outside, basement",
+   "phrases": ["storm cellar", "safe room", "saferoom", "interior room", "inner room", "lowest floor", "twister", "twisters", "under an overpass", "under a overpass", "under the overpass", "overpass in a tornado", "overpasses in a tornado", "go to the basement", "down to the basement", "in the basement", "basement or cellar"],
    "context": ["go", "going", "gone", "get", "should", "safe", "safest", "safer", "hide", "hiding", "shelter", "sheltering", "where", "during", "stay", "staying", "under", "bridge", "head", "neck", "warning", "siren", "sirens", "home", "house", "apartment", "mobile", "trailer", "car", "now", "instead", "storm", "twister"],
    "read": [
     {

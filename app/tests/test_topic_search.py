@@ -536,10 +536,11 @@ TOPS = sorted({*TOPS, *BULGING, *NOT_LANDSLIDE})
 # under an overpass" reached the chemical shelter-in-place choice, and "stuck in the attic" reached the choking
 # choice through "stuck" in "food stuck in throat".
 #
-# A bare place name is a hint word, not a phrase. A phrase sorts its guide first and drops the rest, which is right
-# for wording that names the hazard ("storm cellar", "under an overpass") and wrong for a place that several
-# hazards share: as a phrase, "basement" pushed every other guide out of the list. As a hint word it ranks and
-# suppresses nothing. [guide, choice] that must come first; the row does not say it is the only one.
+# A bare place name is a hint word, not a phrase. A phrase does two things a hint word does not: it sorts its guide
+# first whatever the scores are, and each word it matches adds 1.5, which raises the top score and so raises the
+# 60% cut the other guides have to clear. Both are right for wording that names the hazard ("storm cellar", "under
+# an overpass") and wrong for a place several hazards share. A hint word adds its 1.5 and leaves the order to the
+# score. [guide, choice] that must come first; the row does not say it is the only one.
 WHERE_TO_GO = {
     'basement': ['disaster', 'tornado'],
     'storm cellar': ['disaster', 'tornado'], 'go to the basement': ['disaster', 'tornado'],

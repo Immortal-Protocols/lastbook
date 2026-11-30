@@ -85,8 +85,16 @@ def recover(regions, code):
 
     Called with this region's lock held, so no other run can be mid-swap while this looks. A run killed between the two
     renames leaves <code>.replaced.<pid> and no <code>; that folder is the earlier build and is restored here. Leftovers of
-    finished or killed builds are removed, because the lock proves no live run owns them."""
+    finished or killed builds are removed, because the lock proves no live run owns them.
+
+    Two waiting builds with no region is the one state this cannot read: nothing in the folder names says which of them
+    is current, so it stops and leaves both alone rather than restoring a guess and deleting the other."""
     final = regions / code
+    waiting = sorted(regions.glob(f'{code}.replaced.*'))
+    if not final.exists() and len(waiting) > 1:
+        raise SystemExit(f'{code}: {len(waiting)} earlier builds are waiting ({", ".join(p.name for p in waiting)}) and '
+                         f'there is no {code} folder, so nothing says which one is current. Nothing was changed or '
+                         f'deleted. Move the one you want to {code}, delete the rest, then run again')
     for leftover in sorted(regions.glob(f'{code}.replaced.*')):
         if final.exists():
             shutil.rmtree(leftover, ignore_errors=True)
@@ -112,6 +120,19 @@ def terrain_tiles(path):
 def owned(code):
     """The files this tool writes for a region, so a journal is told apart from a note that merely ends in "-journal"."""
     return set(MAP_SET_FILES) | {f'derived/geo/addresses/{code}.sqlite', 'map-set.json'}
+
+
+def uncarriable(path):
+    """Entries in an existing region that a whole-folder swap cannot carry across: a symlink, or a directory with nothing in
+    it. A symlink would be copied as whatever it points at, and an empty directory would simply not appear in the new
+    build, so both are refused rather than silently lost."""
+    out = []
+    for p in sorted(path.rglob('*')):
+        if p.is_symlink():
+            out.append(p.relative_to(path))
+        elif p.is_dir() and not any(p.iterdir()):
+            out.append(p.relative_to(path))
+    return out
 
 
 def carry(source, target, code):
@@ -162,6 +183,12 @@ def build(code, src, regions, as_of_iso, as_of_text, workers):
     boxes = {r['code']: r['bbox']['padded_0_15'] for r in json.loads((REPO / 'docs/regions-uk-proposed.json').read_text(encoding='utf-8'))['regions']}
     bbox = ','.join(str(v) for v in boxes[code])      # --bbox=... keeps a negative west value from reading as a flag
     final = regions / code
+    if final.exists():
+        bad = uncarriable(final)
+        if bad:
+            raise SystemExit(f'{code}: the region holds {len(bad)} entr{"y" if len(bad) == 1 else "ies"} a folder swap '
+                             f'cannot carry across ({", ".join(str(b) for b in bad[:5])}), so nothing was changed. Move or '
+                             f'delete them, then run again')
     out = staging(regions, code)                  # its own folder, and moved over `final` only when every step has worked
     shutil.rmtree(out, ignore_errors=True)
     geo = out / 'derived/geo'

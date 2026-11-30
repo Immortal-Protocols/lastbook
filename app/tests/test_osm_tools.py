@@ -854,6 +854,43 @@ class RegionDriverTests(Temp):
         self.assertFalse(dead.exists())
         self.assertFalse((regions / 'GB-SW.building.4242').exists())
 
+    def test_two_waiting_builds_and_no_region_stop_without_deleting_either(self):
+        """A restart can find two backups and no live region if a cleanup failed before another run was interrupted.
+        Nothing in the folders says which is current, so both are preserved and the run stops."""
+        import build_region
+        regions = self.dir / 'regions'
+        for name, payload in (('GB-SW.replaced.11', b'first'), ('GB-SW.replaced.22', b'second')):
+            (regions / name / 'derived/geo').mkdir(parents=True)
+            (regions / name / 'map-set.json').write_bytes(payload)
+        with self.assertRaises(SystemExit) as caught:
+            build_region.recover(regions, 'GB-SW')
+        message = str(caught.exception)
+        self.assertIn('2 earlier builds are waiting', message)
+        self.assertIn('nothing says which one is current', message)
+        self.assertEqual((regions / 'GB-SW.replaced.11/map-set.json').read_bytes(), b'first')
+        self.assertEqual((regions / 'GB-SW.replaced.22/map-set.json').read_bytes(), b'second')
+        self.assertFalse((regions / 'GB-SW').exists())
+
+    def test_a_symlink_or_empty_directory_stops_the_build_before_it_starts(self):
+        """A whole-folder swap cannot carry either across, so the region is left as it is rather than losing them."""
+        import build_region
+        for case in ('symlink', 'empty directory'):
+            with self.subTest(case=case):
+                out, stale = self.stale_region()
+                if case == 'symlink':
+                    (out / 'shortcut').symlink_to(self.dir / 'src')
+                else:
+                    (out / 'empty').mkdir()
+                calls = []
+                with patch.object(build_region, 'run', lambda *a, **k: calls.append(a)):
+                    with self.assertRaises(SystemExit) as caught:
+                        build_region.build('GB-SW', self.dir / 'src', self.dir / 'regions', '2026-11-17T02:05:48Z', 'Nov 2026', '4')
+                self.assertIn('cannot carry across', str(caught.exception))
+                self.assertEqual(calls, [])                        # stopped before any builder ran
+                for f in stale:
+                    self.assertEqual((out / f).read_bytes(), b'stale')
+                self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
+
     def test_each_run_builds_in_its_own_folder(self):
         import build_region
         regions = self.dir / 'regions'

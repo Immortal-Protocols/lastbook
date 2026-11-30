@@ -13,7 +13,7 @@ Fish-stocking and oil-and-gas-well records have no counterpart here and are not 
 layers for this map. OpenStreetMap says what a place is, not whether it is safe, open or in use: the map's note for these kinds
 says so. Needs pyosmium (`pip install osmium`) on the build machine only.
 """
-import argparse, json, sqlite3, sys, time
+import argparse, atexit, json, os, sqlite3, sys, time
 from pathlib import Path
 
 import osmium
@@ -40,8 +40,15 @@ def main():
     west, south, east, north = map(float, a.bbox.split(','))
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.unlink(missing_ok=True)
-    db = sqlite3.connect(out)
+    # Built in a temporary file and moved over the output at the end, so a run that fails part way - a missing or
+    # unreadable input, a cropped geometry - leaves the existing output exactly as it was. The earlier version
+    # removed the output first, so a failed rebuild lost a good file.
+    if not Path(a.pbf).is_file():
+        sys.exit(f'{a.pbf}: no such file; {out} was not changed')
+    tmp = out.with_name(out.name + '.building')
+    tmp.unlink(missing_ok=True)
+    atexit.register(tmp.unlink, missing_ok=True)   # a run that fails must not leave a half-written file behind
+    db = sqlite3.connect(tmp)
     db.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
       CREATE TABLE resource(id INTEGER PRIMARY KEY, source_id TEXT, kind TEXT, name TEXT, lat REAL, lon REAL, detail TEXT, source TEXT, origin TEXT);
       CREATE INDEX resource_kind ON resource(kind);
@@ -84,6 +91,7 @@ def main():
     db.execute('INSERT INTO meta VALUES (?,?)', ('built', json.dumps({'counts': counts, 'source': a.source, 'at': time.strftime('%Y-%m-%dT%H:%M:%S')})))
     db.commit()
     db.close()
+    os.replace(tmp, out)          # atomic: nothing removed until the new file is complete
     print(f'done: {sum(counts.values()):,} records {counts} in {time.time() - t0:.0f}s', flush=True)
 
 

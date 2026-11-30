@@ -90,6 +90,9 @@ def recover(regions, code):
     Two waiting builds with no region is the one state this cannot read: nothing in the folder names says which of them
     is current, so it stops and leaves both alone rather than restoring a guess and deleting the other."""
     final = regions / code
+    if final.exists() and not any(final.iterdir()):
+        # an empty folder is not a live build: something removed its contents, so a backup is the only copy left
+        final.rmdir()
     waiting = sorted(regions.glob(f'{code}.replaced.*'))
     if not final.exists() and len(waiting) > 1:
         raise SystemExit(f'{code}: {len(waiting)} earlier builds are waiting ({", ".join(p.name for p in waiting)}) and '

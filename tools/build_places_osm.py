@@ -14,7 +14,7 @@ A postcode here exists only if some OpenStreetMap address carries it, and its po
 an official postcode point. Ordnance Survey's Code-Point Open and Open Names would give every postcode and place; their
 licence files were not read for this (docs/REGIONS-UK.md), so they are not used.
 """
-import argparse, sqlite3, struct, sys, time
+import argparse, atexit, os, sqlite3, struct, sys, time
 from pathlib import Path
 
 ins = 'INSERT INTO place(name,kind,detail,lat,lon,rank,source) VALUES (?,?,?,?,?,?,?)'
@@ -31,8 +31,16 @@ def main():
     t0 = time.time()
     out = Path(a.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.unlink(missing_ok=True)
-    db = sqlite3.connect(out)
+    # Built in a temporary file and moved over the output at the end, so a run that fails part way - a missing or
+    # unreadable input, a cropped geometry - leaves the existing output exactly as it was. The earlier version
+    # removed the output first, so a failed rebuild lost a good file.
+    for need in (a.national, a.addresses):
+        if not Path(need).is_file():
+            sys.exit(f'{need}: no such file; {out} was not changed')
+    tmp = out.with_name(out.name + '.building')
+    tmp.unlink(missing_ok=True)
+    atexit.register(tmp.unlink, missing_ok=True)   # a run that fails must not leave a half-written file behind
+    db = sqlite3.connect(tmp)
     db.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
       CREATE TABLE place(id INTEGER PRIMARY KEY, name TEXT, kind TEXT, detail TEXT, lat REAL, lon REAL, rank INTEGER, source TEXT);
       CREATE VIRTUAL TABLE place_fts USING fts5(name, detail, content='place', content_rowid='id', tokenize='unicode61');''')
@@ -61,6 +69,7 @@ def main():
     db.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
     db.commit()
     db.close()
+    os.replace(tmp, out)          # atomic: nothing removed until the new file is complete
     print(f'done: {counts} in {time.time() - t0:.0f}s', flush=True)
 
 

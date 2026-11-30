@@ -14,7 +14,7 @@ OpenStreetMap does not say what grows in an orchard, so every orchard is simply 
 a person has mapped each one: some are missing, and some are old. Berries and other crops are not mapped here. The
 check this needs on the page is in web/map.js ("Mapped in OpenStreetMap"). Needs numpy and Pillow on the build machine.
 """
-import argparse, json, math, sqlite3, struct, sys, time
+import argparse, atexit, os, json, math, sqlite3, struct, sys, time
 from pathlib import Path
 
 import numpy as np
@@ -70,11 +70,18 @@ def main():
     a = ap.parse_args()
     west, south, east, north = map(float, a.bbox.split(','))
     t0 = time.time()
-    src = sqlite3.connect(f'file:{a.src}?mode=ro', uri=True)
     out = Path(a.out)
+    if not Path(a.src).is_file():                 # before the source is opened: sqlite would only say "unable to open database file"
+        sys.exit(f'{a.src}: no such file; {out} was not changed')
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.unlink(missing_ok=True)
-    db = sqlite3.connect(out)
+    src = sqlite3.connect(f'file:{a.src}?mode=ro', uri=True)
+    # Built in a temporary file and moved over the output at the end, so a run that fails part way - a missing or
+    # unreadable input, a cropped geometry - leaves the existing output exactly as it was. The earlier version
+    # removed the output first, so a failed rebuild lost a good file.
+    tmp = out.with_name(out.name + '.building')
+    tmp.unlink(missing_ok=True)
+    atexit.register(tmp.unlink, missing_ok=True)   # a run that fails must not leave a half-written file behind
+    db = sqlite3.connect(tmp)
     db.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
       CREATE TABLE resource(id INTEGER PRIMARY KEY, source_id TEXT, kind TEXT, name TEXT, lat REAL, lon REAL, detail TEXT, source TEXT);
       CREATE INDEX resource_kind ON resource(kind);
@@ -171,6 +178,7 @@ def main():
     db.execute('INSERT INTO meta VALUES (?,?)', ('built', json.dumps({'cells': count, 'source': a.source, 'at': time.strftime('%Y-%m-%dT%H:%M:%S')})))
     db.commit()
     db.close()
+    os.replace(tmp, out)          # atomic: nothing removed until the new file is complete
     print(f'done: {count:,} orchards and vineyards, {detailed:,} detailed tiles, {time.time() - t0:.0f}s', flush=True)
 
 

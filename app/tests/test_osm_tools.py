@@ -476,6 +476,40 @@ def gpkg_geom(kind, coords, envelope=True):
     return b'GP' + bytes([0, 0b001]) + struct.pack('<i', 4326) + wkb
 
 
+@unittest.skipUnless(HAVE_OSMIUM, 'pyosmium is not installed')
+class StandaloneRebuildTests(Temp):
+    """tools/build_*_osm.py write their output through a temporary file, so a failed rebuild cannot destroy the last one."""
+
+    def output_with_history(self):
+        out = self.dir / 'atlas.sqlite'
+        out.write_bytes(b'the last good atlas')
+        return out
+
+    def test_a_missing_input_leaves_the_previous_output_untouched(self):
+        out = self.output_with_history()
+        r = subprocess.run([sys.executable, '-B', str(TOOLS / 'build_atlas_osm.py'), str(self.dir / 'missing.osm.pbf'),
+                            str(out), '--bbox=0,51,1,52'], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('no such file', r.stderr)
+        self.assertEqual(out.read_bytes(), b'the last good atlas')
+        self.assertEqual([p.name for p in self.dir.iterdir() if 'building' in p.name], [])
+
+    def test_the_same_for_the_place_finder_and_the_crops(self):
+        """Both also wrote their output before reading the input, so both are checked on the same failure."""
+        missing = str(self.dir / 'missing.osm.pbf')
+        for script in ('build_places_osm.py', 'build_crops_osm.py'):
+            with self.subTest(script=script):
+                out = self.output_with_history()
+                if script.startswith('build_places'):        # national, addresses, out, --area
+                    argv = [missing, str(self.dir / 'missing.sqlite'), str(out), '--area', 'X']
+                else:                                        # src, out, --bbox
+                    argv = [missing, str(out), '--bbox=0,51,1,52']
+                r = subprocess.run([sys.executable, '-B', str(TOOLS / script), *argv], capture_output=True, text=True)
+                self.assertNotEqual(r.returncode, 0)
+                self.assertIn('no such file', r.stderr)
+                self.assertEqual(out.read_bytes(), b'the last good atlas', r.stderr[-300:])
+
+
 class MapCutTests(Temp):
     """build_map.py --bbox keeps only features that meet the box, whether or not the GeoPackage header carries an envelope."""
 
@@ -890,6 +924,17 @@ class RegionDriverTests(Temp):
                 for f in stale:
                     self.assertEqual((out / f).read_bytes(), b'stale')
                 self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
+
+    def test_recovery_keeps_the_only_backup_when_the_region_is_an_empty_folder(self):
+        """An empty region folder is not a live build: if a run left that and one backup, the backup is the only copy."""
+        import build_region
+        regions = self.dir / 'regions'
+        (regions / 'GB-SW').mkdir(parents=True)                     # exists, holds nothing
+        (regions / 'GB-SW.replaced.77' / 'derived/geo').mkdir(parents=True)
+        (regions / 'GB-SW.replaced.77/map-set.json').write_bytes(b'only copy')
+        build_region.recover(regions, 'GB-SW')
+        self.assertEqual((regions / 'GB-SW/map-set.json').read_bytes(), b'only copy')
+        self.assertFalse((regions / 'GB-SW.replaced.77').exists())
 
     def test_each_run_builds_in_its_own_folder(self):
         import build_region

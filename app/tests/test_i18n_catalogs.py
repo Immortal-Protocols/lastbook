@@ -118,7 +118,7 @@ class FallbackWording(unittest.TestCase):
         en = json.loads((ROOT / 'translations' / 'desktop' / 'en.json').read_text(encoding='utf-8'))
         text = en['language.unavailable']
         self.assertEqual(text, 'The saved language is unavailable. Lastbook is using English.')
-        for name in ('Spanish', 'German', 'Chinese', 'Dutch', 'español', 'Deutsch', '中文', 'Nederlands'):
+        for name in ('Spanish', 'German', 'Chinese', 'Dutch', 'French', 'español', 'Deutsch', '中文', 'Nederlands', 'Français'):
             self.assertNotIn(name, text)
 
 
@@ -223,6 +223,47 @@ class DutchWording(unittest.TestCase):
     def test_no_message_is_left_in_english(self):
         same = {key for key in self.nl if self.nl[key] == self.en[key]}
         self.assertLessEqual(same, {'nav.chat', 'nav.video', 'search.filter'})
+
+
+class FrenchWording(unittest.TestCase):
+    """The fr catalogue keeps the conventions in docs/i18n.md#french-fr: formal "vous" throughout, different words for
+    Setup (configurer, Configuration) and Settings (Paramètres), and typography that reads the same in every French-speaking country."""
+
+    @classmethod
+    def setUpClass(cls):
+        load = lambda name: json.loads((ROOT / 'translations' / 'desktop' / name).read_text(encoding='utf-8'))
+        cls.en, cls.fr = load('en.json'), load('fr.json')
+        cls.texts = [x for v in cls.fr.values() for x in (v.values() if isinstance(v, dict) else [v])]
+
+    def test_formal_address_only(self):
+        import re
+        everything = ' '.join(self.texts)
+        informal = re.findall(r'\b(tu|toi|te|ton|ta|tes|tien\w*)\b', everything, flags=re.IGNORECASE)
+        self.assertEqual(informal, [])
+        self.assertIn('Choisissez', self.fr['setup.chooseIntro'])
+
+    def test_setup_and_settings_are_different_words(self):
+        self.assertEqual(self.fr['setup.title'], 'Configurer Lastbook')
+        self.assertEqual(self.fr['nav.settings'], 'Paramètres')
+        self.assertIn('Configuration et des Paramètres', self.fr['language.preview'])
+        everything = ' '.join(self.texts).lower()
+        self.assertNotIn('réglage', everything)          # a third word for the same screens would blur them
+
+    def test_everyday_words_and_formatting(self):
+        self.assertIn('cet ordinateur', self.fr['setup.loading'])
+        self.assertIn('région', self.fr['setup.chooseIntro'])           # not "État" or "province": any region
+        self.assertIn('sans internet', self.fr['setup.chooseIntro'])
+        everything = ' '.join(self.texts)
+        self.assertNotIn("'", everything)                                # the typographic apostrophe, as in English
+        self.assertNotIn(' …', everything)                               # the ellipsis follows the word
+        self.assertNotIn(' :', everything)                               # a no-break space before a colon, never a plain one
+        for mark in (';', '!', '?', '«', '»'):                           # spaced differently in France, Belgium, Switzerland, Canada
+            self.assertNotIn(mark, everything)
+        self.assertEqual(self.fr['language.unavailable'], 'La langue enregistrée n’est pas disponible. Lastbook utilise l’anglais.')
+
+    def test_no_message_is_left_in_english(self):
+        same = {key for key in self.fr if self.fr[key] == self.en[key]}
+        self.assertLessEqual(same, {'nav.guides'})
 
 
 class SpanishWording(unittest.TestCase):

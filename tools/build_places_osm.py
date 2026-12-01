@@ -21,6 +21,26 @@ ins = 'INSERT INTO place(name,kind,detail,lat,lon,rank,source) VALUES (?,?,?,?,?
 SKIP = {'farm', 'locality'}   # tens of thousands of single farms and unnamed-ish localities would bury the towns
 
 
+def temp_for(out):
+    """This attempt's own temporary output. Two runs of the same builder must never share one: the first to finish would
+    otherwise promote a file the second is still writing."""
+    return out.with_name(f'{out.name}.building.{os.getpid()}')
+
+
+def finished(path, table):
+    """True when the database at `path` holds `table` and can be read: a build that died half way may leave a file that
+    opens but has no rows worth having. Promotion of a temporary file waits for this."""
+    try:
+        db = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        try:
+            db.execute(f'SELECT 1 FROM {table} LIMIT 1').fetchone()
+            return True
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return False
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('national')
@@ -37,7 +57,7 @@ def main():
     for need in (a.national, a.addresses):
         if not Path(need).is_file():
             sys.exit(f'{need}: no such file; {out} was not changed')
-    tmp = out.with_name(out.name + '.building')
+    tmp = temp_for(out)
     tmp.unlink(missing_ok=True)
     atexit.register(tmp.unlink, missing_ok=True)   # a run that fails must not leave a half-written file behind
     db = sqlite3.connect(tmp)
@@ -69,7 +89,9 @@ def main():
     db.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
     db.commit()
     db.close()
-    os.replace(tmp, out)          # atomic: nothing removed until the new file is complete
+    if not finished(tmp, 'place'):
+        sys.exit(f'{out}: the new database is incomplete, so the existing one was kept')
+    os.replace(tmp, out)          # atomic: nothing is replaced until a finished database exists
     print(f'done: {counts} in {time.time() - t0:.0f}s', flush=True)
 
 

@@ -510,6 +510,24 @@ class StandaloneRebuildTests(Temp):
                 self.assertEqual(out.read_bytes(), b'the last good atlas', r.stderr[-300:])
 
 
+    def test_each_attempt_owns_its_temporary_file_and_only_a_finished_one_is_promoted(self):
+        """Two runs of one builder must not share a temporary path: the first to finish would promote a file the second is
+        still writing. And the live file is replaced only by a database that opens and holds its table."""
+        import build_atlas_osm, build_crops_osm, build_places_osm
+        for tool, table in ((build_atlas_osm, 'resource'), (build_crops_osm, 'resource'), (build_places_osm, 'place')):
+            with self.subTest(tool=tool.__name__):
+                out = Path('/tmp/example/atlas.sqlite')
+                tmp = tool.temp_for(out)
+                self.assertEqual(tmp.name, f'atlas.sqlite.building.{os.getpid()}')   # this attempt, not a shared name
+                self.assertNotEqual(tmp, out)
+                empty = self.dir / f'empty-{tool.__name__}.sqlite'                   # a file with no table in it
+                empty.write_bytes(b'')
+                self.assertFalse(tool.finished(empty, table))
+                good = self.dir / f'good-{tool.__name__}.sqlite'
+                db = sqlite3.connect(good); db.executescript(f'CREATE TABLE {table}(id INTEGER)'); db.close()
+                self.assertTrue(tool.finished(good, table))
+
+
 class MapCutTests(Temp):
     """build_map.py --bbox keeps only features that meet the box, whether or not the GeoPackage header carries an envelope."""
 
@@ -924,6 +942,29 @@ class RegionDriverTests(Temp):
                 for f in stale:
                     self.assertEqual((out / f).read_bytes(), b'stale')
                 self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
+
+    def test_recovery_keeps_the_backup_when_the_region_is_only_partly_there(self):
+        """A folder holding a partial derived/geo file and no map-set.json is not a finished build. The backup is the only
+        complete copy, so it goes back and the remains are kept rather than deleted."""
+        import build_region
+        regions = self.dir / 'regions'
+        (regions / 'GB-SW/derived/geo').mkdir(parents=True)
+        (regions / 'GB-SW/derived/geo/water.sqlite').write_bytes(b'half a database')
+        (regions / 'GB-SW.replaced.88/derived/geo').mkdir(parents=True)
+        (regions / 'GB-SW.replaced.88/map-set.json').write_bytes(b'the complete build')
+        build_region.recover(regions, 'GB-SW')
+        self.assertEqual((regions / 'GB-SW/map-set.json').read_bytes(), b'the complete build')
+        self.assertFalse((regions / 'GB-SW/derived/geo/water.sqlite').exists())   # the backup, not the remains, is live
+        kept = [p for p in regions.iterdir() if '.partial.' in p.name]
+        self.assertEqual(len(kept), 1, 'the partial remains should be kept, not deleted')
+        self.assertEqual((kept[0] / 'derived/geo/water.sqlite').read_bytes(), b'half a database')
+
+    def test_a_finished_region_is_not_treated_as_partial(self):
+        import build_region
+        out, stale = self.stale_region()                 # holds map-set.json
+        build_region.recover(out.parent, 'GB-SW')
+        self.assertTrue((out / 'map-set.json').is_file())
+        self.assertEqual([p.name for p in out.parent.iterdir() if '.partial.' in p.name], [])
 
     def test_recovery_keeps_the_only_backup_when_the_region_is_an_empty_folder(self):
         """An empty region folder is not a live build: if a run left that and one backup, the backup is the only copy."""

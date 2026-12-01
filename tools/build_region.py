@@ -80,6 +80,11 @@ def staging(regions, code):
     return regions / f'{code}.building.{os.getpid()}'
 
 
+def complete(path):
+    """A finished generation, told apart from a folder something removed half of: build() writes map-set.json last."""
+    return (path / 'map-set.json').is_file()
+
+
 def recover(regions, code):
     """Put back a build that a killed run left mid-swap, and clear leftovers of runs that are gone.
 
@@ -90,9 +95,14 @@ def recover(regions, code):
     Two waiting builds with no region is the one state this cannot read: nothing in the folder names says which of them
     is current, so it stops and leaves both alone rather than restoring a guess and deleting the other."""
     final = regions / code
-    if final.exists() and not any(final.iterdir()):
-        # an empty folder is not a live build: something removed its contents, so a backup is the only copy left
-        final.rmdir()
+    if final.exists() and not complete(final):
+        # An empty folder, or one holding a partial derived/geo file: something removed part of a build, so this is not a
+        # finished generation and a backup is the only complete copy. The remains are kept, not deleted, in case they are
+        # the only record of what went wrong, and the backup is put back below.
+        aside = regions / f'{code}.partial.{os.getpid()}'
+        shutil.rmtree(aside, ignore_errors=True)
+        os.replace(final, aside)
+        print(f'{code}: {final.name} had no map-set.json, so it was not a finished build; kept as {aside.name}', flush=True)
     waiting = sorted(regions.glob(f'{code}.replaced.*'))
     if not final.exists() and len(waiting) > 1:
         raise SystemExit(f'{code}: {len(waiting)} earlier builds are waiting ({", ".join(p.name for p in waiting)}) and '

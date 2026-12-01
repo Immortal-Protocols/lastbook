@@ -162,6 +162,10 @@ still-open pull request #80, at commit `a453274`; that builder is not in the mai
 [MAP-DE-BE.md](MAP-DE-BE.md) builds one of the German states, Berlin, as an offline map set with an address index
 (`tools/build_region_de_be.py`); searching that index the German way is runtime work in #79.
 
+[MAP-DE-STG.md](MAP-DE-STG.md) builds one German city, Stuttgart, the same way (`tools/build_region_de_stg.py`), cut
+from the Baden-Württemberg extract to the city boundary; its address index carries the same `de-1` scheme, so the
+#79 runtime searches it unchanged.
+
 [REGIONS-PT.md](REGIONS-PT.md) does the same for Portugal's ten regions, with the INE address data measured.
 [MAP-PT-30.md](MAP-PT-30.md) builds the first one: Madeira (PT-30), from the official CAOP box, INE addresses and
 OpenStreetMap.

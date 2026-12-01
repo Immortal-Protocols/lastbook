@@ -45,6 +45,19 @@ entries carrying both `check_date` and `survey:date`.
 | **Public access, hours and a check date, all three** | **1,772** | **7.5%** |
 | **None of the three** | **9,764** | **42%** |
 
+By nation, from the same Overpass counts (they agree with the UK total exactly: 19,892 + 1,903 + 1,346 + 349 = 23,490):
+
+| | Mapped | No `access` | `opening_hours` | Public + hours | With a `check_date` |
+|---|---|---|---|---|---|
+| England | 19,892 | 8,701 (44%) | 4,553 (23%) | 3,997 (20%) | 1,708 (8.6%) |
+| Scotland | 1,903 | 1,023 (54%) | 361 (19%) | 259 (14%) | 97 (5.1%) |
+| Wales | 1,346 | 659 (49%) | 254 (19%) | 229 (17%) | 82 (6.1%) |
+| Northern Ireland | 349 | 231 (66%) | 82 (23%) | 13 (3.7%) | 9 (2.6%) |
+
+Northern Ireland is the thinnest: two thirds of its entries record no access at all, and 13 of 349 pair public access with
+hours. The four nations are counted with `check_date` only, not the union with `survey:date`, so their date column is
+lower than the 15% national figure above and is not the same measure.
+
 So London is *worse* than the country on hours (14% against 22%) and better on dates (28% against 15%), and both land in
 the same place: about one entry in thirteen can say someone may get in, at these hours, on a date. Seven and a half per
 cent is not enough to put a pin on a map that reads as somewhere to go in an emergency, and it is the same conclusion

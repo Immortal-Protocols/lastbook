@@ -302,6 +302,16 @@ def read_pack_manifest(path):
     return rows
 
 
+def read_library_manifest(lib):
+    """The rows of an installed library's own pack-manifest.tsv, read as read_pack_manifest reads it. Copy and repair
+    use it. A list that does not name the library catalog raises ValueError as well: a folder is a library only with its
+    catalog, so such a list lost rows, and the files it leaves out would be neither copied nor checked."""
+    rows = read_pack_manifest(Path(lib) / 'pack-manifest.tsv')
+    if not any(rel == CATALOG.as_posix() for rel, _, _ in rows):
+        raise ValueError(f'{Path(lib) / "pack-manifest.tsv"} does not list {CATALOG.as_posix()}')
+    return rows
+
+
 def compare_pack_manifests(installed, new):
     """What an upgrade from one pack to another would need, from their manifests alone. Read-only: it looks at no file on
     disk and downloads nothing. Nothing in setup calls it yet (issue #144).
@@ -473,7 +483,7 @@ def carry_over(old, new, moved=None):
     return moved
 
 
-def switch(new_lib, target, old=None):
+def switch(new_lib, target, old=None, *, repair=False):
     """The renames. `old`: the name to move the old library to, when the caller has already recorded it.
     Returns the old library's new name, or None when there was none. Raises Refused, leaving things as they were."""
     new_lib, target = Path(new_lib), Path(target)
@@ -484,7 +494,7 @@ def switch(new_lib, target, old=None):
         old = None
     else:
         old = Path(old) if old else old_name(target)
-        if is_library(target):
+        if repair or is_library(target):   # Repair was staged for the installed library even if its catalog is missing.
             try:
                 carry_over(target, new_lib, carried)
             except OSError as e:
@@ -930,7 +940,7 @@ def _pending_ok(d, work):
         return False
     target = Path(work).with_name(Path(work).name[:-len('.setup')])     # the library the work folder belongs to, whatever its name
     new = Path(work) / ('unpack-map' if d.get('kind') == 'map' else 'unpack') / DATA_NAME
-    if d.get('kind') not in (None, 'map') or _real(d['target']) != _real(target) or _real(d['new']) != _real(new):
+    if d.get('kind') not in (None, 'map', 'repair') or _real(d['target']) != _real(target) or _real(d['new']) != _real(new):
         return False
     old = d.get('old')
     if old is not None and not (isinstance(old, str) and _real(Path(old).parent) == _real(target.parent)
@@ -971,6 +981,7 @@ def apply_pending(pend, work):
     note = {'target': str(target), 'old': None, 'model_file': d.get('model_file'), 'model_sha256': d.get('model_sha256')}
     if d.get('kind') == 'map':
         return _apply_map(work, pend, d, target, note)
+    repair = d.get('kind') == 'repair'
     old = d.get('old')
     if not d.get('switched') and old and Path(old).exists() and not Path(d['new']).exists() and is_library(target):
         d['switched'] = True       # stopped after the new library went in, before this record said so: the switch is made,
@@ -980,7 +991,7 @@ def apply_pending(pend, work):
     else:
         if not target.exists() and old and Path(old).exists():     # stopped after the old library moved aside: put it back, then start over
             try:
-                if Path(d['new']).is_dir() and is_library(old):     # switch() carries only from a library, so only one gets files back
+                if Path(d['new']).is_dir() and (repair or is_library(old)):
                     carry_over(d['new'], old)
                 os.replace(old, target)
             except OSError as e:     # left for the next start to try again
@@ -991,7 +1002,7 @@ def apply_pending(pend, work):
             d['old'] = str(old)
             _write_json(pend, d)       # recorded before anything moves, so a stop part-way is found next start
         try:
-            old = switch(d['new'], target, old)
+            old = switch(d['new'], target, old, repair=repair)
         except Refused as e:
             say('setup: switch failed:', e.message)
             d['attempts'] = d.get('attempts', 0) + 1

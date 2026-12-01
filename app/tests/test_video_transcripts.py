@@ -154,6 +154,85 @@ class VideoTranscripts(unittest.TestCase):
                 with self.subTest(short=short, route=route):
                     self.assertEqual(text, short + ' ' + following)
 
+    def test_growing_caption_cues_do_not_repeat_earlier_words_in_chat(self):
+        examples = (
+            ('First read the label on the example container.',
+             'Then check the number written on the next label.',
+             'The last sentence belongs to this same example.'),
+            ('Primero lea la etiqueta del recipiente de ejemplo.',
+             'Después compruebe el número escrito en la otra etiqueta.',
+             'La última frase pertenece a este mismo ejemplo.'),
+        )
+        for words in examples:
+            for newline in ('\n', '\r\n'):
+                for repeat in (False, True):
+                    payloads = [words[:1], words[:2], words]
+                    if repeat:
+                        payloads.insert(2, words[:2])
+                    data = 'WEBVTT\n\n' + '\n\n'.join(
+                        f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + '\n'.join(payload)
+                        for i, payload in enumerate(payloads))
+                    self.path.write_bytes(data.replace('\n', newline).encode('utf-8'))
+                    with self.subTest(language=words[0], newline=repr(newline), repeat=repeat):
+                        self.assertEqual(retrieval.vtt_windows(self.path), [(1, ' '.join(words))])
+                        with patch.object(server, 'LIB', self.root):
+                            self.assertEqual(server.vtt_cues('captions.vtt'),
+                                             [{'t': 1, 'text': ' '.join(words)}])
+
+    def test_sliding_caption_lines_still_add_only_the_new_words_in_chat(self):
+        words = ('First read the label on the example container.',
+                 'Then check the number written on the next label.',
+                 'The last sentence belongs to this same example.')
+        data = 'WEBVTT\n\n' + '\n\n'.join(
+            f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + '\n'.join(payload)
+            for i, payload in enumerate((words[:1], words[:2], words[1:])))
+        self.path.write_text(data, encoding='utf-8')
+        self.assertEqual(retrieval.vtt_windows(self.path), [(1, ' '.join(words))])
+
+    def test_growing_caption_cache_is_rebuilt_without_changing_the_track(self):
+        words = ('Primero lea la etiqueta del recipiente de ejemplo.',
+                 'Después compruebe el número escrito en la otra etiqueta.',
+                 'La última frase pertenece a este mismo ejemplo.')
+        data = 'WEBVTT\n\n' + '\n\n'.join(
+            f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + '\n'.join(words[:i + 1])
+            for i in range(3))
+        self.path.write_text(data, encoding='utf-8')
+        before = self.path.read_bytes(), self.path.stat().st_mtime_ns
+        video = {'id': 'video-test', 'kind': 'video', 'path': 'videos/test.mp4', 'captions': ['captions.vtt']}
+        cat = {'by_id': {video['id']: video}, 'video_tx': {}}
+
+        class CaptionEmbedder:
+            def embed(self, texts):
+                return retrieval.np.zeros((len(texts), retrieval.DIM), dtype='float32')
+
+        with patch.object(retrieval, 'LIB', self.root), patch.object(retrieval, 'IDX', self.root / 'index'), \
+                patch.object(retrieval, 'AVAILABLE', True), patch.object(retrieval, 'Embedder', CaptionEmbedder):
+            index = retrieval.Index(lambda: cat, lambda record: ('', 1), self.root / 'search.sqlite')
+            try:
+                with patch.object(index, 'sources', return_value=[(video['id'], 'vtt:payload-2:captions.vtt', -1,
+                                                                  ('vtt', 'captions.vtt'))]):
+                    self.assertEqual(index.update(), 1)
+                db = index._db()
+                try:
+                    repeated = ' '.join((*words[:2], *words))
+                    db.execute('UPDATE chunk SET text=?', (repeated,))
+                finally:
+                    db.close()
+                self.assertEqual(index.update(), 1)
+                db = index._db()
+                try:
+                    self.assertEqual(db.execute('SELECT t,text FROM chunk WHERE active=1').fetchall(),
+                                     [(1, ' '.join(words))])
+                    self.assertEqual(db.execute('SELECT count(*) FROM chunk WHERE active=0').fetchone(), (1,))
+                finally:
+                    db.close()
+                self.assertEqual(index.update(), 0)
+                self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
+            finally:
+                reader = getattr(index._tls, 'ro', None)
+                if reader is not None:
+                    reader.close()
+
     def test_payload_line_is_not_dropped_as_another_words_suffix(self):
         for first, second in (('The first label says 112', '12 is on the second label.'),
                               ('The first label says something', 'thing is on the second label.')):

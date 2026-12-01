@@ -5,8 +5,9 @@ for a place outside the United States, so a layer of public defibrillators looks
 the measurement that decides against it for now, so the next person does not have to repeat it, and says what would
 change the answer.
 
-Nothing here is a change to the app: there is no AED class in `tools/build_map.py`, no layer in `web/map.js`, and no
-code anywhere that reads a defibrillator. The proposal and its discussion are in
+This note is the whole record: it is repository documentation, and nothing about it appears in the app. There is no AED
+class in `tools/build_map.py`, no layer in `web/map.js`, no code anywhere that reads a defibrillator, and no line about it
+in `content/gaps.json` — the First Aid guide's "Not in this library" panel is for missing readings, not for map research. The proposal and its discussion are in
 [#564](https://github.com/Immortal-Protocols/lastbook/issues/564).
 
 ## What was measured
@@ -26,6 +27,11 @@ pyosmium on 29 November 2026. Every object tagged `emergency=defibrillator` in t
 | `indoor` yes / no / not recorded | 292 / 314 / 49 | — |
 | **Public access, hours and a check date, all three** | **28** | **4.3%** |
 | **None of the three** | **297** | **45%** |
+
+"Public access" here means one record, not a judgement: a node tagged `access=yes` or `access=permissive`, **and**
+carrying an `opening_hours` value, **and** carrying a `check_date` or a `survey:date`. That is what the 28 are: records
+with all three fields present. 338 records carry no `access` tag at all, so for those the question of whether the cabinet
+is behind a locked door has no answer in the data either way.
 
 ### Nationwide, the same measurement
 
@@ -92,18 +98,20 @@ the header — so the state does not depend on colour, and each pin carries an `
 
 ## The national register is not usable for this
 
-The Circuit, run by the British Heart Foundation with the ambulance services, is the national defibrillator register, and
-its download page ([bhf.org.uk/defibdata](https://www.bhf.org.uk/defibdata), opened 30 November 2026) says:
+The Circuit, run by the British Heart Foundation with the ambulance services, is the national defibrillator register.
+Its download page ([bhf.org.uk/defibdata](https://www.bhf.org.uk/defibdata), opened 30 November 2026) attaches **two
+separate conditions**, and they answer different questions:
 
-> This data is not to be used for commercial and/or marketing purposes. This is an essential condition of the use of any
-> download. **This data is not to be used by any party for the creation of an app or other service without our express
-> prior written consent.**
+1. **Using it in an app needs prior written consent.** "This data is not to be used by any party for the creation of an
+   app or other service without our express prior written consent." That is about *who may build with it*: a Lastbook
+   layer would be exactly that app, and nobody has asked.
+2. **The published dataset is meant for purposes other than emergencies.** "This data is not intended for use in an
+   emergency. If you witness a cardiac arrest, you should call 999 immediately and the ambulance service can provide
+   you with information on defibrillators in your area." That is about *when it may be relied on*, and it points people
+   to the ambulance service instead.
 
-> This data is not intended for use in an emergency. If you witness a cardiac arrest, you should call 999 immediately and
-> the ambulance service can provide yo[u…]
-
-That excludes both things a Lastbook layer would be — an app, and emergency use — without prior written consent, which
-nobody has sought. So OpenStreetMap is the only source this note measures, and it is a volunteer survey, not a register:
+Either condition alone would keep it out of an emergency surface; together they mean it is not a source this project can
+use at all today. So OpenStreetMap is the only source measured here, and it is a volunteer survey rather than a register:
 it records what someone mapped, not what an ambulance service would send you to.
 
 ## What would change the answer

@@ -2210,6 +2210,33 @@ class Switching(Base):
         self.assertEqual((cur / index).read_bytes(), b'address index')
         self.recovered(work)
 
+    def test_retried_rollback_keeps_the_ai_setting_of_the_reopened_library(self):
+        """#354 review: the old library opened while the address index was still busy, and the person turned AI off. The retry
+        at the next start recovers the index and leaves AI off, instead of copying the staged setting back."""
+        index = 'derived/geo/addresses/CA.sqlite'
+        state = 'derived/llm/state.json'
+        cur, work, staged = self.interrupted_switch({index: b'address index', state: b'{"enabled": true}'})
+        real = os.replace
+
+        def locked_index(src, dst):
+            if Path(src) == staged / index:
+                raise PermissionError('address index in use')
+            return real(src, dst)
+
+        with mock.patch.object(install.os, 'replace', locked_index):
+            lib, note = api.startup(self.settings)
+            api.opened(self.settings, lib, note)
+        self.assertEqual(lib, cur)
+        (cur / state).parent.mkdir(parents=True, exist_ok=True)
+        (cur / state).write_text('{"enabled": false}')      # AI turned off in the reopened library
+
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        api.opened(self.settings, lib, note)
+        self.assertEqual((cur / index).read_bytes(), b'address index')
+        self.assertEqual((cur / state).read_text(), '{"enabled": false}')
+        self.recovered(work)
+
     def test_incomplete_rollback_is_kept_from_another_download(self):
         """#354 review: after a rollback that could not move the address index back, starting another pack, a repair or a
         cancel in Setup must not replace the kept stage before the next start recovers that index."""

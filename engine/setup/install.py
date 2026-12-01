@@ -440,9 +440,10 @@ def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256
     return d
 
 
-def carry_over(old, new, moved=None, *, conflicts=None):
+def carry_over(old, new, moved=None, *, conflicts=None, state=True):
     """What belongs to the person, not the pack, goes with them: the model file, address indexes, and the AI's on/off setting.
-    Record moves as they happen and, when requested, files left behind because the destination was occupied."""
+    Record moves as they happen and, when requested, files left behind because the destination was occupied.
+    state=False leaves the AI setting of `new` as it is (a rollback retried after the person used the reopened library)."""
     old, new = Path(old), Path(new)
     moved = [] if moved is None else moved
     for relative, pattern in (('models', None), ('derived/geo/addresses', r'[A-Z]{2}\.(sqlite|json)')):
@@ -460,10 +461,10 @@ def carry_over(old, new, moved=None, *, conflicts=None):
                 continue
             os.replace(source, dest)
             moved.append(dest)
-    state = old / 'derived' / 'llm' / 'state.json'
-    if state.is_file():      # copied, not moved: copied again over one a refused switch left, as the person may have changed it since
+    setting = old / 'derived' / 'llm' / 'state.json'
+    if state and setting.is_file():      # copied, not moved: copied again over one a refused switch left, as the person may have changed it since
         (new / 'derived' / 'llm').mkdir(parents=True, exist_ok=True)
-        shutil.copy2(state, new / 'derived' / 'llm' / 'state.json')
+        shutil.copy2(setting, new / 'derived' / 'llm' / 'state.json')
     return moved
 
 
@@ -729,6 +730,9 @@ def _restore_library(pend, d, target, note):
     old, staged = Path(d['old']), Path(d['new'])
     broken = target.with_name(target.name + '.failed')
     note.update(old=None, model_file=None, model_sha256=None)
+    # The old library is put back in this start, so nobody has used it since: the AI setting comes back with the files. In a
+    # retry it already opened, and the person may have turned AI on or off there; that setting stays (#354 review).
+    reopened = not old.exists()
     try:
         # A restart after restoring the old folder still has to recover files before dropping the stage.
         if 'rollback' not in d:
@@ -749,7 +753,7 @@ def _restore_library(pend, d, target, note):
     sources = (broken, staged) if d['rollback'] == 'failed' else (staged,)
     for source in sources:
         try:
-            carry_over(source, target, conflicts=conflicts if source == staged else None)
+            carry_over(source, target, conflicts=conflicts if source == staged else None, state=not reopened)
         except OSError as e:
             note['keep_work'] = True
             note['error'] += f' Some files could not be moved back from {source} ({type(e).__name__}).'

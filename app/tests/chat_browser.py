@@ -157,17 +157,53 @@ class Chat(ux_harness.LibraryTest):
         self.assert_partial_keeps_related_pages(page)
         expect(self.bot(page).get_by_text('The connection was lost before the answer finished.', exact=False)).to_be_visible()
 
+    def test_reopened_partial_answer_warns_on_screen_copy_and_export(self):
+        warning = 'Steps or warnings may be missing.'
+        for saved in (
+            {'running': True},
+            {'running': False, 'error': 'This answer was interrupted when the page closed.'},
+        ):
+            with self.subTest(saved=saved):
+                messages = [
+                    {'role': 'user', 'content': QUESTION},
+                    {'role': 'assistant', 'content': 'An unfinished draft [S1].', 'sources': SOURCES, **saved},
+                ]
+                storage = {'sg.chats': [{
+                    'id': 'restored', 'title': QUESTION, 'created': 1, 'updated': 1, 'messages': messages,
+                }]}
+                page = self.open('#/ask/restored', storage=storage, wait='#chatIn')
+                page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=self.origin)
+                bot = self.bot(page)
+                expect(bot.get_by_text(warning, exact=False)).to_be_visible()
+                expect(bot.locator('a.cite')).to_have_count(0)
+
+                bot.get_by_role('button', name='Copy', exact=True).click()
+                expect(page.get_by_text('Copied', exact=True)).to_be_visible()
+                copied = page.evaluate('navigator.clipboard.readText()')
+                with page.expect_download() as downloaded:
+                    bot.get_by_role('button', name='Export chat').click()
+                exported = downloaded.value.path().read_text(encoding='utf-8')
+                for value in (copied, exported):
+                    self.assertIn(warning, value)
+                    self.assertIn('An unfinished draft [S1].', value)
+
     # 5. A very long question with no model still gets matching pages
     def test_long_question_without_a_model_shows_pages(self):
         page = self.ask('water ' * 20000)
         expect(self.bot(page).locator('.srccards a.srccard').first).to_be_visible()
 
     def test_failed_search_without_a_model_says_so(self):
+        offline = {**ONLINE, 'online': False, 'model': None}
+        self.enterContext(mock.patch.object(server.assistant, 'model_status', return_value=offline))
         page = self.open('#/ask', wait='#chatIn')
         page.route('**/api/retrieve*', lambda route: route.abort())
         page.fill('#chatIn', QUESTION)
-        page.press('#chatIn', 'Enter')
-        expect(self.bot(page).locator('.ans-error')).to_contain_text('The library search did not work either.')
+        with page.expect_event('requestfailed', lambda request: '/api/retrieve?' in request.url):
+            page.press('#chatIn', 'Enter')
+        bot = self.bot(page)
+        expect(bot.locator('.ans-error')).to_contain_text('The library search did not work either.')
+        expect(bot.locator('.ans-error')).not_to_contain_text('Here are the pages that best match your question')
+        expect(bot.locator('.fallback-sources')).to_have_count(0)
 
     # 6. The Chats panel on a narrow window
     def test_chats_panel_takes_focus_and_escape_closes_it(self):

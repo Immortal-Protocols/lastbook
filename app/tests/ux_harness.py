@@ -142,9 +142,14 @@ import server  # noqa: E402  (reads LASTBOOK_DATA when imported)
 server.prewarm_previews = lambda: None
 
 
+class BrowserFixtureServer(ThreadingHTTPServer):
+    # Concurrent page and offline-shell requests can overflow the default listen queue on macOS.
+    request_queue_size = max(32, ThreadingHTTPServer.request_queue_size)
+
+
 @contextlib.contextmanager
 def serve():
-    with ThreadingHTTPServer(('127.0.0.1', 0), server.Handler) as http:
+    with BrowserFixtureServer(('127.0.0.1', 0), server.Handler) as http:
         worker = threading.Thread(target=http.serve_forever, daemon=True)
         worker.start()
         try:

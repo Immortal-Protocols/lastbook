@@ -19,6 +19,7 @@ const Chat = (() => {
     video: ['Summarise what this video shows', 'What safety points does this video make?', 'Find a manual page that covers the same thing'],
     topic: ['What should I do first?', 'What are the most important warnings?', 'Which video should I watch first?'] };
   // Said with an answer that did not finish, on screen and in what is copied or saved: its warnings may be what is missing.
+  const PAGE_INTERRUPTED = 'This answer was interrupted when the page closed.';
   const CUT = {
     length: 'It reached the length limit before it finished.',
     disconnected: 'The connection was lost before the answer finished.',
@@ -51,8 +52,16 @@ const Chat = (() => {
       const saved = JSON.parse(localStorage.getItem('sg.chats') || '[]');
       if (!Array.isArray(saved)) throw new Error('invalid history');
       return saved.filter(c => c && typeof c.id === 'string' && typeof c.title === 'string' && Array.isArray(c.messages)).map(c => ({ ...c,
-        messages: c.messages.filter(m => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').map(m => m.running ? { ...m, running: false, error: 'This answer was interrupted when the page closed.' } : m) }));
+        messages: c.messages.filter(m => m && ['user', 'assistant'].includes(m.role) && typeof m.content === 'string').map(restoreMessage) }));
     } catch { storageError = 'Chat history could not be read. New chats are available for this visit.'; return [] }
+  }
+  function restoreMessage(m) {
+    if (m.running) m = { ...m, running: false, error: PAGE_INTERRUPTED };
+    // Older versions may already have saved this error without marking the draft incomplete.
+    if (m.role === 'assistant' && m.content && !m.stopped && m.error === PAGE_INTERRUPTED) {
+      return { ...m, incomplete: m.incomplete || 'interrupted', complete: false };
+    }
+    return m;
   }
   const keep = () => { try { return localStorage.getItem('sg.chatKeep') !== 'no' } catch { return true } };
   function persist() {
@@ -421,7 +430,10 @@ const Chat = (() => {
     let h = '';
     if (running) h += `<div class="working"><b>${esc(STATES[m.state] || 'Working…')}${m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''}</b><button type="button" class="btn plain" data-act="stop">Stop</button>${progress(m)}${steps ? `<details class="also work-details" data-progress-group="${esc(pKey)}"${progressOpen.get(pKey) ? ' open' : ''}><summary>Search progress (${m.steps.length})</summary><ul class="steps">${steps}</ul></details>` : ''}</div>`;
     if (m.stopped && !m.error) h += '<p class="notice small">Answer stopped. Any text below may be incomplete.</p>';
-    if (m.error) h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}</div></div>`;
+    if (m.error) {
+      const matching = m.fallback?.length ? ' Here are the pages that best match your question:' : '';
+      h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? `<p>You can keep browsing and searching.${matching}</p>` : ''}</div></div>`;
+    }
     // A message still marked running that nothing is writing any more was cut off, by a reload for instance.
     const cut = !running && m.content && !m.stopped && (m.incomplete || (m.running ? 'interrupted' : null));
     if (cut) { m.incomplete = cut; h += `<div class="ans-error">${ico('warn')}<div><b>${esc(cutText(m))}</b><p>${sourcesForFinish(m).length ? 'Check the linked pages' : 'Check a guide or the library'}, or ask again${cut === 'length' ? ' about it one step at a time' : ''}.</p></div></div>` }

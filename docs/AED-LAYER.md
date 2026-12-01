@@ -27,9 +27,28 @@ pyosmium on 29 November 2026. Every object tagged `emergency=defibrillator` in t
 | **Public access, hours and a check date, all three** | **28** | **4.3%** |
 | **None of the three** | **297** | **45%** |
 
-Nationwide the count is larger and the proportions are a different measurement: the United Kingdom extract holds 23,489
-`emergency=defibrillator` objects (Geofabrik's UK taginfo instance, data to 2026-11-28). The GB-wide shares of `access`,
-`opening_hours` and check dates have **not** been measured — only London's have.
+### Nationwide, the same measurement
+
+The whole United Kingdom, from Geofabrik's `united-kingdom-latest.osm.pbf` (extract cut **2026-11-30T21:26:17Z**),
+counted the same way on 1 December 2026: **23,490** objects. Two independent counts agree: this pyosmium pass over the
+full 2.2 GB extract (225 s), and count-only Overpass queries against the same data. Both give 23,490 in total, 4,498 for
+public access with hours, and the union of the two date fields at 1,805 against 1,772 here, the 33 difference being
+entries carrying both `check_date` and `survey:date`.
+
+| What the data says | Entries | Share |
+|---|---|---|
+| `access` **not recorded at all** | 10,614 | 45% |
+| `access=yes` (plus `permissive` 262) | 11,977 | 51% |
+| other access values: `customers` 362, `private` 187, `code` 20, `no` 18, `permit` 16, `unknown` 14, `restricted` 13, `emergency`/`employees` 2 each, four singletons | 634 | 3% |
+| `opening_hours` recorded | 5,250 | 22% (4,498 with public access alone) |
+| `check_date` 1,896 / `survey:date` 1,743 / either | 3,587 | 15% |
+| **Public access, hours and a check date, all three** | **1,772** | **7.5%** |
+| **None of the three** | **9,764** | **42%** |
+
+So London is *worse* than the country on hours (14% against 22%) and better on dates (28% against 15%), and both land in
+the same place: about one entry in thirteen can say someone may get in, at these hours, on a date. Seven and a half per
+cent is not enough to put a pin on a map that reads as somewhere to go in an emergency, and it is the same conclusion
+the London figures reached at 4.3%.
 
 ## Why it stays out of the live emergency map
 
@@ -76,8 +95,8 @@ it records what someone mapped, not what an ambulance service would send you to.
 
 ## What would change the answer
 
-- **A measured GB-wide share**, not just London's, of entries with `access`, `opening_hours` and a check date together.
-  If it were, say, four in five, the emergency argument would weaken considerably.
+- **A much higher share of entries with `access`, `opening_hours` and a check date together.** Nationwide it is 7.5%.
+  At something like four in five, the emergency argument would weaken considerably; at one in thirteen it does not.
 - **A dated, redistributable feed** from an ambulance service or The Circuit under written terms, with a freshness date
   per entry.
 - **A preparation-only surface** in the app, where a missing or stale pin costs nothing at the time.

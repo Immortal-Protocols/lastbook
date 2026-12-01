@@ -37,7 +37,7 @@
    "No stand-alone psychological first aid guide. The medical encyclopedia has an overview article (under Go deeper), but not a guide to follow.",
    "No agency videos on carbon monoxide or burns.",
    "“New Where There Is No Doctor” is incomplete here: some chapters listed in its contents (mental health, older people, disasters, medicines) were not available.",
-   "No defibrillator (AED) layer, and the reason is measured rather than assumed: in Greater London's OpenStreetMap extract (2026-11-28) only 28 of 655 entries record public access, opening hours and a check date together, and 52% record no access at all. The national register (The Circuit) may not be used in an app or emergency use without prior written consent. See docs/AED-LAYER.md and issue #564."
+   "No defibrillator (AED) layer, and the reason is measured rather than assumed: across the United Kingdom (OpenStreetMap extract cut 2026-11-30) only 1,772 of 23,490 entries record public access, opening hours and a check date together, and 45% record no access at all. The national register (The Circuit) may not be used in an app or in an emergency without prior written consent. See docs/AED-LAYER.md and issue #564."
   ],
   "disagree": [
    "Heat stroke: the CERT manual says give no fluids; New Where There Is No Doctor says give drinks once the person is alert. Follow trained help if you can reach it.",

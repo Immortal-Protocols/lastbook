@@ -51,6 +51,26 @@ entries carrying both `check_date` and `survey:date`.
 | **Public access, hours and a check date, all three** | **1,772** | **7.5%** |
 | **None of the three** | **9,764** | **42%** |
 
+### How old those dates are
+
+A date on an entry says a check happened once; it does not say when. Read the same extract again and take each entry's
+most recent `check_date`, `survey:date` or `last_checked` (3,580 dates parse; 7 do not, for example `22:08:2023` and two
+entries dated `2043`), measured against 1 December 2026:
+
+| Age of the most recent date | Entries | Share of the dated |
+|---|---|---|
+| Under 1 year | 690 | 19% |
+| 1–2 years | 668 | 19% |
+| 2–5 years | 2,045 | 57% |
+| Over 5 years | 177 | 5% |
+| **Older than 2 years** | **2,222** | **62%** |
+
+By year, the dated entries peak in 2024 (1,007) and 2023 (874), with 669 so far in 2026.
+
+So among the entries that carry a date at all, three in five were last checked more than two years ago. Against the whole
+country, 690 of 23,490 entries — **2.9%** — were checked in the past year. A layer built on this would be telling people
+where a cabinet was, on average, over two years ago.
+
 By nation, from the same Overpass counts (they agree with the UK total exactly: 19,892 + 1,903 + 1,346 + 349 = 23,490):
 
 | | Mapped | No `access` | `opening_hours` | Public + hours | With a `check_date` |
@@ -116,8 +136,9 @@ it records what someone mapped, not what an ambulance service would send you to.
 
 ## What would change the answer
 
-- **A much higher share of entries with `access`, `opening_hours` and a check date together.** Nationwide it is 7.5%.
-  At something like four in five, the emergency argument would weaken considerably; at one in thirteen it does not.
+- **A much higher share of entries with `access`, `opening_hours` and a check date together.** Nationwide it is 7.5%,
+  and 62% of the dates that exist are more than two years old. At something like four in five, with recent dates, the
+  emergency argument would weaken considerably; at one in thirteen and mostly stale it does not.
 - **A dated, redistributable feed** from an ambulance service or The Circuit under written terms, with a freshness date
   per entry.
 - **A preparation-only surface** in the app, where a missing or stale pin costs nothing at the time.

@@ -530,6 +530,31 @@ NOT_LANDSLIDE = ['bulging can', 'bulging cans', 'can is bulging', 'bulging disc'
                  'cracks in the wall', 'cracked wall', 'cracks', 'cracks in the foundation']
 TOPS = sorted({*TOPS, *BULGING, *NOT_LANDSLIDE})
 
+# The sanitation guide answered these searches and then did not say which choice. "latrine" and "latrines" are
+# keywords of the guide but of no choice, so they opened the guide with nothing chosen, and "trench", which the
+# latrine readings use twice ("Build a simple trench latrine", "WHO: shallow trench and family latrines"), was in
+# no guide at all. Same for the flood choice's own reading, "Clean dishes and utensils after flood contact":
+# "dishes" reached the guide alone and "utensils" reached nothing. These are hint words, not phrases -- they are
+# ordinary nouns, and a hint word ranks without jumping the queue. [guide, choice] that must come first.
+SANITATION_WORDS = {
+    'trench': ['sanitation', 'latrine'], 'trench latrine': ['sanitation', 'latrine'],
+    'dig a trench': ['sanitation', 'latrine'], 'shallow trench': ['sanitation', 'latrine'],
+    'latrine': ['sanitation', 'latrine'], 'latrines': ['sanitation', 'latrine'],
+    'dishes': ['sanitation', 'floodmess'], 'utensils': ['sanitation', 'floodmess'],
+    'wash dishes': ['sanitation', 'floodmess'], 'how to wash dishes': ['sanitation', 'floodmess'],
+    'washing utensils': ['sanitation', 'floodmess'],
+}
+# What those hint words must leave alone. "open ground" keeps the latrine choice it already had, and "high ground"
+# is untouched -- which is why "groundwater" is not a hint word here, even though the latrine readings use it:
+# "ground" starts "groundwater", so it would put a sanitation row on "high ground".
+SANITATION_UNDISTURBED = {
+    'open ground': ['sanitation', 'latrine'], 'high ground': ['disaster', 'earthquake-now'],
+    'mud': ['disaster', 'landslide'], 'flooded rooms': ['sanitation', 'floodmess'],
+    'backed up drain': ['sanitation', 'floodmess'],
+    'clean dishes after a flood': ['disaster', 'earthquake-after'],
+}
+TOPS = sorted({*TOPS, *SANITATION_WORDS, *SANITATION_UNDISTURBED})
+
 # A poisoning is usually told as drinking something, not swallowing it, and the question that follows is whether to
 # make the person vomit. The poison choice's own readings answer both ("Do not induce vomiting or give milk, water
 # or charcoal"), but on 51658f5 no guide held "drank", so a child drinking fuel reached the small-engine guide,
@@ -883,6 +908,13 @@ class TopicSearch(unittest.TestCase):
             for q in DRANK_NOT_POISON:
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertNotIn(['hurt', 'poison'], top[q])
+
+    def test_the_sanitation_guide_says_which_choice(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**SANITATION_WORDS, **SANITATION_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
 
     def test_avalanche_landslide_and_volcano(self):
         for r in self.modes:

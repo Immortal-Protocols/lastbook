@@ -2312,13 +2312,13 @@ def _saved_key(kf):
 def require_private_folder(folder):
     """Before any key or temporary key file exists: show that a file made in folder will be private, or raise KeyNotPrivate.
     Writes only a probe with no content, removed again. A folder that cannot be shown private never sees a secret.
-    macOS and Linux: the folder is this user's and no one else can write in it, and a new file asked to be 0600 really is
+    macOS and Linux: the folder is this user's and not writable by the group or by others, and a new file asked to be 0600 really is
     (a drive with no mode bits, such as exFAT or FAT, shows every file open). Windows: the access list a new file inherits
     in that folder lets in only this user, SYSTEM and Administrators (read from a probe, the way the key will be)."""
     folder = Path(folder)
     if not IS_WINDOWS:
         st = folder.stat()
-        if st.st_uid != os.geteuid() or st.st_mode & 0o002:
+        if st.st_uid != os.geteuid() or st.st_mode & 0o022:   # group or other write: someone else could replace the key
             raise KeyNotPrivate(KEY_NOT_PRIVATE_TEXT)
     probe = folder / ('.lan-key-probe.' + secrets.token_hex(8))
     fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

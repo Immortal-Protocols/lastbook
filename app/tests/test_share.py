@@ -3,7 +3,7 @@ socket request, a normalized route for access and dispatch, and Stop that cuts s
 
   python3 -B -m unittest app.tests.test_share
 """
-import io, json, os, socket, sys, tempfile, threading, time, unittest
+import contextlib, io, json, os, socket, sys, tempfile, threading, time, unittest
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest import mock
@@ -681,8 +681,22 @@ class ShareKeyPrivate(unittest.TestCase):
 
 
     # --- a folder that cannot be shown private: nothing is written and nothing listens, from either entry point
+    def group_writable_derived(self):
+        """A disposable 0775 derived/ folder: the group can write in it."""
+        derived = self.data / 'derived'
+        @contextlib.contextmanager
+        def ctx():
+            derived.mkdir(parents=True, exist_ok=True)
+            os.chmod(derived, 0o775)
+            try:
+                yield
+            finally:
+                if derived.exists():
+                    os.chmod(derived, 0o700)
+        return ctx()
+
     def folder_refusals(self):
-        """Two folders that cannot be shown private: one with no mode bits (exFAT, FAT), one with a broad Windows access list."""
+        """Folders that cannot be shown private: no mode bits (exFAT, FAT), group-writable, or a broad Windows access list."""
         real = os.stat
         def open_to_all(path, *a, **k):
             r = real(path, *a, **k)
@@ -693,6 +707,7 @@ class ShareKeyPrivate(unittest.TestCase):
         out = []
         if os.name != 'nt':
             out.append(('no mode bits', mock.patch.object(server.os, 'stat', open_to_all)))
+            out.append(('group-writable', self.group_writable_derived()))
         out.append(('broad Windows access list', mock.patch.multiple(server, IS_WINDOWS=True, _windows_key_private=mock.Mock(return_value=False))))
         return out
 

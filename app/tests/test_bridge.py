@@ -1384,6 +1384,15 @@ class LanKey(unittest.TestCase):
         self.assertRefusedBeforeAnyWrite([])
 
     @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
+    def test_a_folder_the_group_can_write_in_is_refused_before_any_write(self):
+        # A typical Ubuntu 0775 folder, or 0770: the group can replace the key once it is written.
+        for mode in (0o775, 0o770):
+            with self.subTest(mode=oct(mode)):
+                os.chmod(self.dir, mode)
+                self.addCleanup(os.chmod, self.dir, 0o700)
+                self.assertRefusedBeforeAnyWrite([])
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX file modes')
     def test_a_folder_owned_by_someone_else_is_refused_before_any_write(self):
         with patch.object(server.os, 'geteuid', return_value=os.geteuid() + 1):
             self.assertRefusedBeforeAnyWrite([])

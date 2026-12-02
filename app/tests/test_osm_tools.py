@@ -683,6 +683,14 @@ class RegionDriverTests(Temp):
              'crops': 'derived/geo/crops.sqlite', 'atlas': 'library-data/geography/resources/atlas.sqlite',
              'heights': 'derived/geo/buildings.sqlite', 'places': 'derived/geo/places.sqlite'}
 
+    def generation(self, folder, payload=b'build', declared='derived/geo/water.sqlite'):
+        """A folder that verifies: a readable manifest declaring a file that is really there at the declared size."""
+        (folder / declared).parent.mkdir(parents=True, exist_ok=True)
+        (folder / declared).write_bytes(payload)
+        (folder / 'map-set.json').write_text(
+            json.dumps({'name': folder.name, 'files': {declared: len(payload)}}), encoding='utf-8')
+        return folder
+
     def build(self, code='GB-SW', fail_at=None):
         import build_region
         calls = []
@@ -895,34 +903,26 @@ class RegionDriverTests(Temp):
     def test_a_run_killed_mid_swap_is_put_back_before_the_next_build(self):
         import build_region
         regions = self.dir / 'regions'
-        dead = regions / 'GB-SW.replaced.4242'
-        (dead / 'derived/geo').mkdir(parents=True)
-        (dead / 'derived/geo/terrain.sqlite').write_bytes(b'earlier')
-        (dead / 'map-set.json').write_bytes(b'earlier set')
+        dead = self.generation(regions / 'GB-SW.replaced.4242', b'earlier')
         (regions / 'GB-SW.building.4242').mkdir(parents=True)      # a killed run's scratch folder
         build_region.recover(regions, 'GB-SW')
-        self.assertEqual((regions / 'GB-SW/derived/geo/terrain.sqlite').read_bytes(), b'earlier')
-        self.assertEqual((regions / 'GB-SW/map-set.json').read_bytes(), b'earlier set')
+        self.assertEqual((regions / 'GB-SW/derived/geo/water.sqlite').read_bytes(), b'earlier')
+        self.assertTrue((regions / 'GB-SW/map-set.json').is_file())
         self.assertFalse(dead.exists())
         self.assertFalse((regions / 'GB-SW.building.4242').exists())
-
     def test_two_waiting_builds_and_no_region_stop_without_deleting_either(self):
-        """A restart can find two backups and no live region if a cleanup failed before another run was interrupted.
-        Nothing in the folders says which is current, so both are preserved and the run stops."""
+        """Two verified backups and no live region: nothing says which is current, so both are kept and the run stops."""
         import build_region
         regions = self.dir / 'regions'
-        for name, payload in (('GB-SW.replaced.11', b'first'), ('GB-SW.replaced.22', b'second')):
-            (regions / name / 'derived/geo').mkdir(parents=True)
-            (regions / name / 'map-set.json').write_bytes(payload)
+        self.generation(regions / 'GB-SW.replaced.11', b'first')
+        self.generation(regions / 'GB-SW.replaced.22', b'second')
         with self.assertRaises(SystemExit) as caught:
             build_region.recover(regions, 'GB-SW')
         message = str(caught.exception)
-        self.assertIn('2 earlier builds are waiting', message)
-        self.assertIn('nothing says which one is current', message)
-        self.assertEqual((regions / 'GB-SW.replaced.11/map-set.json').read_bytes(), b'first')
-        self.assertEqual((regions / 'GB-SW.replaced.22/map-set.json').read_bytes(), b'second')
+        self.assertIn('2 waiting builds verify complete', message)
+        self.assertEqual((regions / 'GB-SW.replaced.11/derived/geo/water.sqlite').read_bytes(), b'first')
+        self.assertEqual((regions / 'GB-SW.replaced.22/derived/geo/water.sqlite').read_bytes(), b'second')
         self.assertFalse((regions / 'GB-SW').exists())
-
     def test_a_symlink_or_empty_directory_stops_the_build_before_it_starts(self):
         """A whole-folder swap cannot carry either across, so the region is left as it is rather than losing them."""
         import build_region
@@ -943,40 +943,51 @@ class RegionDriverTests(Temp):
                     self.assertEqual((out / f).read_bytes(), b'stale')
                 self.assertEqual((out / 'notes.txt').read_text(encoding='utf-8'), 'mine')
 
-    def test_recovery_keeps_the_backup_when_the_region_is_only_partly_there(self):
-        """A folder holding a partial derived/geo file and no map-set.json is not a finished build. The backup is the only
-        complete copy, so it goes back and the remains are kept rather than deleted."""
+    def test_recovery_keeps_the_backup_when_a_declared_file_is_missing(self):
+        """The review's case: a readable map-set.json, one declared file removed, and a complete previous generation beside
+        it. The manifest alone must not be taken as proof the generation is whole."""
         import build_region
         regions = self.dir / 'regions'
-        (regions / 'GB-SW/derived/geo').mkdir(parents=True)
-        (regions / 'GB-SW/derived/geo/water.sqlite').write_bytes(b'half a database')
-        (regions / 'GB-SW.replaced.88/derived/geo').mkdir(parents=True)
-        (regions / 'GB-SW.replaced.88/map-set.json').write_bytes(b'the complete build')
+        live = self.generation(regions / 'GB-SW', b'half a database', declared='derived/geo/terrain.sqlite')
+        (live / 'derived/geo/terrain.sqlite').unlink()                  # declared, now missing
+        self.generation(regions / 'GB-SW.replaced.88', b'the complete build')
         build_region.recover(regions, 'GB-SW')
-        self.assertEqual((regions / 'GB-SW/map-set.json').read_bytes(), b'the complete build')
-        self.assertFalse((regions / 'GB-SW/derived/geo/water.sqlite').exists())   # the backup, not the remains, is live
+        self.assertEqual((regions / 'GB-SW/derived/geo/water.sqlite').read_bytes(), b'the complete build')
+        self.assertFalse((regions / 'GB-SW/derived/geo/terrain.sqlite').exists())
         kept = [p for p in regions.iterdir() if '.partial.' in p.name]
-        self.assertEqual(len(kept), 1, 'the partial remains should be kept, not deleted')
-        self.assertEqual((kept[0] / 'derived/geo/water.sqlite').read_bytes(), b'half a database')
-
-    def test_a_finished_region_is_not_treated_as_partial(self):
-        import build_region
-        out, stale = self.stale_region()                 # holds map-set.json
-        build_region.recover(out.parent, 'GB-SW')
-        self.assertTrue((out / 'map-set.json').is_file())
-        self.assertEqual([p.name for p in out.parent.iterdir() if '.partial.' in p.name], [])
-
-    def test_recovery_keeps_the_only_backup_when_the_region_is_an_empty_folder(self):
-        """An empty region folder is not a live build: if a run left that and one backup, the backup is the only copy."""
+        self.assertEqual(len(kept), 1, 'the remains should be kept, not deleted')
+        self.assertTrue((kept[0] / 'map-set.json').is_file())           # the manifest that fooled the old check, kept
+    def test_a_verified_region_is_left_alone(self):
         import build_region
         regions = self.dir / 'regions'
-        (regions / 'GB-SW').mkdir(parents=True)                     # exists, holds nothing
-        (regions / 'GB-SW.replaced.77' / 'derived/geo').mkdir(parents=True)
-        (regions / 'GB-SW.replaced.77/map-set.json').write_bytes(b'only copy')
+        self.generation(regions / 'GB-SW', b'whole')
         build_region.recover(regions, 'GB-SW')
-        self.assertEqual((regions / 'GB-SW/map-set.json').read_bytes(), b'only copy')
-        self.assertFalse((regions / 'GB-SW.replaced.77').exists())
+        self.assertEqual((regions / 'GB-SW/derived/geo/water.sqlite').read_bytes(), b'whole')
+        self.assertEqual([p.name for p in regions.iterdir() if '.partial.' in p.name], [])
 
+    def test_recovery_leaves_everything_when_no_generation_verifies(self):
+        """If nothing verifies, deleting anything risks the only copy: stop and say so."""
+        import build_region
+        regions = self.dir / 'regions'
+        live = self.generation(regions / 'GB-SW', b'half', declared='derived/geo/terrain.sqlite')
+        (live / 'derived/geo/terrain.sqlite').unlink()
+        half = self.generation(regions / 'GB-SW.replaced.99', b'also half', declared='derived/geo/crops.sqlite')
+        (half / 'derived/geo/crops.sqlite').unlink()
+        with self.assertRaises(SystemExit) as caught:
+            build_region.recover(regions, 'GB-SW')
+        self.assertIn('no generation verifies', str(caught.exception))
+        self.assertTrue((regions / 'GB-SW/map-set.json').is_file())
+        self.assertTrue((regions / 'GB-SW.replaced.99/map-set.json').is_file())
+        self.assertEqual([p.name for p in regions.iterdir() if '.partial.' in p.name], [])
+    def test_recovery_keeps_the_only_backup_when_the_region_is_an_empty_folder(self):
+        """An empty region folder is not a verified generation: the backup is the only copy."""
+        import build_region
+        regions = self.dir / 'regions'
+        (regions / 'GB-SW').mkdir(parents=True)
+        self.generation(regions / 'GB-SW.replaced.77', b'only copy')
+        build_region.recover(regions, 'GB-SW')
+        self.assertEqual((regions / 'GB-SW/derived/geo/water.sqlite').read_bytes(), b'only copy')
+        self.assertFalse((regions / 'GB-SW.replaced.77').exists())
     def test_each_run_builds_in_its_own_folder(self):
         import build_region
         regions = self.dir / 'regions'

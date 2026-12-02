@@ -81,39 +81,58 @@ def staging(regions, code):
 
 
 def complete(path):
-    """A finished generation, told apart from a folder something removed half of: build() writes map-set.json last."""
-    return (path / 'map-set.json').is_file()
+    """A verified generation: map-set.json parses, and every file it declares is there at the size it declares.
+
+    A folder can hold a readable map-set.json and still be missing one file - something removed it, or a copy was
+    interrupted - so the manifest alone is not enough to call a generation whole."""
+    try:
+        files = json.loads((path / 'map-set.json').read_text(encoding='utf-8'))['files']
+        if not isinstance(files, dict):
+            return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    for name, size in files.items():
+        try:
+            if not (path / name).is_file() or (path / name).stat().st_size != size:
+                return False
+        except OSError:
+            return False
+    return True
 
 
 def recover(regions, code):
-    """Put back a build that a killed run left mid-swap, and clear leftovers of runs that are gone.
+    """Put back a verified build after a run was killed, and clear leftovers only when a verified generation is in place.
 
     Called with this region's lock held, so no other run can be mid-swap while this looks. A run killed between the two
-    renames leaves <code>.replaced.<pid> and no <code>; that folder is the earlier build and is restored here. Leftovers of
-    finished or killed builds are removed, because the lock proves no live run owns them.
-
-    Two waiting builds with no region is the one state this cannot read: nothing in the folder names says which of them
-    is current, so it stops and leaves both alone rather than restoring a guess and deleting the other."""
+    renames leaves <code>.replaced.<pid> and no <code>; that folder is restored if, and only if, it verifies. Anything
+    this cannot verify is left exactly where it is: deleting the only intact generation is worse than stopping."""
     final = regions / code
-    if final.exists() and not complete(final):
-        # An empty folder, or one holding a partial derived/geo file: something removed part of a build, so this is not a
-        # finished generation and a backup is the only complete copy. The remains are kept, not deleted, in case they are
-        # the only record of what went wrong, and the backup is put back below.
-        aside = regions / f'{code}.partial.{os.getpid()}'
-        shutil.rmtree(aside, ignore_errors=True)
-        os.replace(final, aside)
-        print(f'{code}: {final.name} had no map-set.json, so it was not a finished build; kept as {aside.name}', flush=True)
     waiting = sorted(regions.glob(f'{code}.replaced.*'))
-    if not final.exists() and len(waiting) > 1:
-        raise SystemExit(f'{code}: {len(waiting)} earlier builds are waiting ({", ".join(p.name for p in waiting)}) and '
-                         f'there is no {code} folder, so nothing says which one is current. Nothing was changed or '
-                         f'deleted. Move the one you want to {code}, delete the rest, then run again')
-    for leftover in sorted(regions.glob(f'{code}.replaced.*')):
+    verified = [p for p in waiting if complete(p)]
+    if final.exists() and complete(final):
+        for p in waiting:                     # the live generation verifies, so a finished or killed leftover can go
+            shutil.rmtree(p, ignore_errors=True)
+    elif waiting:
+        if len(verified) > 1:
+            raise SystemExit(f'{code}: {len(verified)} waiting builds verify complete '
+                             f'({", ".join(p.name for p in verified)}) and nothing says which is current. Nothing was moved '
+                             f'or deleted: keep the one you want as {code}, delete the others, then run again')
+        if not verified:
+            raise SystemExit(f'{code}: no generation verifies: {final.name} is not complete and neither is any waiting '
+                             f'build ({", ".join(p.name for p in waiting)}). Nothing was moved or deleted. Check those '
+                             f'folders and keep the one that is whole as {code}, then run again')
+        good = verified[0]
         if final.exists():
-            shutil.rmtree(leftover, ignore_errors=True)
-        else:
-            os.replace(leftover, final)
-            print(f'{code}: put back the earlier build a killed run left in {leftover.name}', flush=True)
+            # Not a complete generation: keep the remains rather than deleting them, then restore the verified build.
+            aside = regions / f'{code}.partial.{os.getpid()}'
+            shutil.rmtree(aside, ignore_errors=True)
+            os.replace(final, aside)
+            print(f'{code}: {final.name} is not a complete generation; kept as {aside.name}', flush=True)
+        os.replace(good, final)
+        print(f'{code}: put back the verified build from {good.name}', flush=True)
+        for p in waiting:
+            if p != good:
+                shutil.rmtree(p, ignore_errors=True)
     for stale in sorted(regions.glob(f'{code}.building.*')):
         shutil.rmtree(stale, ignore_errors=True)
 

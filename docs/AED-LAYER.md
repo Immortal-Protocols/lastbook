@@ -37,19 +37,26 @@ is behind a locked door has no answer in the data either way.
 
 The whole United Kingdom, from Geofabrik's `united-kingdom-latest.osm.pbf` (extract cut **2026-11-30T21:26:17Z**),
 counted the same way on 1 December 2026: **23,490** objects. Two independent counts agree: this pyosmium pass over the
-full 2.2 GB extract (225 s), and count-only Overpass queries against the same data. Both give 23,490 in total, 4,498 for
-public access with hours, and the union of the two date fields at 1,805 against 1,772 here, the 33 difference being
-entries carrying both `check_date` and `survey:date`.
+full 2.2 GB extract (225 s), and count-only Overpass queries against the same data. Both give 23,490 in total and 4,498
+for public access with hours. On dates, Overpass asked for the two fields separately: 671 entries with public access,
+hours and a `check_date`, and 1,134 with public access, hours and a `survey:date`, which sum to 1,805. Thirty-three
+entries carry both fields, so the exact figure from the pyosmium pass is **1,772** — 1,805 less those 33, not a
+different measurement.
 
 | What the data says | Entries | Share |
 |---|---|---|
 | `access` **not recorded at all** | 10,614 | 45% |
-| `access=yes` (plus `permissive` 262) | 11,977 | 51% |
-| other access values: `customers` 362, `private` 187, `code` 20, `no` 18, `permit` 16, `unknown` 14, `restricted` 13, `emergency`/`employees` 2 each, four singletons | 634 | 3% |
+| `access=yes` | 11,977 | 51% |
+| `access=permissive` | 262 | 1.1% |
+| other recorded values: `customers` 362, `private` 187, `code` 20, `no` 18, `permit` 16, `unknown` 14, `restricted` 13, `emergency` 2, `employees` 2, `destination`/`fixme`/`staff` 1 each | 637 | 2.7% |
+| **public access** = the `yes` and `permissive` rows added together (derived, not a separate category) | **12,239** | **52%** |
 | `opening_hours` recorded | 5,250 | 22% (4,498 with public access alone) |
 | `check_date` 1,896 / `survey:date` 1,743 / either | 3,587 | 15% |
-| **Public access, hours and a check date, all three** | **1,772** | **7.5%** |
+| **Public access, hours and a check date, all three — United Kingdom** | **1,772** | **7.5%** |
 | **None of the three** | **9,764** | **42%** |
+
+The access rows are disjoint and add up: 10,614 + 11,977 + 262 + 637 = 23,490. `public access` is not a fifth category
+but the `yes` and `permissive` rows added together (11,977 + 262 = 12,239), shown once and never added on top.
 
 ### How old those dates are
 
@@ -67,9 +74,10 @@ entries dated `2043`), measured against 1 December 2026:
 
 By year, the dated entries peak in 2024 (1,007) and 2023 (874), with 669 so far in 2026.
 
-So among the entries that carry a date at all, three in five were last checked more than two years ago. Against the whole
-country, 690 of 23,490 entries — **2.9%** — were checked in the past year. A layer built on this would be telling people
-where a cabinet was, on average, over two years ago.
+So **62% of the 3,580 entries with a usable recorded date are more than two years old**, and against the whole country
+690 of 23,490 entries — **2.9%** — carry a date from the past year. A recorded date says when someone last wrote the entry
+down, not that anyone inspected the cabinet; what the age figure establishes is that most of these records are not recent,
+whichever of the two they are.
 
 By nation, from the same Overpass counts (they agree with the UK total exactly: 19,892 + 1,903 + 1,346 + 349 = 23,490):
 

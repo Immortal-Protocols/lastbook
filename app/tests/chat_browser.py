@@ -221,6 +221,43 @@ class Chat(ux_harness.LibraryTest):
         page.click('#closeSide')
         expect(page.locator('#openSide')).to_be_focused()
 
+    def test_new_chat_closes_drawer_on_the_blank_chat(self):
+        page = self.open('#/ask', width=390, height=844, phone=True, wait='#chatIn')
+        drawer = page.locator('#chatSide')
+        page.get_by_role('button', name='Show chats').tap()
+        expect(drawer).to_have_class('chat-side open')
+        self.assertTrue(page.locator('.chat-main').evaluate('(el) => el.inert'))
+
+        drawer.get_by_role('link', name='New chat').tap()
+
+        expect(page).to_have_url(self.origin + '/#/ask')
+        expect(drawer).to_have_class('chat-side')
+        self.assertFalse(page.locator('.chat-main').evaluate('(el) => el.inert'))
+        composer = page.get_by_role('textbox', name='Your question')
+        composer.tap()
+        page.keyboard.type('This question can be typed')
+        expect(composer).to_have_value('This question can be typed')
+
+    def test_new_chat_from_drawer_navigates_away_from_saved_chat(self):
+        storage = {'sg.chats': [{
+            'id': 'saved', 'title': 'Saved chat fixture', 'updated': 1,
+            'messages': [{'role': 'user', 'content': 'Old question'}],
+        }]}
+        page = self.open('#/ask/saved', width=390, height=844, phone=True, storage=storage, wait='#chatIn')
+        expect(page.locator('.msg.user')).to_have_text('Old question')
+        page.get_by_role('button', name='Show chats').tap()
+        page.locator('#chatSide').get_by_role('link', name='New chat').tap()
+
+        expect(page).to_have_url(self.origin + '/#/ask')
+        expect(page.locator('#chatSide')).to_have_class('chat-side')
+        expect(page.locator('.msg.user')).to_have_count(0)
+        composer = page.get_by_role('textbox', name='Your question')
+        composer.tap()
+        page.keyboard.type('New conversation')
+        expect(composer).to_have_value('New conversation')
+        page.get_by_role('button', name='Show chats').tap()
+        expect(page.locator('#chatSide').get_by_role('link', name='Saved chat fixture', exact=False)).to_be_visible()
+
     def test_widening_open_chats_drawer_restores_composer(self):
         page = self.open('#/ask', width=390, height=844, wait='#chatIn')
         page.click('#openSide')

@@ -164,6 +164,9 @@
    "id": "signal",
    "label": "Signal for help or rescue",
    "hint": "Trapped, lost, need to be seen or heard",
+   "phrases": ["whistle", "whistles", "blow a whistle", "blowing a whistle"],
+   "context": ["blow", "blowing", "use", "using", "loud", "three", "blasts", "rescue", "rescuers", "hear", "heard", "signal", "trapped", "rubble", "lost"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "d0fbb2e051cd46",

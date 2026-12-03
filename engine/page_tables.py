@@ -247,7 +247,18 @@ def tables(text):
         t = _table(lines, segs, col)
         if t:
             taken |= t[1]
-            found.append({'rows': t[0], 'used': t[1], 'first': t[2][0], 'last': t[2][1], 'mixed': t[3], 'sure': t[4]})
+            candidate = {'rows': t[0], 'used': t[1], 'first': t[2][0], 'last': t[2][1], 'mixed': t[3], 'sure': t[4]}
+            # Two amount columns can claim the same labels while disagreeing about a long column of amounts or
+            # prose. Neither reconstruction is safe: keep their whole layout once instead of guessing which is right.
+            overlaps = [other for other in found if candidate['used'] & other['used']]
+            for other in overlaps:
+                candidate['used'] |= other['used']
+                candidate['first'] = min(candidate['first'], other['first'])
+                candidate['last'] = max(candidate['last'], other['last'])
+                candidate['sure'] = False
+                candidate['mixed'] = max(1, candidate['mixed'], other['mixed'])
+                found.remove(other)
+            found.append(candidate)
     return found
 
 

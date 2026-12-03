@@ -16,7 +16,7 @@ Use it from a `*_browser.py` file:
         ux_harness.main()
 
 Run with the optional Playwright development tool and a Chrome or Chromium:
-    python3 -B app/tests/<name>_browser.py [--chromium /path/to/chromium]
+    python3 -B app/tests/<name>_browser.py [--browser chromium|webkit] [--chromium /path/to/chromium]
 Without --chromium it uses CHROME, then a Chrome or Chromium on the PATH, then Playwright's own browser.
 Without Playwright the tests are skipped.
 
@@ -39,6 +39,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLIP = Path(__file__).resolve().parent / 'fixtures' / 'ux-clip.webm'
 CHROMIUM = None   # set by main() from --chromium
+BROWSER = 'chromium'
 
 MANUAL_PAGES = 12
 VIDEOS = 8          # more than a browser's six connections to one server
@@ -142,9 +143,14 @@ import server  # noqa: E402  (reads LASTBOOK_DATA when imported)
 server.prewarm_previews = lambda: None
 
 
+class BrowserFixtureServer(ThreadingHTTPServer):
+    # Concurrent page and offline-shell requests can overflow the default listen queue on macOS.
+    request_queue_size = max(32, ThreadingHTTPServer.request_queue_size)
+
+
 @contextlib.contextmanager
 def serve():
-    with ThreadingHTTPServer(('127.0.0.1', 0), server.Handler) as http:
+    with BrowserFixtureServer(('127.0.0.1', 0), server.Handler) as http:
         worker = threading.Thread(target=http.serve_forever, daemon=True)
         worker.start()
         try:
@@ -173,13 +179,14 @@ class LibraryTest(unittest.TestCase):
         server.init(no_index=True)
         cls.origin = cls.enterClassContext(serve())
         runtime = cls.enterClassContext(sync_playwright())
-        cls.browser = runtime.chromium.launch(executable_path=chromium_path(), args=['--no-proxy-server'])
+        cls.browser = (runtime.webkit.launch() if BROWSER == 'webkit' else
+                       runtime.chromium.launch(executable_path=chromium_path(), args=['--no-proxy-server']))
         cls.addClassCleanup(cls.browser.close)
 
-    def open(self, route='#/guides', width=1280, height=850, phone=False, storage=None, wait='main h1'):
+    def open(self, route='#/guides', width=1280, height=850, phone=False, storage=None, wait='main h1', service_workers='allow'):
         """A page on `route` in a new profile. phone: a touch screen at 3x. storage: localStorage to start with.
         Page errors fail the test."""
-        options = dict(viewport={'width': width, 'height': height})
+        options = dict(viewport={'width': width, 'height': height}, service_workers=service_workers)
         if phone:
             options.update(has_touch=True, is_mobile=True, device_scale_factor=3)
         context = self.browser.new_context(**options)
@@ -210,9 +217,11 @@ class LibraryTest(unittest.TestCase):
 
 
 def main():
-    global CHROMIUM
+    global CHROMIUM, BROWSER
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument('--chromium')
+    ap.add_argument('--browser', choices=('chromium', 'webkit'), default='chromium')
     known, rest = ap.parse_known_args()
     CHROMIUM = known.chromium
+    BROWSER = known.browser
     unittest.main(argv=[sys.argv[0]] + rest)

@@ -866,7 +866,7 @@
     const newPack = c && packNeedsInstall(packById(choice.pack)), newAi = c && choice.ai && !c.model, newMap = c && mapAdds(), newAddresses = c && (!mapOnly || newMap) && addressAdds();
     const parts = [newPack && packById(choice.pack).title, newAi && 'the local AI', newMap && `the ${newMap.title} map`, newAddresses && !newMap && 'offline address search'].filter(Boolean);
     b.textContent = mapMissing() ? 'Choose a map area to continue' : mapOnly && mapAdds() ? installedMap(selectedRegion()) ? 'Update map' : 'Download this map' : mapOnly && !need ? 'Already downloaded' : !c ? 'Download and install' : parts.length ? 'Get ' + parts.join(parts.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1') : mapSwitches() ? 'Show selected map' : 'Nothing to add';
-    let key = mapMissing() || mapOnly ? null : !c ? 'setup.install' : parts.length || mapSwitches() ? null : 'setup.nothingToAdd';
+    let key = mapOnly ? null : mapMissing() ? 'setup.chooseRegionFirst' : !c ? 'setup.install' : parts.length || mapSwitches() ? null : 'setup.nothingToAdd';
     if (newPack && choice.pack === c.pack && !mapMissing()) { b.textContent = 'Download and install update'; key = 'setup.installUpdate' }
     if (key) b.setAttribute('data-i18n', key);
     else { b.removeAttribute('data-i18n'); b.removeAttribute('lang'); b.removeAttribute('dir') }
@@ -1044,9 +1044,6 @@
           ${libraryUpdate ? `<button class="btn" id="libraryUpdate"${i18n('setup.updateLibrary', { library: p.title })}>Update ${esc(p.title)}</button>` : bigger.length ? `<button class="btn" id="upgrade">${ico('up')}<span${i18n('setup.getLibrary', { library: bigger[0].title })}>Get ${esc(bigger[0].title)}</span></button>` : later ? `<span class="s-badge later"${i18n('setup.comesLater', { library: later.title })}>${esc(later.title)} comes later</span>` : `<span class="s-badge here"${i18n('setup.largest')}>The largest</span>`}</div>
         ${m && m.available !== false ? `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b><small${c.model ? i18n('setup.aiHere', { size: size(m.size) }) : aiFits() ? i18n('setup.aiNotInstalled', { size: size(m.size) }) : ''}>${c.model ? 'On this computer · ' + size(m.size) : aiFits() ? 'Not installed · about ' + size(m.size) : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
           ${c.model ? (!CAN.removeAi ? '' : confirmRemove ? `<span class="s-confirm"><button class="btn danger" id="rmYes"${i18n('setup.remove')}>Remove</button><button class="btn plain" id="rmNo"${i18n('setup.keep')}>Keep</button></span>` : `<button class="btn plain" id="rmAi"${i18n('setup.remove')}>Remove</button>`) : aiFits() ? `<button class="btn" id="addAi"${i18n('setup.add')}>Add</button>` : ''}</div>` : ''}
-        ${maps().length ? (() => { const mNow = c.map && c.map !== 'base' ? c.map : packMap(c.pack);
-          return `<div class="s-row">${ico('map', 's-ri')}<span><b${mNow ? i18n('setup.detailedMapOf', { map: mapName(mNow) }) : i18n('setup.detailedMap')}>${mNow ? 'Detailed map: ' + esc(mapName(mNow)) : 'Detailed map'}</b><small${i18n(mNow ? (mNow === 'us' ? 'setup.mapEverywhere' : 'setup.mapLocal') : 'setup.mapNone')}>${mNow ? (mNow === 'us' ? 'Local streets and terrain everywhere' : 'Local streets, buildings and terrain') : 'None yet. Add one for your state.'}</small></span>
-          <button class="btn plain" id="mapCh"${i18n((c.address_indexes || []).length ? 'setup.chooseRegionButton' : 'setup.addAddresses')}>${(c.address_indexes || []).length ? 'Choose state' : 'Add address search'}</button></div>` })() : ''}
       </div>
       <div id="cloudNote">${cloudNote(c)}</div>
       <div id="srvSlot"></div>

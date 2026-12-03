@@ -441,6 +441,33 @@ class SourceTests(unittest.TestCase):
         self.assertIn('Run "fetch" first', str(stop.exception))
 
 
+def literal(path, name):
+    """A module-level literal (a dict of crops and colours) read without importing the module, which needs numpy."""
+    for node in ast.parse(path.read_text(encoding='utf-8')).body:
+        if isinstance(node, ast.Assign) and any(getattr(target, 'id', None) == name for target in node.targets):
+            return ast.literal_eval(node.value)
+    raise LookupError(f'{path.name}: no {name}')
+
+
+class CropColourTests(unittest.TestCase):
+    def test_the_map_reads_every_crop_colour_the_builders_draw(self):
+        """A click on a coloured patch names the crop whose colour in web/map.js (CROP_RGB) is nearest, then opens a
+        block of that crop. Each crop the US and RPG builders write must be there, by its own name and colour, and be
+        the nearest to its own colour: otherwise a chestnut patch would open a walnut block."""
+        script = (ROOT / 'web' / 'map.js').read_text(encoding='utf-8')
+        reader = {name: tuple(rgb) for name, rgb in json.loads(re.search(r'const CROP_RGB = (\{.*?\});', script)[1]).items()}
+        us = {name: rgb for name, _, rgb in literal(ROOT / 'tools' / 'build_crops.py', 'CROPS').values()}
+        drawn = literal(ROOT / 'tools' / 'build_crops_rpg.py', 'NEW_RGB')
+        french = {name for name, _ in literal(ROOT / 'tools' / 'build_crops_rpg.py', 'CODES').values()}
+        for name in sorted(set(us) | french):
+            colour = drawn.get(name) or us[name]
+            with self.subTest(crop=name):
+                self.assertEqual(reader.get(name), colour)
+                nearest = min(reader, key=lambda other: sum((a - b) ** 2 for a, b in zip(reader[other], colour)))
+                self.assertEqual(nearest, name)
+        self.assertEqual(len(set(reader.values())), len(reader), 'two crops share a colour')
+
+
 class RebuildTests(unittest.TestCase):
     """build() on stand-in sources and tools: an archive replaced under the same name is unpacked again, a build reads
     only what fetch recorded, and a failed rebuild leaves the previous map set and its receipt as they were. The map

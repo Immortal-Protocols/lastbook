@@ -10,9 +10,10 @@ of Basse-Normandie, three of the five départements of today's Normandie. The ma
 (`norm = fr-1`), as Berlin's says `norm = de-1`.
 
 This is the data half, as for Berlin and Madeira: the builders in `tools/` and their checks, with nothing in
-`engine/`, `server.py`, `web/`, `packaging/`, the release manifest or the setup flow. The builders import nothing from
-the app. Searching the address index the French way, and showing the region in its own words and in metric, is the
-app's half, in a follow-up pull request. Both halves share the query cases in `app/tests/fixtures/fr_bn_queries.json`.
+`engine/`, `server.py`, `packaging/`, the release manifest or the setup flow, and in `web/` only the colours of the four
+French crops the map's click lookup must know (`CROP_RGB` in `web/map.js`). The builders import nothing from the app.
+Searching the address index the French way, and showing the region in its own words and in metric, is the app's half,
+in a follow-up pull request. Both halves share the query cases in `app/tests/fixtures/fr_bn_queries.json`.
 
 ## Build it
 

@@ -30,8 +30,10 @@ US_MIN_HA = 20 * 900 / 10000  # build_crops keeps a block with at least 20 CDL p
 MIN_HA = 0.0  # declared parcels carry no such noise: every block is kept (1,103 of 1,918 in Basse-Normandie 2025 are smaller)
 SOURCE = 'https://geoservices.ign.fr/rpg'
 # RPG 2025 code -> (Lastbook crop name, group of tools/build_crops.KIND). Names reuse the US list where the crop is the
-# same, so the colours and the click lookup in web/map.js (CROP_RGB) still match. Only perennial food crops are kept,
-# as in the US tool: annual crops, grassland, fodder, hops, nurseries, energy crops and flowers are left out.
+# same; the four it lacks have their own colours (NEW_RGB). web/map.js (CROP_RGB) knows every one of them by name, so a
+# click on a patch opens a block of that crop (app/tests/test_build_region_fr_bn.py keeps the two lists in step). Only
+# perennial food crops are kept, as in the US tool: annual crops, grassland, fodder, hops, nurseries, energy crops and
+# flowers are left out.
 CODES = {
     'VRG': ('Other tree crops', 'fruit'),   # Verger ("other orchard"): in Normandy mostly cider apples and perry pears
     'PWT': ('Pears', 'fruit'),              # Poire Williams pour transformation

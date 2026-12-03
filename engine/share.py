@@ -103,6 +103,14 @@ def stop(forget=True, wait=True):
             _save_flag(on=False)
 
 
+def shutdown():
+    """The app is quitting: close the port and keep the saved preference. Unlike stop(), it never waits for start() or
+    stop() to finish (they hold the same lock, and a signal can arrive inside them), and a start still under way closes
+    what it opened instead of leaving a listener. Safe to call more than once."""
+    import server
+    server.quit_lan()
+
+
 def restore():
     """Start sharing at launch only if the person left it on. A failure leaves the app running, with an error to show."""
     if wanted():
@@ -170,18 +178,18 @@ def handle(h, method):
 
 def install_shutdown_hooks():
     """Close the share listener on process exit and on SIGINT/SIGTERM. Safe to call more than once.
-    Native shells that leave with os._exit must also call stop() themselves, because that skips atexit."""
+    Native shells that leave with os._exit must also call shutdown() themselves, because that skips atexit."""
     global _HOOKS
     if _HOOKS:
         return
     _HOOKS = True
-    atexit.register(lambda: stop(forget=False, wait=True))
+    atexit.register(shutdown)
     if os.name == 'nt':
         return
 
     def _on_signal(signum, frame, previous=None):
         try:
-            stop(forget=False, wait=True)
+            shutdown()
         except Exception:
             pass
         if callable(previous) and previous not in (signal.SIG_DFL, signal.SIG_IGN):

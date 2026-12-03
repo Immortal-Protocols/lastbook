@@ -703,7 +703,7 @@ def quit_app():
     t.join(5)
     try:
         from engine import share
-        share.stop(forget=False, wait=True)
+        share.shutdown()
     except Exception:
         traceback.print_exc()
     sys.stdout.flush()

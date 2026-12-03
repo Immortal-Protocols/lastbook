@@ -1231,7 +1231,7 @@ def run(server_module, data, *, language_file=None):
     print('window closed', flush=True)
     try:
         from engine import share
-        share.stop(forget=False, wait=True)
+        share.shutdown()
     except Exception:
         traceback.print_exc()
     os._exit(0)     # the engine's threads and any web view reads still under way end here

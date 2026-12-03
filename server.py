@@ -56,6 +56,7 @@ SHARE_SERVER = None  # the share listener only; the share switch reports and con
 SHARE_PORTS = range(8890, 8900)  # first free port in this range, when sharing from the app
 _SHARE_THREAD = None
 _SHARE_LOCK = threading.Lock()
+SHARE_QUITTING = threading.Event()  # set when the app is quitting: a start still under way closes what it opened
 
 def is_loopback(ip):
     """True for IPv4 and IPv6 loopback, including IPv4-mapped IPv6."""
@@ -2522,6 +2523,8 @@ def start_lan(port=None):
     with _SHARE_LOCK:
         if SHARE_SERVER is not None:
             return SHARE_SERVER
+        if SHARE_QUITTING.is_set():
+            raise OSError('Lastbook is quitting')   # no key is made and no port is opened
         load_lan_key()
         ports = [port] if port is not None else list(SHARE_PORTS)
         last = None
@@ -2539,6 +2542,11 @@ def start_lan(port=None):
             raise last if last is not None else OSError('could not listen')
         _SHARE_THREAD = threading.Thread(target=SHARE_SERVER.serve_forever, daemon=True, name='lastbook-share')
         _SHARE_THREAD.start()
+        if SHARE_QUITTING.is_set():
+            # The app began quitting while this start was under way, and its cleanup could not wait for this lock.
+            srv, th, SHARE_SERVER, _SHARE_THREAD = SHARE_SERVER, _SHARE_THREAD, None, None
+            _close_share(srv, th, True)
+            raise OSError('Lastbook is quitting')
         print(f'Lastbook is sharing on this network: port {SHARE_SERVER.server_address[1]}', flush=True)
         return SHARE_SERVER
 
@@ -2550,6 +2558,26 @@ def stop_lan(wait=True):
     global SHARE_SERVER, _SHARE_THREAD
     with _SHARE_LOCK:
         srv, th, SHARE_SERVER, _SHARE_THREAD = SHARE_SERVER, _SHARE_THREAD, None, None
+    _close_share(srv, th, wait)
+
+
+def quit_lan(lock_wait=1.0):
+    """The app is quitting (a signal, atexit, the window closing). Close the share listener without hanging on a start or
+    stop that holds the lock: a signal can arrive on the very thread that is inside start_lan, which would then wait for
+    itself. SHARE_QUITTING is set first, so a start that is still under way closes what it opened instead of leaving it
+    listening. Safe to call more than once, and when sharing is off."""
+    global SHARE_SERVER, _SHARE_THREAD
+    SHARE_QUITTING.set()
+    if not _SHARE_LOCK.acquire(timeout=lock_wait):
+        return   # a start or stop is under way; start_lan sees SHARE_QUITTING and closes its own listener
+    try:
+        srv, th, SHARE_SERVER, _SHARE_THREAD = SHARE_SERVER, _SHARE_THREAD, None, None
+    finally:
+        _SHARE_LOCK.release()
+    _close_share(srv, th, True)
+
+
+def _close_share(srv, th, wait):
     if not srv:
         return
     wrapper = getattr(srv, 'share', None)

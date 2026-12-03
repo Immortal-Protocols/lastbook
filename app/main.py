@@ -458,7 +458,7 @@ def main():
             return 2
         return 0
     finally:
-        share.stop(forget=False)
+        share.shutdown()
 
 
 if __name__ == '__main__':

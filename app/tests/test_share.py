@@ -886,5 +886,125 @@ class StopCutsStream(unittest.TestCase):
             self.assertTrue(err or (got and got[0] != 200))
 
 
+class FakeListener:
+    """Stands in for the share listener: it answers nothing, and records that it was closed."""
+    def __init__(self):
+        self.server_address = ('0.0.0.0', 54321)
+        self.stopped = threading.Event()
+        self.closed = False
+
+    def finish_request(self, request, client_address): pass
+    def process_request(self, request, client_address): pass
+    def shutdown_request(self, request): pass
+
+    def serve_forever(self):
+        self.stopped.wait()
+
+    def shutdown(self):
+        self.stopped.set()
+
+    def server_close(self):
+        self.closed = True
+
+
+class QuitDuringStart(unittest.TestCase):
+    """Quitting (signal, atexit, window close) while sharing is still starting must not wait on the startup lock,
+    and must leave no listener running."""
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.data = Path(self.dir.name) / 'data'
+        self.data.mkdir()
+        self.here_patch = mock.patch.object(server, 'HERE', self.data)
+        self.here_patch.start()
+        server.LAN_KEY = None
+        server.SHARE_QUITTING.clear()
+        server.stop_lan(wait=True)
+        share.configure(Path(self.dir.name) / 'settings')
+        share._ERROR = None
+        self.fake = FakeListener()
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def tearDown(self):
+        self.release.set()
+        self.fake.stopped.set()
+        server.stop_lan(wait=True)
+        server.SHARE_QUITTING.clear()
+        server.LAN_KEY = None
+        share._SETTINGS_DIR = None
+        share._ERROR = None
+        self.here_patch.stop()
+        self.dir.cleanup()
+
+    def _slow_bind(self, port, lan=False, handler=None):
+        self.entered.set()
+        self.release.wait(10)
+        return self.fake
+
+    def _in_thread(self, fn):
+        out = []
+        t = threading.Thread(target=lambda: out.append(fn()), daemon=True)
+        t.start()
+        return t, out
+
+    def assertNothingListening(self):
+        self.assertIsNone(server.SHARE_SERVER)
+        self.assertIsNone(server._SHARE_THREAD)
+        self.assertTrue(self.fake.closed)
+        self.assertTrue(self.fake.stopped.is_set())
+        self.assertFalse(server._SHARE_LOCK.locked())
+        self.assertFalse(share._LOCK.locked())
+
+    def test_quit_while_another_thread_is_starting(self):
+        with mock.patch.object(server, 'bind_http', self._slow_bind), mock.patch.object(server, 'SHARE_PORTS', [0]):
+            starter, started = self._in_thread(share.start)
+            self.assertTrue(self.entered.wait(5))   # startup holds the lock and is waiting to bind
+            quitter, _ = self._in_thread(share.shutdown)
+            quitter.join(5)
+            self.assertFalse(quitter.is_alive(), 'quitting waited on the startup lock')
+            self.release.set()   # the bind finishes after the app has begun quitting
+            starter.join(5)
+            self.assertFalse(starter.is_alive())
+        self.assertEqual(started, [False])   # sharing did not come on, and was not remembered
+        self.assertFalse(share.wanted())
+        self.assertNothingListening()
+
+    def test_quit_arriving_on_the_thread_that_is_starting(self):
+        # A signal handler runs on the thread it interrupted. Here it fires from inside the bind, on the starting thread.
+        def bind_then_quit(port, lan=False, handler=None):
+            self.entered.set()
+            share.shutdown()
+            return self.fake
+        with mock.patch.object(server, 'bind_http', bind_then_quit), mock.patch.object(server, 'SHARE_PORTS', [0]):
+            starter, started = self._in_thread(share.start)
+            starter.join(8)
+            self.assertFalse(starter.is_alive(), 'quitting inside startup hung')
+        self.assertEqual(started, [False])
+        self.assertNothingListening()
+
+    def test_quit_after_start_closes_the_port_and_keeps_the_preference(self):
+        with mock.patch.object(server, 'bind_http', lambda p, lan=False, handler=None: self.fake), \
+                mock.patch.object(server, 'SHARE_PORTS', [0]):
+            self.assertTrue(share.start())
+            self.assertIs(server.SHARE_SERVER, self.fake)
+            share.shutdown()
+        self.assertTrue(share.wanted())   # the next launch still offers sharing
+        self.assertNothingListening()
+
+    def test_quit_twice_and_quit_when_sharing_is_off(self):
+        share.shutdown()
+        share.shutdown()
+        self.assertIsNone(server.SHARE_SERVER)
+        self.assertFalse(server._SHARE_LOCK.locked())
+
+    def test_a_start_after_quitting_opens_nothing(self):
+        share.shutdown()
+        with mock.patch.object(server, 'bind_http', self._slow_bind), mock.patch.object(server, 'SHARE_PORTS', [0]):
+            self.assertFalse(share.start())
+        self.assertFalse(self.entered.is_set())
+        self.assertIsNone(server.SHARE_SERVER)
+        self.assertFalse((self.data / 'derived' / 'lan-key').exists())
+
+
 if __name__ == '__main__':
     unittest.main()

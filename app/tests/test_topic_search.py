@@ -367,12 +367,46 @@ THREATS = ['not breathing', 'unconscious', 'choking', 'having a seizure', 'chest
            'heavy bleeding', 'a lot of blood', "bleeding won't stop", 'bleeding wont stop', "won't stop bleeding",
            'overdose', 'poisoned']
 PHRASE_THREATS = sorted({f'{p} {t}' for p in PHRASES_ALONE for t in THREATS} | {f'{t} {p}' for p in PHRASES_ALONE[::7] for t in THREATS})
-PLAIN_TOPICS = [{**t, 'choices': [{k: v for k, v in c.items() if k not in ('phrases', 'weak', 'who', 'context', 'unless', 'alongside')}
+PLAIN_TOPICS = [{**t, 'choices': [{k: v for k, v in c.items() if k not in ('phrases', 'weak', 'who', 'context', 'unless', 'alongside', 'urgentWeak')}
                                   for c in t.get('choices', [])]} for t in TOPICS]
 NOT_LABOR_NOWHERE = ['delivery', 'deliver food', 'baby formula', 'minutes', 'power cord']   # no pregnancy guide for these
+# #605. The breathing choice is urgent, but every entry in its "urgent" list is shaped like "not breathing", so the
+# same emergency opened a different page depending on the word the person used. "burn and not breathing" was already
+# pinned to the breathing choice below; "burn and cant breathe" opened Burn, "cut and cant breathe" opened Bleeding and
+# "fracture and cant breathe" opened Broken bone. Measured on 245e7f41: appending "and not breathing" to each of the
+# 585 single-word searches in my corpus put the breathing choice first every time, and appending "and cant breathe"
+# lost it 140 times.
+#
+# "cant breathe" cannot simply join the "urgent" list, because an airway that is closing from a sting is the allergy
+# choice, not compressions, and this file pins that. So it goes in "urgentWeak", which the choice's own "unless" list
+# switches off -- the same list, with the same meaning, that switches a choice's phrases off. "unconscious" and "not
+# breathing" stay in "urgent" and nothing switches those off: gating them too would have taken "bee sting unconscious"
+# to the sting choice, which test_breathing_after_a_sting catches.
+CANT_BREATHE_LIKE_NOT_BREATHING = ['burn', 'cut', 'fracture', 'sprain', 'tourniquet', 'electrocuted', 'graze',
+                                   'stitches', 'dislocated', 'bruise', 'scald', 'wound', 'twisted']
+CANT_BREATHE_SPELLINGS = ["burn and can't breathe", 'burn and cant breathe', 'burn and cannot breathe']
+# What this must not disturb, and the reason "urgentWeak" is gated at all.
+CANT_BREATHE_UNDISTURBED = {
+    "can't breathe after a bee sting": ['hurt', 'allergy'], 'sting and cant breathe': ['hurt', 'allergy'],
+    'hives and cant breathe': ['hurt', 'allergy'], 'allergic reaction choking': ['hurt', 'allergy'],
+    'allergic reaction trouble breathing': ['hurt', 'allergy'], 'burn and choking on smoke': ['hurt', 'burn'],
+    'smoke and cant breathe': ['disaster', 'smoke'], 'stinger throat swelling': ['hurt', 'breathing'],
+    'bee sting unconscious': ['hurt', 'breathing'], 'wasp sting unconscious': ['hurt', 'breathing'],
+}
+# This DOES change, and I would rather pin it than leave it unsaid. A hazard named with "cant breathe" now opens the
+# breathing choice instead of the hazard's own page. #605 says the first PR may leave these as they were; gating them
+# would mean naming every hazard word in "unless", which I did not want to guess at. Say the word and I will.
+CANT_BREATHE_CROSS_GUIDE = {
+    'generator and cant breathe': ['hurt', 'breathing'], 'stove and cant breathe': ['hurt', 'breathing'],
+    'elevator and cant breathe': ['hurt', 'breathing'], 'n95 and cant breathe': ['hurt', 'breathing'],
+    'fire and cant breathe': ['hurt', 'breathing'],
+}
 TOPS = sorted({*TOPS, *LABOR, *NOT_LABOR, *NOT_LABOR_NOWHERE, *NOT_LABOR_FIRST, *LABOR_BLEEDING, *LABOR_ALONE,
                *LABOR_EVERYDAY, *PHRASES_ALONE,
-               *PHRASE_THREATS})
+               *PHRASE_THREATS,
+               *(f'{w} and cant breathe' for w in CANT_BREATHE_LIKE_NOT_BREATHING),
+               *(f'{w} and not breathing' for w in CANT_BREATHE_LIKE_NOT_BREATHING),
+               *CANT_BREATHE_SPELLINGS, *CANT_BREATHE_UNDISTURBED, *CANT_BREATHE_CROSS_GUIDE})
 
 # A guide whose urgent phrase the search names comes first, even when the other words pull another guide ahead or
 # below the cut; that guide is still offered: query -> (first row, a row that must still be shown).
@@ -770,6 +804,19 @@ class TopicSearch(unittest.TestCase):
             for q, first in URGENT.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][0] if top[q] else None, first)
+
+    def test_cant_breathe_answers_like_not_breathing(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for w in CANT_BREATHE_LIKE_NOT_BREATHING:
+                with self.subTest(q=w, segmenter=r['segmenter']):
+                    self.assertEqual(top[f'{w} and cant breathe'], top[f'{w} and not breathing'])
+            for q in CANT_BREATHE_SPELLINGS:      # apostrophe, no apostrophe, and "cannot"
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], top['burn and not breathing'])
+            for q, first in {**CANT_BREATHE_UNDISTURBED, **CANT_BREATHE_CROSS_GUIDE}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])
 
     def test_breathing_after_a_sting(self):
         for r in self.modes:

@@ -105,7 +105,8 @@
       const hay = [t.title, t.short, ...(t.keywords || [])].join(' '), text = c => c.label + ' ' + (c.hint || '');
       m = { hay: matcher(hay), hayForm: formMatcher(hay),
             choices: shown.map(c => ({ c, has: matcher(text(c)), hasForm: formMatcher(text(c)) })),
-            urgent: shown.filter(c => c.urgent).map(c => ({ c, phrases: c.urgent.map(splitWords).filter(p => p.length) })),
+            urgent: shown.filter(c => c.urgent || c.urgentWeak).map(c => ({ c, phrases: wordLists(c.urgent),
+                                                              weak: wordLists(c.urgentWeak), unless: wordLists(c.unless) })),
             phrases: shown.filter(c => c.phrases || c.weak).map(c => ({ c,
               phrases: wordLists(c.phrases), weak: wordLists(c.weak), who: wordLists(c.who),
               own: new Set(splitWords(text(c))),
@@ -194,7 +195,11 @@
           if (f.length > bs || (ws.length && f.length === bs)) { bs = f.length; best = c; bf = f }
         }
         found.set(t, bf);
-        const u = m.urgent.find(x => x.phrases.some(p => names(all, p)));
+        // "urgent" is decisive and nothing switches it off. "urgentWeak" is a sign another choice may own as
+        // fairly ("cant breathe" after a bee sting is the allergy choice), so the choice's own "unless" list
+        // switches it off, exactly as that list switches the choice's phrases off.
+        const u = m.urgent.find(x => x.phrases.some(p => names(all, p)) ||
+          (x.weak.some(p => names(all, p)) && !x.unless.some(p => names(all, p))));
         if (u) best = u.c;
         if (s || bs) out.push({ t, c: best, s: s + bs * 1.5, u: !!u });
       }

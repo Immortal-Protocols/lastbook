@@ -113,7 +113,7 @@ class Chat(ux_harness.LibraryTest):
     # 2. The model fails: the matching pages are shown when the answer ends, and kept
     def test_model_failure_shows_and_keeps_matching_pages(self):
         self.online(end='unavailable')
-        page = self.open('#/ask', wait='#chatIn')
+        page = self.open('#/ask', wait='#chatIn', service_workers='block')
         self.delay(page, '**/api/retrieve*', 1)
         self.addCleanup(page.unroute_all, behavior='ignoreErrors')
         page.fill('#chatIn', QUESTION)
@@ -172,14 +172,22 @@ class Chat(ux_harness.LibraryTest):
                     'id': 'restored', 'title': QUESTION, 'created': 1, 'updated': 1, 'messages': messages,
                 }]}
                 page = self.open('#/ask/restored', storage=storage, wait='#chatIn')
-                page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=self.origin)
+                if self.browser.browser_type.name == 'chromium':
+                    page.context.grant_permissions(['clipboard-read', 'clipboard-write'], origin=self.origin)
+                else:
+                    # WebKit cannot grant clipboard-read. Record the text only after the real write succeeds.
+                    page.evaluate('''() => {
+                        const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+                        navigator.clipboard.writeText = async text => { await write(text); window.copiedText = text };
+                    }''')
                 bot = self.bot(page)
                 expect(bot.get_by_text(warning, exact=False)).to_be_visible()
                 expect(bot.locator('a.cite')).to_have_count(0)
 
                 bot.get_by_role('button', name='Copy', exact=True).click()
                 expect(page.get_by_text('Copied', exact=True)).to_be_visible()
-                copied = page.evaluate('navigator.clipboard.readText()')
+                copied = page.evaluate('navigator.clipboard.readText()' if self.browser.browser_type.name == 'chromium'
+                                       else 'window.copiedText')
                 with page.expect_download() as downloaded:
                     bot.get_by_role('button', name='Export chat').click()
                 exported = downloaded.value.path().read_text(encoding='utf-8')
@@ -195,11 +203,11 @@ class Chat(ux_harness.LibraryTest):
     def test_failed_search_without_a_model_says_so(self):
         offline = {**ONLINE, 'online': False, 'model': None}
         self.enterContext(mock.patch.object(server.assistant, 'model_status', return_value=offline))
-        page = self.open('#/ask', wait='#chatIn')
+        # Playwright cannot intercept requests owned by a service worker, notably in WebKit.
+        page = self.open('#/ask', wait='#chatIn', service_workers='block')
         page.route('**/api/retrieve*', lambda route: route.abort())
         page.fill('#chatIn', QUESTION)
-        with page.expect_event('requestfailed', lambda request: '/api/retrieve?' in request.url):
-            page.press('#chatIn', 'Enter')
+        page.press('#chatIn', 'Enter')
         bot = self.bot(page)
         expect(bot.locator('.ans-error')).to_contain_text('The library search did not work either.')
         expect(bot.locator('.ans-error')).not_to_contain_text('Here are the pages that best match your question')
@@ -222,7 +230,9 @@ class Chat(ux_harness.LibraryTest):
         expect(page.locator('#openSide')).to_be_focused()
 
     def test_new_chat_closes_drawer_on_the_blank_chat(self):
-        page = self.open('#/ask', width=390, height=844, phone=True, wait='#chatIn')
+        page = self.open('#/guides', width=390, height=844, phone=True)
+        page.locator('.tabbar [data-nav=ask]').tap()
+        expect(page.locator('#chatIn')).to_be_visible()
         drawer = page.locator('#chatSide')
         page.get_by_role('button', name='Show chats').tap()
         expect(drawer).to_have_class('chat-side open')
@@ -234,7 +244,7 @@ class Chat(ux_harness.LibraryTest):
         expect(drawer).to_have_class('chat-side')
         self.assertFalse(page.locator('.chat-main').evaluate('(el) => el.inert'))
         composer = page.get_by_role('textbox', name='Your question')
-        composer.tap()
+        expect(composer).to_be_focused()
         page.keyboard.type('This question can be typed')
         expect(composer).to_have_value('This question can be typed')
 
@@ -256,7 +266,16 @@ class Chat(ux_harness.LibraryTest):
         page.keyboard.type('New conversation')
         expect(composer).to_have_value('New conversation')
         page.get_by_role('button', name='Show chats').tap()
-        expect(page.locator('#chatSide').get_by_role('link', name='Saved chat fixture', exact=False)).to_be_visible()
+        saved_chat = page.locator('#chatSide').get_by_role('link', name='Saved chat fixture', exact=False)
+        expect(saved_chat).to_be_visible()
+        saved_chat.tap()
+        expect(page).to_have_url(self.origin + '/#/ask/saved')
+        expect(page.locator('.msg.user')).to_have_text('Old question')
+        expect(page.locator('#chatSide')).to_have_class('chat-side')
+        page.get_by_role('button', name='Show chats').tap()
+        page.locator('#chatSide').get_by_role('link', name='Saved chat fixture', exact=False).tap()
+        expect(page.locator('#chatIn')).to_be_focused()
+        self.assertFalse(page.locator('.chat-main').evaluate('(el) => el.inert'))
 
     def test_widening_open_chats_drawer_restores_composer(self):
         page = self.open('#/ask', width=390, height=844, wait='#chatIn')
@@ -267,7 +286,8 @@ class Chat(ux_harness.LibraryTest):
         expect(page.locator('#chatSide')).to_have_class('chat-side')
         self.assertFalse(page.evaluate("document.querySelector('.chat-main').inert"))
         self.assertNotEqual(page.evaluate("getComputedStyle(document.querySelector('#chatSide')).position"), 'fixed')
-        page.fill('#chatIn', 'Still interactive after widening')
+        expect(page.locator('#chatIn')).to_be_focused()
+        page.keyboard.type('Still interactive after widening')
         expect(page.locator('#chatIn')).to_have_value('Still interactive after widening')
 
 

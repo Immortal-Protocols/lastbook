@@ -370,7 +370,7 @@ const c = { id: 'test', title: 'Question', messages: [{ role: 'user', content: '
   rCtx.addEventListener = win.addEventListener;
   rCtx.removeEventListener = win.removeEventListener;
   rCtx.matchMedia = q => ({
-    matches: q.includes('min-width: 1000px') ? isWide : false,
+    get matches() { return q.includes('min-width: 1000px') ? isWide : false },
     addEventListener: (_, fn) => mqlListeners.push(fn),
     removeEventListener: (_, fn) => { const i = mqlListeners.indexOf(fn); if (i >= 0) mqlListeners.splice(i, 1) },
   });
@@ -390,7 +390,7 @@ const c = { id: 'test', title: 'Question', messages: [{ role: 'user', content: '
   assert.equal(chatMain.inert, true);
   assert.equal(rDoc.activeElement, closeBtn);
   isWide = true;
-  for (const fn of [...(listeners.get('resize') || [])]) fn();
+  for (const fn of [...mqlListeners]) fn();
   assert.equal(sideEl.classList.contains('open'), false, 'widening past 1000px removes .open');
   assert.equal(chatMain.inert, false, 'widening past 1000px clears .chat-main.inert');
   assert.equal(rDoc.activeElement, chatIn, 'focus moves off hidden close button to composer');

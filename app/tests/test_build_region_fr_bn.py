@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -415,10 +416,176 @@ class SourceTests(unittest.TestCase):
                 builder.unpack(name)
             self.assertFalse(unpacked.exists() and any(unpacked.iterdir()))
 
+    def test_a_linked_folder_is_replaced_without_touching_what_it_points_to(self):
+        """An unpacked folder may be a link to an extract kept elsewhere: unpacking again removes the link only."""
+        with tempfile.TemporaryDirectory() as tmp:
+            source, unpacked, elsewhere = Path(tmp) / 'source', Path(tmp) / 'unpacked', Path(tmp) / 'elsewhere'
+            name = 'basse-normandie-latest-free.gpkg.zip'
+            source.mkdir()
+            unpacked.mkdir()
+            elsewhere.mkdir()
+            (elsewhere / 'kept.gpkg').write_bytes(b'an extract kept elsewhere')
+            (unpacked / 'basse-normandie-latest-free.gpkg').symlink_to(elsewhere, target_is_directory=True)
+            with zipfile.ZipFile(source / name, 'w') as archive:
+                archive.writestr('new.gpkg', b'new')
+            with mock.patch.object(builder, 'SOURCE', source), mock.patch.object(builder, 'UNPACKED', unpacked), \
+                    mock.patch.object(builder, 'log', lambda *args: None):
+                target = builder.unpack(name)
+            self.assertFalse(target.is_symlink())
+            self.assertEqual(sorted(f.name for f in target.iterdir()), ['new.gpkg'])
+            self.assertEqual((elsewhere / 'kept.gpkg').read_bytes(), b'an extract kept elsewhere')
+
     def test_build_asks_for_fetch_first(self):
         with mock.patch.object(builder, 'read_build', lambda: {}), self.assertRaises(SystemExit) as stop:
             builder.build()
         self.assertIn('Run "fetch" first', str(stop.exception))
+
+
+class RebuildTests(unittest.TestCase):
+    """build() on stand-in sources and tools: an archive replaced under the same name is unpacked again, a build reads
+    only what fetch recorded, and a failed rebuild leaves the previous map set and its receipt as they were. The map
+    tools are replaced by one that writes, in each output, the OpenStreetMap GeoPackage it was given, so the map set
+    shows which archive it came from; the .7z archives, which need py7zr or a 7z program, are not unpacked here."""
+
+    OSM_ZIP = 'basse-normandie-latest-free.gpkg.zip'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = base = Path(tmp.name)
+        data = base / 'data'
+        unpack = builder.unpack
+        self.checks = []
+
+        def stand_in_unpack(name, digest=None):
+            if name == self.OSM_ZIP:
+                return unpack(name, digest)
+            folder = base / 'stand-in' / name   # a .7z archive: one stand-in file where the build looks for its data
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / 'RPG_Parcelles.gpkg').touch()
+            return folder
+
+        def stand_in_check(folder, outputs):
+            self.checks.append(folder)
+            return self.check_result
+
+        unpinned = [dict(source, sha256=None) for source in builder.sources()]   # stand-in bytes, not the IGN editions
+        for name, value in (('BASE', base), ('DATA', data), ('GEO', data / 'derived' / 'geo'),
+                            ('BUILD_JSON', base / 'build.json'), ('SOURCE', base / 'source'),
+                            ('UNPACKED', base / 'unpacked'), ('sources', lambda: unpinned), ('unpack', stand_in_unpack),
+                            ('tool', self.stand_in_tool), ('data_as_of', lambda pbf: '2026-11-16'),
+                            ('companions', lambda folder=None: None), ('check', stand_in_check),
+                            ('log', lambda *args: None)):
+            patcher = mock.patch.object(builder, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.check_result = 0
+        builder.SOURCE.mkdir()
+        for source in unpinned:
+            (builder.SOURCE / source['file']).write_bytes(b'stand-in ' + source['file'].encode())
+        self.write_osm(b'edition 1')
+
+    def stand_in_tool(self, name, *arguments):
+        arguments = list(map(str, arguments))
+        out = arguments[1] if name in ('build_map.py', 'build_coast.py') else arguments[arguments.index('--out') + 1]
+        gpkg = arguments[0] if name == 'build_map.py' else arguments[arguments.index('--mask') + 1] if name == 'build_crops_rpg.py' else None
+        if gpkg:
+            Path(out).write_bytes(Path(gpkg).read_bytes())
+        elif not Path(out).exists():
+            Path(out).write_bytes(name.encode())
+
+    def write_osm(self, content):
+        with zipfile.ZipFile(builder.SOURCE / self.OSM_ZIP, 'w') as archive:
+            archive.writestr('gis_osm_free_1.gpkg', content)
+
+    def fetch(self):
+        with mock.patch.object(builder, 'download', side_effect=AssertionError('no download in a test')):
+            builder.fetch()
+
+    def built(self):
+        """The edition the map set in data/ came from, after checking it against the receipt in build.json."""
+        receipt = builder.read_build()['outputs']
+        on_disk = {f.relative_to(builder.DATA).as_posix() for f in builder.DATA.rglob('*') if f.is_file()}
+        self.assertEqual(set(receipt), on_disk)
+        for rel, info in receipt.items():
+            self.assertEqual(builder.sha256(builder.DATA / rel), info['sha256'], rel)
+        national = (builder.DATA / 'derived' / 'geo' / 'national.sqlite').read_bytes()
+        self.assertEqual((builder.DATA / 'derived' / 'geo' / 'crops.sqlite').read_bytes(), national)
+        return national
+
+    def test_first_build_changed_archive_then_failed_retry(self):
+        self.fetch()
+        builder.build()
+        self.assertEqual(self.built(), b'edition 1')
+        self.assertEqual(self.checks, [self.base / 'data.next'])   # checked before it took the place of data/
+        self.assertFalse((self.base / 'data.next').exists())
+        self.assertFalse((self.base / 'data.previous').exists())
+
+        self.write_osm(b'edition 2')   # a newer extract under the same name
+        with self.assertRaises(SystemExit) as stop:
+            builder.build()            # not recorded yet: nothing is built from it
+        self.assertIn(f'Changed since "fetch" recorded them: {self.OSM_ZIP}', str(stop.exception))
+        self.assertEqual(self.built(), b'edition 1')
+        self.fetch()
+        builder.build()
+        self.assertEqual(self.built(), b'edition 2')   # not the old unpacked folder
+        self.assertFalse((self.base / 'data.previous').exists())
+        self.assertEqual(builder.read_build()['sources'][self.OSM_ZIP]['sha256'], builder.sha256(builder.SOURCE / self.OSM_ZIP))
+
+        (builder.SOURCE / self.OSM_ZIP).write_bytes(b'not a zip archive')   # an input that cannot be read
+        self.fetch()
+        receipt = builder.BUILD_JSON.read_text()
+        with self.assertRaises(zipfile.BadZipFile):
+            builder.build()
+        self.assertEqual(self.built(), b'edition 2')
+        self.assertEqual(json.loads(builder.BUILD_JSON.read_text())['outputs'], json.loads(receipt)['outputs'])
+
+    def test_a_build_that_fails_its_checks_leaves_the_previous_one(self):
+        self.fetch()
+        builder.build()
+        receipt = builder.read_build()['outputs']
+        self.write_osm(b'edition 2')
+        self.fetch()
+        self.check_result = 1
+        with self.assertRaises(SystemExit) as stop:
+            builder.build()
+        self.assertIn('data/ and build.json still hold the previous build', str(stop.exception))
+        self.assertEqual(self.built(), b'edition 1')
+        self.assertEqual(builder.read_build()['outputs'], receipt)
+        self.assertEqual((self.base / 'data.next' / 'derived' / 'geo' / 'national.sqlite').read_bytes(), b'edition 2')
+
+    def test_a_failed_last_rename_puts_the_previous_one_back(self):
+        self.fetch()
+        builder.build()
+        receipt = builder.read_build()['outputs']
+        self.write_osm(b'edition 2')
+        self.fetch()
+        replace = Path.replace
+
+        def refused(path, target):
+            if path.name == 'data.next':
+                raise PermissionError('in use')   # e.g. a file held open by another program on Windows
+            return replace(path, target)
+
+        with mock.patch.object(Path, 'replace', refused), self.assertRaises(PermissionError):
+            builder.build()
+        self.assertEqual(self.built(), b'edition 1')
+        self.assertEqual(builder.read_build()['outputs'], receipt)
+        self.assertFalse((self.base / 'data.previous').exists())
+
+    def test_a_build_stopped_between_the_renames_is_put_back_first(self):
+        self.fetch()
+        builder.build()
+        receipt = builder.read_build()['outputs']
+        builder.DATA.replace(self.base / 'data.previous')   # stopped after the first rename, before the second
+        self.write_osm(b'edition 2')
+        self.fetch()
+        self.check_result = 1
+        with self.assertRaises(SystemExit):
+            builder.build()   # fails its checks: the previous map set is back in data/ all the same
+        self.assertEqual(self.built(), b'edition 1')
+        self.assertEqual(builder.read_build()['outputs'], receipt)
+        self.assertFalse((self.base / 'data.previous').exists())
 
 
 if __name__ == '__main__':

@@ -187,16 +187,26 @@ def safe(names, archive):
             raise SystemExit(f'{archive}: unsafe member {name}')
 
 
-def unpack(name):
-    """Each archive into its own folder, once. Downloaded archives are data: nothing in them is run."""
+def unpack(name, digest=None):
+    """Each archive into its own folder, kept while the archive stays the same. Beside the folder, a .sha256 file names
+    the archive it came from: an archive replaced under the same name is unpacked again, never read from the old
+    folder. digest is the archive's SHA-256 when the caller has already computed it. Downloaded archives are data:
+    nothing in them is run."""
     archive = SOURCE / name
     target = UNPACKED / name.rsplit('.', 1)[0]
-    if target.exists():
+    marker = target.with_name(target.name + '.sha256')
+    digest = digest or sha256(archive)
+    if target.exists() and marker.is_file() and marker.read_text().strip() == digest:
         return target
     log('unpacking', name)
     expected = next(s.get('sha256') for s in sources() if s['file'] == name)
-    if expected and sha256(archive) != expected:   # checked again here: the file may have changed since "fetch"
+    if expected and digest != expected:   # checked again here: the file may have changed since "fetch"
         raise SystemExit(f'{archive}: not the expected file (SHA-256). Delete it and run "fetch" again.')
+    marker.unlink(missing_ok=True)
+    if target.is_symlink():
+        target.unlink()   # a link to a folder unpacked elsewhere: only the link goes, never what it points to
+    elif target.exists():
+        shutil.rmtree(target)
     temporary = target.with_name(target.name + '.part')
     shutil.rmtree(temporary, ignore_errors=True)
     temporary.mkdir(parents=True)
@@ -217,6 +227,7 @@ def unpack(name):
                 safe(handle.getnames(), archive)
                 handle.extractall(temporary)
     temporary.replace(target)
+    marker.write_text(digest + '\n')   # last: a folder without its marker is unpacked again
     return target
 
 
@@ -241,9 +252,11 @@ def data_as_of(pbf):
     return header.get('osmosis_replication_timestamp') or header.get('timestamp') or ''
 
 
-def companions():
+def companions(data=None):
     """The small files a map set carries beside its layers, and its list of files."""
-    mapdb = GEO / 'map.sqlite'   # the detail database of the Southern California map: empty here, as in a state map
+    data = data or DATA
+    geo = data / 'derived' / 'geo'
+    mapdb = geo / 'map.sqlite'   # the detail database of the Southern California map: empty here, as in a state map
     if not mapdb.exists():
         db = sqlite3.connect(mapdb)
         db.executescript('''CREATE TABLE feat(id INTEGER PRIMARY KEY, layer TEXT, cls TEXT, name TEXT, minz INTEGER, geom BLOB);
@@ -253,57 +266,85 @@ def companions():
           CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);''')
         db.commit()
         db.close()
-    db = sqlite3.connect((GEO / 'national.sqlite').as_uri() + '?mode=ro', uri=True)
+    db = sqlite3.connect((geo / 'national.sqlite').as_uri() + '?mode=ro', uri=True)
     features = db.execute('SELECT count(*) FROM feat').fetchone()[0]
     db.close()
-    (GEO / 'national-status.json').write_text(json.dumps({'state': 'complete', 'stage': 'ready', 'features': features}) + '\n')
-    (GEO / 'socal-cells.json').write_text('[]\n')
+    (geo / 'national-status.json').write_text(json.dumps({'state': 'complete', 'stage': 'ready', 'features': features}) + '\n')
+    (geo / 'socal-cells.json').write_text('[]\n')
     # The address index is a sidecar beside the map set, as for the other regional builds: not in map-set.json.
-    files = {f.relative_to(DATA).as_posix(): f.stat().st_size for f in sorted(GEO.rglob('*'))
-             if f.is_file() and f.parent != GEO / 'addresses'}
-    (DATA / 'map-set.json').write_text(json.dumps({'name': INDEX, 'files': files, 'bytes': sum(files.values())}, indent=1) + '\n')
+    files = {f.relative_to(data).as_posix(): f.stat().st_size for f in sorted(geo.rglob('*'))
+             if f.is_file() and f.parent != geo / 'addresses'}
+    (data / 'map-set.json').write_text(json.dumps({'name': INDEX, 'files': files, 'bytes': sum(files.values())}, indent=1) + '\n')
 
 
 def build():
+    """Builds into data.next and checks it there. The previous map set in data/ and its receipt in build.json stay as
+    they are until the new one passes every check; only then does it take their place."""
+    previous = BASE / 'data.previous'
+    if previous.exists() and not DATA.exists():
+        previous.replace(DATA)   # an earlier build stopped between the two renames at the end; build.json still matches it
     fetched = read_build().get('sources', {})
     missing = [s['file'] for s in sources() if s['file'] not in fetched or not (SOURCE / s['file']).exists()]
     if missing:
         raise SystemExit('Run "fetch" first. Missing: ' + ', '.join(missing))
+    # The build reads exactly the files build.json records: one replaced since "fetch" would be built from while the
+    # receipt named the old one.
+    digests = {s['file']: sha256(SOURCE / s['file']) for s in sources()}
+    changed = [name for name, digest in digests.items() if digest != fetched[name].get('sha256')]
+    if changed:
+        raise SystemExit('Changed since "fetch" recorded them: ' + ', '.join(changed) + '. Run "fetch" again.')
     started = time.time()
-    shutil.rmtree(DATA, ignore_errors=True)
-    (GEO / 'addresses').mkdir(parents=True)
+    staging = BASE / 'data.next'
+    shutil.rmtree(staging, ignore_errors=True)   # what a failed build left
+    geo = staging / 'derived' / 'geo'
+    (geo / 'addresses').mkdir(parents=True)
     pbf = SOURCE / 'basse-normandie-latest.osm.pbf'
-    gpkg = one(unpack('basse-normandie-latest-free.gpkg.zip'), '*.gpkg')
+    osm_zip = 'basse-normandie-latest-free.gpkg.zip'
+    gpkg = one(unpack(osm_zip, digests[osm_zip]), '*.gpkg')
     as_of = data_as_of(pbf)
 
-    tool('build_map.py', gpkg, GEO / 'national.sqlite',
+    tool('build_map.py', gpkg, geo / 'national.sqlite',
          '--source', f'OpenStreetMap contributors, via Geofabrik basse-normandie-latest-free.gpkg.zip ({ODBL})',
          '--data-as-of', as_of, '--bounds=' + ','.join(map(str, BOUNDS)), '--region', TITLE,
          '--no-buildings', '--no-waterways')   # outlines and river lines come from the BD TOPO below
-    tool('build_coast.py', pbf, GEO / 'national.sqlite', '--also', SOURCE / 'guernsey-jersey-latest.osm.pbf',
+    tool('build_coast.py', pbf, geo / 'national.sqlite', '--also', SOURCE / 'guernsey-jersey-latest.osm.pbf',
          '--box=' + SEA_BOX, '--end-via=' + SEA_END_VIA, '--start-via=' + SEA_START_VIA)
     tool('build_addresses_ban.py', '--region', INDEX, '--departments', ','.join(DEPARTMENTS), '--title', TITLE,
-         '--out', GEO / 'addresses' / f'{INDEX}.sqlite', *[SOURCE / f'adresses-{code}.csv.gz' for code in DEPARTMENTS])
+         '--out', geo / 'addresses' / f'{INDEX}.sqlite', *[SOURCE / f'adresses-{code}.csv.gz' for code in DEPARTMENTS])
 
     by_code = {s['file'].split('_D0')[1][:2]: s['file'] for s in sources() if s['file'].startswith('BDTOPO')}
-    topo = [unpack(by_code[code]) for code in DEPARTMENTS]
+    topo = [unpack(by_code[code], digests[by_code[code]]) for code in DEPARTMENTS]
     departments = ','.join(DEPARTMENTS)
-    tool('build_buildings_bdtopo.py', '--out', GEO / 'buildings.sqlite', '--departments', departments, '--osm', pbf, *topo)
-    tool('build_places_bdtopo.py', '--out', GEO / 'places.sqlite', '--departments', departments,
-         '--postcodes', GEO / 'addresses' / f'{INDEX}.sqlite', *topo)
+    tool('build_buildings_bdtopo.py', '--out', geo / 'buildings.sqlite', '--departments', departments, '--osm', pbf, *topo)
+    tool('build_places_bdtopo.py', '--out', geo / 'places.sqlite', '--departments', departments,
+         '--postcodes', geo / 'addresses' / f'{INDEX}.sqlite', *topo)
     roe = [argument for code in DEPARTMENTS for argument in ('--roe', SOURCE / f'roe-{code}.json')]
-    tool('build_water_bdtopo.py', '--out', GEO / 'water.sqlite', '--departments', departments, *roe, *topo)
+    tool('build_water_bdtopo.py', '--out', geo / 'water.sqlite', '--departments', departments, *roe, *topo)
 
-    alti = [unpack(s['file']) for s in sources() if s['file'].startswith('BDALTI')]
-    tool('build_terrain_bdalti.py', '--src', *alti, '--out', GEO / 'terrain.sqlite', '--workers', min(4, os.cpu_count() or 1))
-    rpg = one(unpack(next(s['file'] for s in sources() if s['file'].startswith('RPG'))), 'RPG_Parcelles.gpkg')
-    tool('build_crops_rpg.py', '--rpg', rpg, '--mask', gpkg, '--out', GEO / 'crops.sqlite')
+    alti = [unpack(s['file'], digests[s['file']]) for s in sources() if s['file'].startswith('BDALTI')]
+    tool('build_terrain_bdalti.py', '--src', *alti, '--out', geo / 'terrain.sqlite', '--workers', min(4, os.cpu_count() or 1))
+    rpg_zip = next(s['file'] for s in sources() if s['file'].startswith('RPG'))
+    rpg = one(unpack(rpg_zip, digests[rpg_zip]), 'RPG_Parcelles.gpkg')
+    tool('build_crops_rpg.py', '--rpg', rpg, '--mask', gpkg, '--out', geo / 'crops.sqlite')
 
-    companions()
-    outputs = {f.relative_to(DATA).as_posix(): {'bytes': f.stat().st_size, 'sha256': sha256(f)}
-               for f in sorted(DATA.rglob('*')) if f.is_file()}
+    companions(staging)
+    outputs = {f.relative_to(staging).as_posix(): {'bytes': f.stat().st_size, 'sha256': sha256(f)}
+               for f in sorted(staging.rglob('*')) if f.is_file()}
+    if check(staging, outputs):
+        raise SystemExit(f'The new build failed the checks above. It is left in {staging.name}, beside data/; data/ and '
+                         'build.json still hold the previous build.')
+    shutil.rmtree(previous, ignore_errors=True)
+    if DATA.exists():
+        DATA.replace(previous)
+    try:
+        staging.replace(DATA)
+    except OSError:
+        if previous.exists():
+            previous.replace(DATA)   # back as it was, with the receipt that matches it
+        raise
     write_build({'data_as_of': as_of, 'built': datetime.datetime.now().isoformat(timespec='seconds'),
                  'bounds': list(BOUNDS), 'outputs': outputs})
+    shutil.rmtree(previous, ignore_errors=True)
     log('built', len(outputs), 'files,', sum(o['bytes'] for o in outputs.values()), 'bytes, in', round(time.time() - started), 's')
 
 
@@ -337,9 +378,12 @@ COUNTS = [  # (file, statement, at least): well under the trial build's figures,
 ]
 
 
-def check():
+def check(data=None, outputs=None):
     """The data only: nothing here imports engine/ or server.py, so this says nothing about how the app searches the
-    address index. Returns 1 if anything failed."""
+    address index. Returns 1 if anything failed. By default the map set in data/ against the outputs build.json
+    records; build() checks a new one in its own folder before it takes their place."""
+    data = data or DATA
+    geo = data / 'derived' / 'geo'
     failures = []
 
     def expect(ok, what):
@@ -348,23 +392,24 @@ def check():
             failures.append(what)
 
     def scalar(name, statement):
-        db = sqlite3.connect((GEO / name).as_uri() + '?mode=ro&immutable=1', uri=True)   # leaves no -shm or -wal file
+        db = sqlite3.connect((geo / name).as_uri() + '?mode=ro&immutable=1', uri=True)   # leaves no -shm or -wal file
         try:
             return db.execute(statement).fetchone()[0]
         finally:
             db.close()
 
-    build = read_build()
-    for rel, info in build.get('outputs', {}).items():
-        f = DATA / rel
+    if outputs is None:
+        outputs = read_build().get('outputs', {})
+    for rel, info in outputs.items():
+        f = data / rel
         expect(f.is_file() and f.stat().st_size == info['bytes'] and sha256(f) == info['sha256'], f'{rel}: size and SHA-256 as built')
-    expect(bool(build.get('outputs')), 'build.json lists the outputs')
+    expect(bool(outputs), 'build.json lists the outputs')
     layers = ['national.sqlite', 'map.sqlite', 'buildings.sqlite', 'places.sqlite', 'water.sqlite', 'terrain.sqlite',
               'crops.sqlite', f'addresses/{INDEX}.sqlite']
     for name in layers:
-        expect((GEO / name).is_file() and scalar(name, 'PRAGMA quick_check') == 'ok', f'{name}: SQLite quick_check')
+        expect((geo / name).is_file() and scalar(name, 'PRAGMA quick_check') == 'ok', f'{name}: SQLite quick_check')
     allowed = set(layers) | {'national-status.json', 'socal-cells.json'}
-    extra = sorted(f.relative_to(GEO).as_posix() for f in GEO.rglob('*') if f.is_file() and f.relative_to(GEO).as_posix() not in allowed
+    extra = sorted(f.relative_to(geo).as_posix() for f in geo.rglob('*') if f.is_file() and f.relative_to(geo).as_posix() not in allowed
                    and not f.name.endswith(('-shm', '-wal')))   # SQLite's own, left by a reader of a WAL database
     expect(not extra, 'derived/geo holds only map set files' + (': ' + ', '.join(extra) if extra else ''))
 
@@ -372,7 +417,7 @@ def check():
     expect(scalar('national.sqlite', "SELECT value FROM meta WHERE key='bounds'") == ','.join(map(str, BOUNDS)), 'national.sqlite gives its bounds')
     expect(scalar(f'addresses/{INDEX}.sqlite', "SELECT value FROM meta WHERE key='norm'") == FR_NORM, f'the address index says norm = {FR_NORM}')
     expect(scalar(f'addresses/{INDEX}.sqlite', "SELECT value FROM meta WHERE key='region'") == INDEX, f'the address index says region = {INDEX}')
-    map_set = json.loads((DATA / 'map-set.json').read_text())
+    map_set = json.loads((data / 'map-set.json').read_text())
     expect(map_set.get('name') == INDEX, f'map-set.json is named {INDEX}')
     expect(not any(name.startswith('derived/geo/addresses/') for name in map_set.get('files', {})),
            'map-set.json leaves the address index out')
@@ -386,10 +431,10 @@ def check():
     for name in ('buildings.sqlite', 'water.sqlite', 'terrain.sqlite', 'crops.sqlite', 'places.sqlite', f'addresses/{INDEX}.sqlite'):
         expect('Licence Ouverte' in (scalar(name, "SELECT value FROM meta WHERE key='source'") or ''), f'{name} names its source and licence')
     home = str(Path.home()).encode()   # a build path would name a machine and an account
-    leaks = [f.name for f in sorted(GEO.rglob('*.sqlite')) if home in f.read_bytes()]
+    leaks = [f.name for f in sorted(geo.rglob('*.sqlite')) if home in f.read_bytes()]
     expect(not leaks, 'no built file holds a path of this computer' + (': ' + ', '.join(leaks) if leaks else ''))
 
-    addr = sqlite3.connect((GEO / 'addresses' / f'{INDEX}.sqlite').as_uri() + '?mode=ro&immutable=1', uri=True)
+    addr = sqlite3.connect((geo / 'addresses' / f'{INDEX}.sqlite').as_uri() + '?mode=ro&immutable=1', uri=True)
     meta = dict(addr.execute("SELECT key,value FROM meta WHERE key IN ('count','rows')"))
     # A row whose key is not its street's is the extra row of an address that names a lieu-dit; there are rows - count.
     other = sum(n for street, norm, n in addr.execute('SELECT street,norm,count(*) FROM addr GROUP BY street,norm')
@@ -406,7 +451,7 @@ def check():
         expect(same, f'the index has {number} {street}, {postcode} {city} once ({found})')
     addr.close()
 
-    db = sqlite3.connect((GEO / 'places.sqlite').as_uri() + '?mode=ro&immutable=1', uri=True)
+    db = sqlite3.connect((geo / 'places.sqlite').as_uri() + '?mode=ro&immutable=1', uri=True)
     find = ('SELECT p.name, p.detail, p.lat, p.lon FROM place_fts f JOIN place p ON p.id=f.rowid WHERE place_fts MATCH ? '
             'ORDER BY p.rank, bm25(place_fts) LIMIT 200')   # the statement of server.places(), which then puts exact names first
     for postcode, commune in POSTCODES:

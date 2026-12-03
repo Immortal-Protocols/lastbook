@@ -29,6 +29,12 @@ Python 3.11, with numpy, pyosmium and tifffile as the US map tools need, and eit
 network. Everything is written under `derived/regions/FR-BN/`, so no existing map set changes. `build.json` there
 records every source (URL, licence, size, SHA-256) and every output (size, SHA-256).
 
+`build` reads exactly the sources `build.json` records: it stops if one has changed since `fetch`, and an archive
+replaced under the same name is unpacked again rather than read from the old folder. It builds into `data.next/` and
+runs every check of `check` there; only a build that passes them all takes the place of `data/` and its receipt in
+`build.json`. A failed build leaves both as they were, and itself in `data.next/` to look at. If a build stops
+between moving `data/` aside (to `data.previous/`) and moving the new one in, the next `build` first puts it back.
+
 The IGN archives are dated editions: `fetch` and `build` refuse one whose SHA-256 is not the one written in the tool.
 The Geofabrik, BAN and ROE files are the publishers' latest, so a later build holds newer data and slightly different
 counts. `check` allows for that: counts have floors, and a sample address must stay within about 300 m under the same
@@ -160,8 +166,6 @@ rows in the app's half.
   build).
 - **Postcode search** also matches a commune's INSEE code, which sits in the same text: `14123` finds Ifs, whose
   postcode it is, and Cairon, whose INSEE code it is. The postcode itself comes first.
-- **A rebuild replaces `data/` in place**: unlike Berlin's and Madeira's builders, this one does not build beside the
-  last good output first.
 - **Names and codes** follow the shape discussed in #31 and used by the Berlin build: `FR-BN` for the region (a trial
   area, not an ISO 3166-2 code), `norm = fr-1` for the index's rule. Both are one line here if the shared contract
   settles otherwise.

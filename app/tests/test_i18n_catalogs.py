@@ -285,6 +285,7 @@ class GermanWording(unittest.TestCase):
         same = {key for key in self.de if self.de[key] == self.en[key]}
         self.assertLessEqual(same, {
             'nav.chat', 'nav.videos', 'nav.video', 'search.filter',
+            'appearance.system',  # also the German word for the system setting
             'installer.productName', 'installer.companyName',
             'installer.version', 'videos.speedNormal',
             'videos.row.coalcracker', 'videos.row.corporals', 'videos.row.canterbury', 'videos.row.primitive',

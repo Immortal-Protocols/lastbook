@@ -445,6 +445,42 @@ class Browser(unittest.TestCase):
             expect(compact).to_have_value('dark')
             expect(compact).to_have_attribute('aria-label', 'Appearance: Dark')
 
+    def test_german_and_chinese_appearance_follow_the_saved_language(self):
+        for locale, label, modes, summary, notice in (
+            ('de', 'Darstellung', ['System', 'Hell', 'Dunkel'], 'Darstellung: Dunkel',
+             'Darstellung für diesen Besuch geändert. Der Browser konnte sie nicht speichern.'),
+            ('zh-Hans', '外观', ['系统', '浅色', '深色'], '外观：深色',
+             '外观已针对本次访问更改。此浏览器无法保存。'),
+        ):
+            with self.subTest(locale=locale):
+                self.language_file.write_text('{"language":"en"}', encoding='utf-8')
+                self.configure_setup(current=DATA)
+                with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+                    page.goto(origin + '/ui/setup.html#manage')
+                    picker = page.locator('.s-appearance select[data-appearance]')
+                    picker.select_option('dark')
+                    page.get_by_label('Interface language').select_option(locale)
+                    page.get_by_role('button', name='Save language').click()
+                    expect(page.locator('html')).to_have_attribute('lang', locale)
+                    expect(picker).to_have_value('dark')
+                    expect(picker.locator('optgroup')).to_have_attribute('label', label)
+                    expect(picker.locator('option')).to_have_text(modes)
+                    page.set_viewport_size({'width': 390, 'height': 780})
+                    page.goto(origin + '/#/guides')
+                    compact = page.locator('.top-appearance select')
+                    expect(compact).to_have_value('dark')
+                    expect(compact).to_have_attribute('aria-label', summary)
+                    expect(page.locator('.top-appearance')).to_have_attribute('title', summary)
+                    page.evaluate("""() => {
+                        const setItem = Storage.prototype.setItem;
+                        Storage.prototype.setItem = function(key, value) {
+                            if (key === 'sg.theme') throw new Error('Storage is unavailable');
+                            return setItem.call(this, key, value);
+                        };
+                    }""")
+                    compact.select_option('light')
+                    expect(page.locator('.toast')).to_have_text(notice)
+
     def test_setup_polling_and_a_completed_action_preserve_the_selector(self):
         setup = self.configure_setup()
         setup.job = {'state': 'downloading', 'items': [

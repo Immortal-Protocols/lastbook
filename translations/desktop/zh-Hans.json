@@ -1,4 +1,10 @@
 {
+  "appearance.label": "外观",
+  "appearance.system": "系统",
+  "appearance.light": "浅色",
+  "appearance.dark": "深色",
+  "appearance.saveError": "外观已针对本次访问更改。此浏览器无法保存。",
+  "appearance.summary": "外观：{mode}",
   "nav.skip": "跳到内容",
   "nav.sidebarToggle": "显示或隐藏侧边栏",
   "nav.sidebar": "侧边栏",

@@ -1,4 +1,10 @@
 {
+  "appearance.label": "Darstellung",
+  "appearance.system": "System",
+  "appearance.light": "Hell",
+  "appearance.dark": "Dunkel",
+  "appearance.saveError": "Darstellung für diesen Besuch geändert. Der Browser konnte sie nicht speichern.",
+  "appearance.summary": "Darstellung: {mode}",
   "nav.skip": "Zum Inhalt springen",
   "nav.sidebarToggle": "Seitenleiste ein- oder ausblenden",
   "nav.sidebar": "Seitenleiste",

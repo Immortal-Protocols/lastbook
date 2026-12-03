@@ -4792,28 +4792,54 @@ class AddressIndexes(Maps):
         self.assertTrue(json.loads((installed / 'library-data/catalog.json').read_text())['updated'])
         self.assertIn('CA', self.setup('manage', current=installed, manifest=mf).address_indexes())
 
-    def test_remove_address_search_keeps_bundled_map(self):
+    def test_remove_address_search_retries_index_or_receipt_failure(self):
         mf, _ = self.address_manifest()
         library = self.parent / 'LastbookData'
         (library / 'library-data').mkdir(parents=True)
         (library / 'library-data/catalog.json').write_text('{}')
         (library / 'pack.json').write_text('{"name":"all","map":"us"}')
+        map_file = library / 'derived/geo/map.sqlite'
+        map_file.parent.mkdir(parents=True)
+        map_file.write_bytes(b'bundled US map')
         setup = self.setup('manage', current=library, manifest=mf)
         setup.start(address_id='CA')
         self.assertEqual(self.wait(setup)['state'], 'done')
         self.assertTrue(setup.finish_map()['ok'])
-        index = library / 'derived/geo/addresses/CA.sqlite'
+        index = map_file.parent / 'addresses/CA.sqlite'
+        receipt = index.with_suffix('.json')
+        other_index = index.with_name('OR.sqlite')
+        other_index.write_bytes(b'Oregon address index')
+        other_receipt = other_index.with_suffix('.json')
+        other_receipt.write_text(json.dumps({'files': {'Lastbook-Addresses-OR.zip': sha(b'Oregon archive')}}))
+        kept = {path: path.read_bytes() for path in (map_file, other_index, other_receipt)}
         unlink = Path.unlink
-        def locked(path, *args, **kwargs):
-            if path == index:
-                raise PermissionError('index in use')
-            return unlink(path, *args, **kwargs)
-        with mock.patch.object(Path, 'unlink', autospec=True, side_effect=locked):
-            self.assertEqual(setup.remove_address_index('CA')['code'], 'folder')
-        self.assertEqual(setup.current_info()['address_indexes'], ['CA'])
-        self.assertTrue(setup.remove_address_index('CA')['ok'])
-        self.assertEqual(setup.current_info()['installed_address_indexes'], [])
-        self.assertEqual(install.map_name(library), 'us')
+
+        for blocked in (index, receipt):
+            with self.subTest(blocked=blocked.name):
+                def locked(path, *args, **kwargs):
+                    if path == blocked:
+                        raise PermissionError(f'{path.name} in use')
+                    return unlink(path, *args, **kwargs)
+
+                with mock.patch.object(Path, 'unlink', autospec=True, side_effect=locked):
+                    result = setup.remove_address_index('CA')
+                self.assertEqual(result['code'], 'folder' if blocked == index else 'receipt')
+                self.assertEqual(index.exists(), blocked == index)
+                self.assertTrue(receipt.is_file())
+                self.assertEqual({path: path.read_bytes() for path in kept}, kept)
+
+        # A fresh Settings session can still finish cleanup using the receipt on disk.
+        setup = self.setup('manage', current=library, manifest=mf)
+        info = setup.current_info()
+        self.assertEqual(info['address_indexes'], [])
+        self.assertEqual([a['id'] for a in info['installed_address_indexes']], ['OR'])
+        retry = setup.remove_address_index('CA')
+        self.assertEqual(retry, {'ok': True})
+        self.assertEqual(info['pending_address_removals'], [{'id': 'CA', 'title': 'California'}])
+        self.assertFalse(index.exists())
+        self.assertFalse(receipt.exists())
+        self.assertEqual(setup.current_info()['pending_address_removals'], [])
+        self.assertEqual({path: path.read_bytes() for path in kept}, kept)
 
     def test_index_cannot_replace_map_files(self):
         mf, _ = self.address_manifest(wrong_path=True)

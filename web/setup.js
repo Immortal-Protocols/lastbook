@@ -183,22 +183,26 @@
   const mapSwitches = () => !mapOnly && !!cur() && !!selectedRegion() && selectedRegion() !== cur().map &&
     !!installedMap(selectedRegion()) && !mapAdds();
   function mapSidebar(c) {
-    const items = c.installed_address_indexes || [];
+    const items = [...(c.installed_address_indexes || []), ...(c.pending_address_removals || [])];
     const countries = new Map();
     for (const map of items) {
       const place = locationOf(mapById(map.id) || addressById(map.id) || { ...map, kind: 'state' });
       if (!countries.has(place.country)) countries.set(place.country, []);
       countries.get(place.country).push(map);
     }
-    const deleteButton = m => `<button class="s-icon-danger" data-address-ask="${esc(m.id)}" aria-label="Delete ${esc(m.title)} address search" title="Delete ${esc(m.title)} address search">${ico('trash')}</button>`;
+    const detail = m => esc(m.bytes == null ? 'Removal incomplete' : size(m.bytes));
+    const deleteButton = m => {
+      const label = esc(m.bytes == null ? `Finish removing ${m.title} address search` : `Delete ${m.title} address search`);
+      return `<button class="s-icon-danger" data-address-ask="${esc(m.id)}" aria-label="${label}" title="${label}">${ico('trash')}</button>`;
+    };
     const countryGroup = ([country, group], index) => {
       const countryMap = group.find(m => mapById(m.id)?.kind === 'country' || m.id === 'us');
       const areas = group.filter(m => m !== countryMap);
       const expanded = expandedMapCountries.has(country);
       return `<section class="s-map-country"><div class="s-map-country-head">
-        ${areas.length ? `<button class="s-map-country-toggle" data-country-toggle="${esc(country)}" aria-expanded="${expanded}" aria-controls="countryMaps${index}"><span>${esc(country)}</span>${countryMap ? `<small class="s-map-country-size">${esc(size(countryMap.bytes))}</small>` : ''}<span class="s-map-country-chevron${expanded ? ' expanded' : ''}" aria-hidden="true"></span></button>` : `<span class="s-map-country-name"><span>${esc(country)}</span>${countryMap ? `<small class="s-map-country-size">${esc(size(countryMap.bytes))}</small>` : ''}</span>`}
+        ${areas.length ? `<button class="s-map-country-toggle" data-country-toggle="${esc(country)}" aria-expanded="${expanded}" aria-controls="countryMaps${index}"><span>${esc(country)}</span>${countryMap ? `<small class="s-map-country-size">${detail(countryMap)}</small>` : ''}<span class="s-map-country-chevron${expanded ? ' expanded' : ''}" aria-hidden="true"></span></button>` : `<span class="s-map-country-name"><span>${esc(country)}</span>${countryMap ? `<small class="s-map-country-size">${detail(countryMap)}</small>` : ''}</span>`}
         ${countryMap ? deleteButton(countryMap) : ''}</div>
-        ${areas.length ? `<div class="s-map-country-areas" id="countryMaps${index}"${expanded ? '' : ' hidden'}>${areas.map(m => `<div class="s-map-installed-item"><div class="s-map-item-title"><span class="s-map-item-meta"><span class="s-map-item-name">${esc(m.title)}</span><small>${esc(size(m.bytes))}</small></span>${deleteButton(m)}</div></div>`).join('')}</div>` : ''}</section>`;
+        ${areas.length ? `<div class="s-map-country-areas" id="countryMaps${index}"${expanded ? '' : ' hidden'}>${areas.map(m => `<div class="s-map-installed-item"><div class="s-map-item-title"><span class="s-map-item-meta"><span class="s-map-item-name">${esc(m.title)}</span><small>${detail(m)}</small></span>${deleteButton(m)}</div></div>`).join('')}</div>` : ''}</section>`;
     };
     return `<aside class="s-map-sidebar" aria-labelledby="downloadedMapsTitle"><div class="s-map-sidebar-head"><h2 id="downloadedMapsTitle">Downloaded maps</h2><button class="s-map-add" id="mapCh" aria-label="Download another map" title="Download another map">${ico('plus')}</button></div>
       ${items.length ? `<div class="s-map-installed">${[...countries].sort((a, b) => a[0].localeCompare(b[0])).map(countryGroup).join('')}</div>` : '<p class="s-hint">No address searches installed yet.</p>'}</aside>`;
@@ -513,44 +517,60 @@
   }
   function confirmAddressRemoval(id, opener) {
     const installed = cur()?.installed_address_indexes?.find(item => item.id === id);
-    if (!installed) return;
+    const item = installed || cur()?.pending_address_removals?.find(item => item.id === id);
+    if (!item) return;
+    const title = esc(item.title);
+    const cleanupDescription = 'Retry to remove the remaining installation record.';
     main.insertAdjacentHTML('beforeend', `<dialog class="s-map-delete-dialog" aria-labelledby="deleteMapTitle" aria-describedby="deleteMapDescription">
-      <h2 id="deleteMapTitle">Delete ${esc(installed.title)} address search?</h2>
-      <p id="deleteMapDescription">The downloaded address search for ${esc(installed.title)} will be removed from this device.</p>
+      <h2 id="deleteMapTitle">${installed ? 'Delete' : 'Finish removing'} ${title} address search?</h2>
+      <p id="deleteMapDescription">${installed ? `The downloaded address search for ${title} will be removed from this device.` : cleanupDescription}</p>
       <p class="s-map-delete-error" role="alert" hidden></p>
-      <div class="s-map-delete-actions"><button class="btn plain" id="keepAddress">Keep</button><button class="btn danger" id="deleteAddress">Delete</button></div></dialog>`);
+      <div class="s-map-delete-actions"><button class="btn plain" id="keepAddress">${installed ? 'Keep' : 'Close'}</button><button class="btn danger" id="deleteAddress">${installed ? 'Delete' : 'Retry'}</button></div></dialog>`);
     const dialog = main.querySelector('.s-map-delete-dialog');
+    const keep = dialog.querySelector('#keepAddress');
     let deleting = false;
     dialog.addEventListener('cancel', event => { if (deleting) event.preventDefault() });
     dialog.addEventListener('close', () => {
       dialog.remove();
       (opener.isConnected ? opener : $('#mapCh'))?.focus();
     }, { once: true });
-    dialog.querySelector('#keepAddress').onclick = () => dialog.close();
+    keep.onclick = () => dialog.close();
     dialog.querySelector('#deleteAddress').onclick = async event => {
       const button = event.currentTarget;
       deleting = true;
       button.disabled = true;
-      dialog.querySelector('#keepAddress').disabled = true;
+      keep.disabled = true;
       const result = await call('remove-address-index', { address_id: id }).catch(error => ({ error: error.message }));
+      if (result?.ok || result?.code === 'receipt') {
+        const current = cur();
+        current.installed_address_indexes = (current.installed_address_indexes || []).filter(item => item.id !== id);
+        current.address_indexes = (current.address_indexes || []).filter(name => name !== id);
+        current.pending_address_removals = (current.pending_address_removals || []).filter(item => item.id !== id);
+        if (result.code === 'receipt') current.pending_address_removals.push({ id, title: item.title });
+      }
       if (!result || result.error) {
         const error = dialog.querySelector('.s-map-delete-error');
         error.textContent = errText(result?.error) || 'The address search could not be deleted. Try again.';
         error.hidden = false;
+        if (result?.code === 'receipt') {
+          dialog.querySelector('#deleteMapTitle').textContent = `Finish removing ${item.title} address search?`;
+          dialog.querySelector('#deleteMapDescription').textContent = cleanupDescription;
+          keep.textContent = 'Close';
+          button.textContent = 'Retry';
+          refreshMapSidebar();
+        }
         button.disabled = false;
-        dialog.querySelector('#keepAddress').disabled = false;
+        keep.disabled = false;
+        button.focus();
         deleting = false;
         return;
       }
-      const current = cur();
-      current.installed_address_indexes = current.installed_address_indexes.filter(item => item.id !== id);
-      current.address_indexes = (current.address_indexes || []).filter(name => name !== id);
       S = await call('state').catch(() => S);
       dialog.close();
       refreshMapSidebar();
     };
     dialog.showModal();
-    dialog.querySelector('#keepAddress').focus();
+    keep.focus();
   }
   function wireMapSidebar(c) {
     $('#mapCh').onclick = () => openMapChooser(c);

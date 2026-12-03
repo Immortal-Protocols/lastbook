@@ -434,14 +434,17 @@ class Setup:
                                    'bytes': map_bytes,
                                    'included': install.map_unit(self.current, name) == self.current and not install.has_separate_map(self.current),
                                    'update_available': bool(source and current and source != current)})
-        installed = self._installed_addresses()
+        managed = self._managed_address_receipts()
+        installed = {name: details for name, details in managed.items() if details[0] is not None}
         address_indexes = self.address_indexes(installed)
-        installed_address_indexes = [
-            {'id': name, 'title': (self.manifest.address_index(name) or self.manifest.map(name) or {}).get('title', name),
-             'bytes': bytes_on_disk}
-            for name, (bytes_on_disk, _) in installed.items()
-        ]
-        return {'folder': str(self.current), 'pack': pack, 'content_revision': revision, 'map_bytes': install.map_bytes(self.current), 'model': model, 'map': install.map_name(self.current), 'installed_maps': installed_maps, 'address_indexes': address_indexes, 'installed_address_indexes': installed_address_indexes, 'old': self._settings().get('old', []),
+        installed_address_indexes, pending_address_removals = [], []
+        for name, (bytes_on_disk, _) in managed.items():
+            title = (self.manifest.address_index(name) or self.manifest.map(name) or {}).get('title', name)
+            if bytes_on_disk is None:
+                pending_address_removals.append({'id': name, 'title': title})
+            else:
+                installed_address_indexes.append({'id': name, 'title': title, 'bytes': bytes_on_disk})
+        return {'folder': str(self.current), 'pack': pack, 'content_revision': revision, 'map_bytes': install.map_bytes(self.current), 'model': model, 'map': install.map_name(self.current), 'installed_maps': installed_maps, 'address_indexes': address_indexes, 'installed_address_indexes': installed_address_indexes, 'pending_address_removals': pending_address_removals, 'old': self._settings().get('old', []),
                 'checked': self._settings().get('checks', {}).get(str(self.current)),   # the last full check of this library (Check now, Repair)
                 **self._cloud_only()}
 
@@ -466,7 +469,10 @@ class Setup:
             return {'cloud_only': kept[2], 'cloud_counting': False} if kept else {'cloud_only': None, 'cloud_counting': True}
 
     def _installed_addresses(self):
-        """Inventory managed files from local receipts. The catalog can change while those files stay on disk."""
+        return {name: details for name, details in self._managed_address_receipts().items() if details[0] is not None}
+
+    def _managed_address_receipts(self):
+        """Read local receipts independently of the catalog. A missing index leaves only its receipt to remove."""
         if not self.current:
             return {}
         relative = Path('derived/geo/addresses')
@@ -477,22 +483,29 @@ class Setup:
             receipts = sorted(folder.glob('*.json'))
         except (OSError, RuntimeError):
             return {}
-        installed = {}
+        managed = {}
         for receipt in receipts:
             name = receipt.stem
             if not NAME.fullmatch(name):
                 continue
             try:
-                index = receipt.with_suffix('.sqlite').lstat()
-                if not stat.S_ISREG(index.st_mode) or not index.st_size or not stat.S_ISREG(receipt.lstat().st_mode):
+                if not stat.S_ISREG(receipt.lstat().st_mode):
                     continue
+                try:
+                    index = receipt.with_suffix('.sqlite').lstat()
+                except FileNotFoundError:
+                    size = None
+                else:
+                    if not stat.S_ISREG(index.st_mode) or not index.st_size:
+                        continue
+                    size = index.st_size
                 files = json.loads(receipt.read_text(encoding='utf-8')).get('files')
                 if isinstance(files, dict) and files and all(
                         NAME.fullmatch(f) and isinstance(digest, str) and SHA.fullmatch(digest) for f, digest in files.items()):
-                    installed[name] = (index.st_size, files)
+                    managed[name] = (size, files)
             except (OSError, ValueError, AttributeError):
                 pass
-        return installed
+        return managed
 
     def address_indexes(self, installed=None):
         """The installed indexes that match the currently offered download."""
@@ -1487,14 +1500,18 @@ class Setup:
                 return {'error': 'Restart Lastbook to finish activating the previous download first.', 'code': 'pending'}
             if self.job and self.job['state'] in ACTIVE + ('paused',):
                 return {'error': 'A download is under way. Pause or cancel it first.', 'code': 'busy'}
-            if not isinstance(name, str) or name not in self._installed_addresses():
+            if not isinstance(name, str) or name not in self._managed_address_receipts():
                 return {'error': 'That address search is not installed.', 'code': 'unknown'}
             path = self.current / 'derived' / 'geo' / 'addresses' / (name + '.sqlite')
             try:
-                path.unlink()
-                path.with_suffix('.json').unlink()
+                path.unlink(missing_ok=True)
             except OSError as e:
                 return {'error': f'Lastbook could not remove the address search ({type(e).__name__}). Close anything using it, then try again.', 'code': 'folder'}
+            try:
+                path.with_suffix('.json').unlink(missing_ok=True)
+            except OSError:
+                return {'error': 'The address index was deleted, but its installation record could not be removed.',
+                        'code': 'receipt'}
         return {'ok': True}
 
     def delete_old(self, path):

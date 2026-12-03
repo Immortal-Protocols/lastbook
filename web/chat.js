@@ -206,22 +206,27 @@ const Chat = (() => {
         </form>
         <div class="ask-more" id="askMore" hidden></div>
       </section></div>`;
-    renderSide(); renderCtx(); renderLog();
+    renderSide(); renderCtx(); renderLog(); setBusy(!!busy());   // back on a chat whose answer is still being written: its Stop button
     const ta = $('#chatIn');
     ta.addEventListener('input', autosize);
     ta.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit() }
       if (e.key === 'Escape') stop();
     });
-    $('#composer').addEventListener('submit', e => { e.preventDefault(); if (busy()) return stop(); send(ta.value) });
-    $('#openSide').onclick = () => $('#chatSide').classList.add('open');
-    $('#closeSide').onclick = () => $('#chatSide').classList.remove('open');
+    $('#composer').addEventListener('submit', e => { e.preventDefault(); if (busy()) { if (e.submitter) stop(); return } send(ta.value) });   // Enter while an answer is written leaves it be: only the Stop button stops it
+    $('#openSide').onclick = () => side(true);
+    $('#closeSide').onclick = () => side(false);
     $('#keepChats').onchange = e => {
       try { localStorage.setItem('sg.chatKeep', e.target.checked ? 'yes' : 'no') } catch { }
       if (!e.target.checked) { try { localStorage.removeItem('sg.chats') } catch { } toast(tr('chat.forgotten', null, 'Chats will be forgotten when you close this page')) } else { persist(); toast(tr('chat.kept', null, 'Chats will be kept on this device')) }
     };
     $('#clearChats').onclick = () => { if (!confirm(tr('chat.deleteAllConfirm', null, 'Delete all chats on this device?'))) return; Object.values(live).forEach(l => l.abort && l.abort()); chats = []; try { localStorage.removeItem('sg.chats') } catch { } location.hash = '#/ask' };
-    leaving = () => { document.removeEventListener('keydown', escStop) };
+    // A link in the chats list (New chat on the new-chat screen, the chat already open) may not change the page: close the list
+    $('#chatSide').addEventListener('click', e => { if (e.target.closest('a[href]') && $('#chatSide.open')) side(false, '#chatIn') });
+    // Widened past the chats column's breakpoint: the list is a column there, not a cover over the chat
+    const wide = matchMedia('(min-width: 1000px)'), widened = () => { if (wide.matches && $('#chatSide.open')) side(false, '#chatIn') };
+    wide.addEventListener('change', widened);
+    leaving = () => { document.removeEventListener('keydown', escStop); wide.removeEventListener('change', widened) };
     document.addEventListener('keydown', escStop);
     statusLine();
     setBusy(!!busy());
@@ -231,7 +236,13 @@ const Chat = (() => {
     const y = scrolls[here()];
     if (y != null) requestAnimationFrame(() => scrollTo(0, y)); else if (cur && cur.messages.length) scrollEnd(true); else scrollTo(0, 0);   // a new chat opens at its top
   }
-  const escStop = e => { if (e.key === 'Escape' && busy()) stop() };
+  const escStop = e => { if (e.key !== 'Escape') return; if ($('#chatSide.open')) side(false); else if (busy()) stop() };
+  // The chats list over the whole window (narrow windows): the chat behind it is out of reach until it closes.
+  function side(open, to) {
+    $('#chatSide').classList.toggle('open', open);
+    $('.chat-main').inert = open;
+    $(to || (open ? '#closeSide' : '#openSide')).focus();
+  }
   function autosize() { const ta = $('#chatIn'); if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 180) + 'px' }
   const busy = () => cur && live[cur.id] && live[cur.id].running;
   // The optional local AI (desktop app): [ready?, the line to show]. The server version has no s.local.
@@ -734,18 +745,16 @@ const Chat = (() => {
         }
       }
       if (m.running && !m.content && !m.error) m.error = tr('chat.stoppedUnexpectedly', null, 'The answer stopped unexpectedly.');
+      if (m.offline && !m.fallback) await fallback(m, text);
     } catch (e) {
       if (e.name === 'AbortError') { m.stopped = true; if (!m.content) m.error = tr('chat.stopped', null, 'Stopped.') }
       else if (e.offline || /model_unavailable/.test(e.message)) { m.offline = true; m.error = e.why || tr('chat.modelNotRunning', null, 'The local assistant model isn’t running right now.'); await fallback(m, text) }
-      else m.error = e.message || tr('app.errorGeneric', null, 'Something went wrong.');
+      else m.error = e instanceof TypeError ? tr('chat.connectionLost', null, 'The connection was lost before the answer finished.') : e.message || tr('app.errorGeneric', null, 'Something went wrong.');
     }
     m.running = false; delete m.state;
-    if (m.stopped && m.content) {
-
-      // The `done` event never arrives, so `cited` would be empty and the finished view
-      // would say the answer is unverified. Keep the sources already received.
-      if (m.cited == null && (m.sources || []).length) m.cited = m.sources;
-    }
+    // Stopped or cut off by an error, the `done` event never arrives, so `cited` would be empty and the finished view
+    // would say the answer is unverified. Keep the sources already received.
+    if (m.content && m.cited == null && (m.sources || []).length) m.cited = m.sources;
     live[c.id].running = false;
     c.updated = Date.now(); persist();
     if (cur === c) { updateBot(idx); setBusy(false); scrollEnd(); const t = $('#chatIn'); if (t && matchMedia('(hover:hover)').matches) t.focus({ preventScroll: true }) }
@@ -766,8 +775,8 @@ const Chat = (() => {
     else if (ev.type === 'stopped') m.stopped = true;
   }
   async function fallback(m, q) {
-    try { const d = await api('/api/retrieve?q=' + encodeURIComponent(q) + '&k=8'); m.fallback = d.results.map((r, i) => ({ ...r, key: '' })); if (!m.fallback.length) m.error += tr('chat.fallbackNothing', null, ' The library search also found nothing for this question.') }
-    catch { m.fallback = [] }
+    try { const d = await api('/api/retrieve?q=' + encodeURIComponent([...q].slice(0, 200).join('')) + '&k=8'); m.fallback = d.results.map((r, i) => ({ ...r, key: '' })); if (!m.fallback.length) m.error += tr('chat.fallbackNothing', null, ' The library search also found nothing for this question.') }
+    catch { m.fallback = []; m.error += tr('chat.retrievalFailed', null, ' The library search did not work either.') }
   }
   function refreshLanguage() {
     if (!document.getElementById('chatLog')) return;

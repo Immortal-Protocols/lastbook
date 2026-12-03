@@ -72,9 +72,11 @@ def select(proc, title, end):
         n = combos[0]
     assert n['acc'].queryComponent().grabFocus(), 'the select could not take focus'
     wait_for(lambda: n['acc'].getState().contains(pyatspi.STATE_FOCUSED), 'language select did not take focus')
-    # The chooser has two options. Move directly from the saved/default option
-    # without depending on when WebKitGTK's separate popup is ready for keys.
-    key('Down' if end else 'Up')
+    # English is first and Latin American Spanish is second. Other shipped
+    # locales follow; do not rely on a two-option chooser or the current index.
+    key('Home')
+    if end:
+        key('Down')
 
 
 def press(proc, name):
@@ -161,7 +163,7 @@ def run(tmp):
         wait_text(proc, spanish('setup.settingsTitle'))
         select(proc, spanish('language.label'), False)
         press(proc, spanish('language.save'))
-        wait_text(proc, 'Language saved.')
+        wait_text(proc, i18n_native.lookup('language.saved', 'en'))
         wait_text(proc, 'Library and local AI')
         assert json.loads(path.read_text(encoding='utf-8')) == {'language': 'en'}
         press(proc, 'Back to the library')

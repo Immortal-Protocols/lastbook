@@ -199,7 +199,9 @@ def macos_info_plist_strings(catalogs):
     if not set(MACOS_PERMISSION_KEYS.values()).issubset(catalogs['en']):
         return {}
     resources = {}
-    for locale, catalog in [('en', catalogs['en']), *sorted(catalogs.items())]:
+    for locale, catalog in sorted(catalogs.items()):
+        if locale != 'en' and not any(key in catalog for key in MACOS_PERMISSION_KEYS.values()):
+            continue
         suffix = locale
         entries = [f'{openstep_string(key)} = {openstep_string(catalog.get(message, catalogs["en"][message]))};'
                    for key, message in MACOS_PERMISSION_KEYS.items()]
@@ -237,9 +239,15 @@ def generate(source=SOURCE):
             raise ValueError(f'{path}: {error}') from error
     english = catalogs.pop('en')
     native = json.dumps({'en': english, 'locales': catalogs}, ensure_ascii=False, indent=2, sort_keys=True).encode('utf-8') + b'\n'
+    # Desktop selector support doesn't imply translated Windows installer text.
+    installer_locales = {}
+    for locale, catalogue in catalogs.items():
+        messages = {key: value for key, value in catalogue.items() if key.startswith(INSTALLER_PREFIXES)}
+        if messages:
+            installer_locales[locale] = messages
     installer = {
         'en': {k: v for k, v in english.items() if k.startswith(INSTALLER_PREFIXES)},
-        'locales': {loc: {k: v for k, v in cat.items() if k.startswith(INSTALLER_PREFIXES)} for loc, cat in catalogs.items()},
+        'locales': installer_locales,
     }
     installer_bytes = json.dumps(installer, ensure_ascii=False, indent=2, sort_keys=True).encode('utf-8') + b'\n'
     generated = {
@@ -248,7 +256,7 @@ def generate(source=SOURCE):
         'native': native,
         'installer': installer_bytes,
         'desktop': desktop_entry(english, catalogs),
-        'stub_header': stub_header(english, catalogs),
+        'stub_header': stub_header(english, installer_locales),
     }
     generated.update({'macos/' + name: contents for name, contents in macos_info_plist_strings({'en': english, **catalogs}).items()})
     return generated

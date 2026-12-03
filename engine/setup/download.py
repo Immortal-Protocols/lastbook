@@ -179,10 +179,11 @@ class _StoppableConnection(http.client.HTTPSConnection):
                 return
 
     def connect(self):
-        deadline = time.monotonic() + self.timeout
         err = None
         for family, kind, proto, _, addr in socket.getaddrinfo(self.host, self.port, 0, socket.SOCK_STREAM):
             self._check()
+            deadline = time.monotonic() + self.timeout      # each address its own, as the stock connect gives: a first one
+                                                            # that never answers (IPv6 the network drops) leaves the next its time
             s = socket.socket(family, kind, proto)
             self.sock = s                                   # from here a pause can shut it down
             try:

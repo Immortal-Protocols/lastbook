@@ -388,6 +388,11 @@
   },
   {
    "file": "assistant.py",
+   "string": "That page could not be shown. The file may be damaged or need a password.",
+   "why": "Model-facing tool reply on an unreadable page; it is not rendered as an interface label."
+  },
+  {
+   "file": "assistant.py",
    "string": "That page is not available as an image (only PDF pages within the document can be viewed).",
    "why": "Sent to the local AI model only (system prompt, tool description or tool result); never rendered in the interface. The model answers in the person's language."
   },
@@ -798,6 +803,11 @@
   },
   {
    "file": "engine/setup/install.py",
+   "string": "{Path(lib) / 'pack-manifest.tsv'} does not list {CATALOG.as_posix()}",
+   "why": "Internal pack verification diagnostic containing two machine paths, not an interface label."
+  },
+  {
+   "file": "engine/setup/install.py",
    "string": "{path} does not start with the header path, bytes, sha256",
    "why": "Developer diagnostic: written to the log or raised internally and caught; never shown in a window or page."
   },
@@ -1157,6 +1167,31 @@
    "why": "Search-mode token or stop-word list compared in code; the page shows search.someWords / search.allWords instead."
   },
   {
+   "file": "web/appearance.js",
+   "string": "Appearance: ",
+   "why": "English first-paint fallback before the catalogue loads; the locale-change listener then sets the translated label."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "DOMContentLoaded",
+   "why": "DOM event identifier used to bind the existing appearance controls."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "Dark",
+   "why": "English first-paint fallback before the catalogue loads; the locale-change listener then sets the translated label."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "Light",
+   "why": "English first-paint fallback before the catalogue loads; the locale-change listener then sets the translated label."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "System",
+   "why": "English first-paint fallback before the catalogue loads; the locale-change listener then sets the translated label."
+  },
+  {
    "file": "web/chat.js",
    "string": " GB",
    "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
@@ -1175,6 +1210,11 @@
    "file": "web/map.js",
    "string": "3D",
    "why": "Short button face of the map controls (region shortcut / 3D); the button's accessible name and tooltip are translated (map.terrain3d, map.view3d, map.wholeUs)."
+  },
+  {
+   "file": "web/map.js",
+   "string": "Puerto Rico",
+   "why": "Exact GeoJSON feature name used for coverage matching, not display copy."
   },
   {
    "file": "web/map.js",
@@ -1208,18 +1248,18 @@
   },
   {
    "file": "web/setup.html",
+   "string": "Nederlands",
+   "why": "Language endonym in the selector; retain it in every interface language."
+  },
+  {
+   "file": "web/setup.html",
+   "string": "Tiếng Việt",
+   "why": "Language endonym in the selector; retain it in every interface language."
+  },
+  {
+   "file": "web/setup.html",
    "string": "简体中文",
    "why": "Language picker option written in its own language (autonym) on purpose, so a person can find their language whatever is selected."
-  },
-  {
-   "file": "web/setup.js",
-   "string": " GB",
-   "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
-  },
-  {
-   "file": "web/setup.js",
-   "string": " MB",
-   "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
   },
   {
    "file": "web/setup.js",
@@ -1235,6 +1275,26 @@
    "file": "web/setup.js",
    "string": "LastbookData",
    "why": "File or folder name on disk (LastbookData, Application Support, Start Menu, Uninstall Lastbook.exe); must stay identical in every language."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "No local map",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipMap."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "No street-address search",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipAddresses."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Select a state",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.selectRegion."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "{…} — skip for now",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipAddresses or setup.skipMap."
   }
  ]
 }

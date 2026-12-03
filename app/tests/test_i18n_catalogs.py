@@ -143,6 +143,11 @@ class Catalogues(unittest.TestCase):
         self.assertIn('NSDocumentsFolderUsageDescription', spanish)
         self.assertIn('Lastbook busca en Documentos', spanish)
         self.assertIn('macos/zh-Hans.lproj/InfoPlist.strings', generated)
+        # Web-only Dutch and Vietnamese are preserved but don't advertise translated installer or privacy prompts.
+        self.assertTrue({'nl', 'vi'}.issubset(json.loads(generated['native'])['locales']))
+        self.assertEqual(set(json.loads(generated['installer'])['locales']), {'de', 'es-419', 'zh-Hans'})
+        for locale in ('nl', 'vi'):
+            self.assertNotIn(f'macos/{locale}.lproj/InfoPlist.strings', generated)
         spec = (ROOT / 'packaging' / 'lastbook_macos.spec').read_text(encoding='utf-8')
         self.assertIn("'es-419', 'de', 'zh-Hans'", spec)
         self.assertIn("NATIVE_ENGLISH['native.macosPermission.documents']", spec)
@@ -285,7 +290,6 @@ class GermanWording(unittest.TestCase):
             'videos.row.coalcracker', 'videos.row.corporals', 'videos.row.canterbury', 'videos.row.primitive',
         })
 
-
 class SimplifiedChineseWording(unittest.TestCase):
     """The zh-Hans catalogue keeps the conventions in docs/i18n.md#simplified-chinese-zh-hans."""
 
@@ -324,7 +328,6 @@ class SimplifiedChineseWording(unittest.TestCase):
             'installer.productName', 'installer.companyName',
             'videos.row.coalcracker', 'videos.row.corporals', 'videos.row.canterbury', 'videos.row.primitive',
         })
-
 
 class SpanishWording(unittest.TestCase):
     """The shipped es-419 catalogue keeps the terms docs/i18n.md#sample-locale-wording-es-419 asks for."""
@@ -548,3 +551,77 @@ class NativeInterpolation(unittest.TestCase):
         self.assertIsNone(found)
         self.assertIn('Lastbook no puede guardar en', message)
         self.assertIn('LastbookData', message)
+class DutchWording(unittest.TestCase):
+    """The nl catalogue keeps the conventions in docs/i18n.md#dutch-nl: informal "je" throughout, and different words for
+    Setup (inrichten) and Settings (Instellingen), which "instellen" and "Instellingen" would not give."""
+
+    @classmethod
+    def setUpClass(cls):
+        load = lambda name: json.loads((ROOT / 'translations' / 'desktop' / name).read_text(encoding='utf-8'))
+        cls.en, cls.nl = load('en.json'), load('nl.json')
+        # Plural messages are objects; every form counts.
+        cls.texts = [x for v in cls.nl.values() for x in (v.values() if isinstance(v, dict) else [v])]
+
+    def test_informal_address_only(self):
+        import re
+        everything = ' '.join(self.texts)
+        formal = re.findall(r'\b(u|uw|uzelf)\b', everything, flags=re.IGNORECASE)
+        self.assertEqual(formal, [])
+
+    def test_setup_and_settings_are_different_words(self):
+        self.assertEqual(self.nl['setup.title'], 'Lastbook inrichten')
+        self.assertEqual(self.nl['nav.settings'], 'Instellingen')
+        everything = ' '.join(self.texts).lower()
+        self.assertNotIn('instellen', everything)        # one letter from "instellingen": the screens would blur
+        self.assertIn('Inrichten en Instellingen', self.nl['language.preview'])
+
+    def test_everyday_words_and_formatting(self):
+        self.assertIn('deze computer', self.nl['setup.loading'].lower())
+        self.assertIn('regio', self.nl['setup.chooseIntro'])           # not "staat" or "provincie": any region
+        self.assertIn('zonder internet', self.nl['setup.chooseIntro'])
+        everything = ' '.join(self.texts)
+        self.assertNotIn(' …', everything)                               # no space before an ellipsis in Dutch
+        self.assertNotIn("Video's", everything)                          # the typographic apostrophe, as in English
+        self.assertEqual(self.nl['language.unavailable'], 'De opgeslagen taal is niet beschikbaar. Lastbook gebruikt Engels.')
+
+    def test_no_message_is_left_in_english(self):
+        same = {key for key in self.nl if self.nl[key] == self.en[key]}
+        self.assertLessEqual(same, {'nav.chat', 'nav.video', 'search.filter'})
+
+class VietnameseWording(unittest.TestCase):
+    """The vi catalogue keeps the conventions in docs/i18n.md#vietnamese-vi."""
+
+    @classmethod
+    def setUpClass(cls):
+        load = lambda name: json.loads((ROOT / 'translations' / 'desktop' / name).read_text(encoding='utf-8'))
+        cls.en, cls.vi = load('en.json'), load('vi.json')
+
+    def test_setup_and_settings_are_different_words(self):
+        self.assertEqual(self.vi['nav.settings'], 'Cài đặt')
+        self.assertIn('Thiết lập', self.vi['setup.title'])
+        self.assertNotIn('Cài đặt', self.vi['setup.title'])
+        # Where a sentence names both screens, it names both.
+        self.assertIn('Thiết lập', self.vi['language.preview'])
+        self.assertIn('Cài đặt', self.vi['language.preview'])
+
+    def test_preserves_shipped_vietnamese_coverage(self):
+        shipped = set(Path(__file__).with_name("i18n_vi_shipped_keys.txt").read_text(encoding="utf-8").splitlines())
+        self.assertFalse(shipped - self.vi.keys(), sorted(shipped - self.vi.keys()))
+        self.assertLessEqual(self.vi.keys(), self.en.keys())
+
+    def test_everyday_words_and_formatting(self):
+        self.assertIn('máy tính này', self.vi['setup.loading'])
+        self.assertIn('bản đồ chi tiết', self.vi['setup.chooseIntro'])
+        self.assertIn('không có mạng', self.vi['setup.chooseIntro'])
+        self.assertEqual(self.vi['setup.settingsTitle'], 'Thư viện và AI trên máy')
+        everything = ' '.join(self.vi.values())
+        self.assertNotIn('...', everything)
+        self.assertTrue(self.vi['language.saving'].endswith('…'))
+
+    def test_no_message_is_left_in_english(self):
+        # "Video" is the everyday Vietnamese word too.
+        same = {key for key in self.vi if self.vi[key] == self.en[key]}
+        self.assertLessEqual(same, {'nav.video'})
+
+if __name__ == '__main__':
+    unittest.main()

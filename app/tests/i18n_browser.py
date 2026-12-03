@@ -289,7 +289,7 @@ class Browser(unittest.TestCase):
             expect(page.locator('.s-have .s-row').first).not_to_contain_text('La más grande')
             expect(page.locator('.s-have .s-row').first).to_contain_text('The largest')
             expect(page.get_by_role('button', name='Save language')).to_be_focused()
-            page.evaluate('history.back()')
+            page.go_back(wait_until='commit')
             page.wait_for_url('**/#/guides', wait_until='commit')
             expect(sidebar.get_by_role('link', name='Guides')).to_be_visible()
             expect(page.locator('html')).to_have_attribute('lang', 'en')
@@ -348,6 +348,102 @@ class Browser(unittest.TestCase):
             expect(page.locator('h1')).to_have_text('Copiar para otra persona')
             page.locator('#copyGo').click()
             expect(page.locator('#haveNote')).to_have_text('Lastbook no puede guardar ahí. Elige una unidad en la que puedas escribir.')
+
+    def test_dutch_and_back_to_english_in_both_selectors(self):
+        """Nederlands is offered in Setup and in Settings, and switching from it back to English works in both (#496)."""
+        self.configure_setup()
+        with serve(server.setup_api.SetupServer, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin)
+            select = page.get_by_label('Interface language')
+            self.assertEqual(select.locator('[lang="nl"]').inner_text(), 'Nederlands')
+            select.select_option('nl')
+            page.get_by_role('button', name='Save language').click()
+            expect(page.get_by_role('status')).to_have_text('Taal opgeslagen.')
+            expect(page.locator('h1')).to_have_text('Lastbook inrichten')
+            self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': 'nl'})
+            # The screen's own labels follow, including those drawn after the first render (#496 follow-up).
+            expect(page.locator('#mapBox h2')).to_have_text('Kaart van je regio')
+            expect(page.locator('#mapBox h2 span')).to_have_attribute('lang', 'nl')
+            expect(page.locator('#start')).to_have_text('Kies je regio om verder te gaan')
+            expect(page.locator('.appearance span')).to_have_text('Weergave')
+            page.get_by_label('Taal van de app').select_option('en')
+            page.get_by_role('button', name='Taal opslaan').click()
+            expect(page.get_by_role('status')).to_have_text('Language saved. Restart Lastbook to update its menus.')
+            expect(page.locator('h1')).to_have_text('Set up Lastbook')
+            expect(page.locator('#mapBox h2')).to_have_text('Your local map')
+            expect(page.locator('#start')).to_have_text('Choose your state to continue')
+            expect(page.locator('.appearance span')).to_have_text('Appearance')
+            expect(page.get_by_label('Interface language')).to_have_value('en')
+            self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': 'en'})
+
+        self.language_file.write_text('{"language":"nl"}', encoding='utf-8')
+        self.configure_setup(current=DATA)
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin + '/#/guides')
+            sidebar = page.locator('.side')
+            expect(sidebar.get_by_role('link', name='Gidsen')).to_have_attribute('lang', 'nl')
+            sidebar.get_by_role('link', name='Instellingen').click()
+            expect(page.locator('h1')).to_have_text('Bibliotheek en lokale AI')
+            expect(page.locator('#checkNow')).to_have_text('Nu controleren')
+            expect(page.locator('#copyOut')).to_have_text('Naar een schijf kopiëren…')
+            page.get_by_label('Taal van de app').select_option('en')
+            page.get_by_role('button', name='Taal opslaan').click()
+            expect(page.get_by_role('status')).to_have_text('Language saved. Restart Lastbook to update its menus.')
+            expect(page.locator('h1')).to_have_text('Library and local AI')
+            expect(page.locator('#checkNow')).to_have_text('Check now')
+            expect(page.get_by_label('Interface language')).to_have_value('en')
+            self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': 'en'})
+            page.get_by_role('link', name='Back to the library').click()
+            expect(page.locator('.side').get_by_role('link', name='Guides')).to_be_visible()
+
+    def test_spanish_dutch_and_english_round_trip_in_setup_and_settings(self):
+        def select_language(page, current, target, title, label, selector):
+            label_key, button = {
+                'en': ('Interface language', 'Save language'),
+                'es-419': ('Idioma de la interfaz', 'Guardar idioma'),
+                'nl': ('Taal van de app', 'Taal opslaan'),
+            }[current]
+            page.get_by_label(label_key).select_option(target)
+            page.get_by_role('button', name=button).click()
+            expect(page.locator('h1')).to_have_text(title)
+            expect(page.locator(selector)).to_have_text(label)
+            self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': target})
+
+        self.configure_setup()
+        with serve(server.setup_api.SetupServer, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin)
+            select_language(page, 'en', 'es-419', 'Configuración inicial de Lastbook', 'Tu mapa local', '#mapBox h2')
+            select_language(page, 'es-419', 'nl', 'Lastbook inrichten', 'Kaart van je regio', '#mapBox h2')
+            select_language(page, 'nl', 'en', 'Set up Lastbook', 'Your local map', '#mapBox h2')
+        self.configure_setup(current=DATA)
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin + '/#/guides')
+            page.locator('.side').get_by_role('link', name='Settings').click()
+            select_language(page, 'en', 'es-419', 'Biblioteca e IA local', 'Revisar ahora', '#checkNow')
+            select_language(page, 'es-419', 'nl', 'Bibliotheek en lokale AI', 'Nu controleren', '#checkNow')
+            select_language(page, 'nl', 'en', 'Library and local AI', 'Check now', '#checkNow')
+
+    def test_compact_appearance_keeps_dark_when_the_language_changes(self):
+        self.configure_setup(current=DATA)
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin + '/ui/setup.html#manage')
+            page.locator('.s-appearance [data-appearance]').select_option('dark')
+            page.get_by_label('Interface language').select_option('es-419')
+            page.get_by_role('button', name='Save language').click()
+            expect(page.locator('.s-appearance [data-appearance] optgroup')).to_have_attribute('label', 'Apariencia')
+            expect(page.locator('.s-appearance [data-appearance]')).to_have_value('dark')
+            page.set_viewport_size({'width': 390, 'height': 780})
+            page.goto(origin + '/#/guides')
+            compact = page.locator('.top-appearance select')
+            expect(compact).to_have_value('dark')
+            expect(compact).to_have_attribute('aria-label', 'Apariencia: Oscuro')
+            page.goto(origin + '/ui/setup.html#manage')
+            page.get_by_label('Idioma de la interfaz').select_option('en')
+            page.get_by_role('button', name='Guardar idioma').click()
+            expect(page.locator('html')).to_have_attribute('lang', 'en')
+            page.goto(origin + '/#/guides')
+            expect(compact).to_have_value('dark')
+            expect(compact).to_have_attribute('aria-label', 'Appearance: Dark')
 
     def test_setup_polling_and_a_completed_action_preserve_the_selector(self):
         setup = self.configure_setup()
@@ -635,7 +731,7 @@ class Browser(unittest.TestCase):
         cases = [
             ('es-419', 'Small', 'Biblioteca Small'),
             ('en', 'Small', 'Small library'),
-            ('es-419', 'Library', 'Library'),
+            ('es-419', 'Library', 'Biblioteca'),
             ('en', 'Medical library', 'Medical library'),
             ('es-419', None, 'Biblioteca'),
             ('en', None, 'Library'),
@@ -681,10 +777,24 @@ class Browser(unittest.TestCase):
 
             page.go_back(wait_until='commit')
             expect(page.locator('.side').get_by_role('link', name='Guides')).to_be_visible()
-            self.assertTrue(page.evaluate('window.bfcacheRestored'))
             expect(page.locator('html')).to_have_attribute('lang', 'en')
             expect(page.locator('.need[href="#/t/hurt"] small')).to_have_text(
                 'First aid for bleeding, burns, breathing, injuries and sudden illness')
+
+            # Back may reload the page instead of restoring it from the cache. Test the
+            # persisted pageshow handler explicitly as well, without navigating the document.
+            self.language_file.write_text(json.dumps({'language': 'es-419'}), encoding='utf-8')
+            page.reload()
+            description = page.locator('.need[href="#/t/hurt"] small')
+            expect(description).to_have_text(
+                'Primeros auxilios para hemorragias, quemaduras, problemas respiratorios, lesiones y enfermedades repentinas')
+            page.evaluate('window.guideDocument = true')
+            self.language_file.write_text(json.dumps({'language': 'en'}), encoding='utf-8')
+            page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))")
+            expect(page.locator('html')).to_have_attribute('lang', 'en')
+            expect(description).to_have_text('First aid for bleeding, burns, breathing, injuries and sudden illness')
+            self.assertTrue(page.evaluate('window.guideDocument'))
+
 
     def test_map_cluster_error_messages_keep_the_resolved_locale(self):
         self.configure_setup(current=DATA)
@@ -896,6 +1006,93 @@ class Browser(unittest.TestCase):
             expect(page.locator('#vrows .sec-head h2 span[lang="es-419"]')).to_have_text(
                 ['Salud y primeros auxilios', 'Coalcracker Bushcraft'])
             expect(page.locator('#vrows .sec-head .sub span[lang="es-419"]')).to_have_text('Canal de aficionados')
+
+    def test_map_dynamic_english_fallbacks_keep_their_language(self):
+        self.configure_setup(current=DATA)
+        self.language_file.write_text('{"language":"de"}', encoding='utf-8')
+        info = {'layers': ['hospital'], 'bounds': [-125, 24, -66, 50], 'datasets': [],
+                'version': 'test', 'national': None, 'aerial': False, 'contours': False}
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.route('**/api/map/info', lambda route: route.fulfill(
+                status=200, content_type='application/json', body=json.dumps(info)))
+            page.route('**/api/map/pins*', lambda route: route.fulfill(
+                status=200, content_type='application/json', body=json.dumps({'points': [], 'truncated': False})))
+            page.route('**/api/map/near*', lambda route: route.fulfill(
+                status=200, content_type='application/json', body='[]'))
+            page.route('**/api/places*', lambda route: route.fulfill(
+                status=200, content_type='application/json', body='[]'))
+            page.goto(origin + '/#/map')
+            expect(page.locator('.maptools h2').first).to_have_text('Am nächsten zur Kartenmitte')
+            expect(page.locator('#mstatus span[lang="en"]')).to_have_text(
+                'Nothing from your layers in this view — zoom out or turn on more layers.')
+            expect(page.locator('#near span[lang="en"]')).to_have_text(
+                'Nothing from your layers within about 100 miles of the map center.')
+            page.get_by_label('Find an address, town, ZIP code or place').fill('123 Main Street')
+            page.get_by_label('Find an address, town, ZIP code or place').press('Enter')
+            expect(page.locator('#pres span[lang="en"]')).to_have_text([
+                'Address not found in your offline data. Check the house number and street.',
+                'Add your state’s address search.'])
+            picker = page.get_by_label('Find an address, town, ZIP code or place')
+            picker.fill('Exampleton')
+            picker.press('Enter')
+            expect(page.locator('#pres span[lang="en"]')).to_have_text(
+                ['No place by that name in the saved gazetteers. Try a town, county or 5-digit ZIP.'])
+            expect(page.locator('#pres a')).to_have_count(0)
+
+    def test_map_truncated_status_tags_an_english_fallback_fragment(self):
+        self.configure_setup(current=DATA)
+        self.language_file.write_text('{"language":"de"}', encoding='utf-8')
+        info = {'layers': ['hospital'], 'bounds': [-125, 24, -66, 50], 'datasets': [],
+                'version': 'test', 'national': None, 'aerial': False, 'contours': False}
+        points = {'points': [{'lat': 39, 'lon': -98, 'count': 1, 'kinds': {'hospital': 1}, 'cls': 'hospital'}],
+                  'truncated': True}
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.route('**/api/map/info', lambda route: route.fulfill(
+                status=200, content_type='application/json', body=json.dumps(info)))
+            page.route('**/api/map/pins*', lambda route: route.fulfill(
+                status=200, content_type='application/json', body=json.dumps(points)))
+            page.route('**/api/map/near*', lambda route: route.fulfill(
+                status=200, content_type='application/json', body='[]'))
+            page.goto(origin + '/#/map')
+            page.evaluate("""() => {
+                const real = window.LastbookI18n;
+                window.LastbookI18n = {
+                    ...real,
+                    resolve(key, params) {
+                        if (key === 'map.placesInView')
+                            return { text: `${params.count} Orte in Ansicht${params.extra}`, locale: 'de' };
+                        if (key === 'map.cappedPlacesInView')
+                            return { text: ' (busiest shown — zoom in for all)', locale: 'en' };
+                        return real.resolve(key, params);
+                    }
+                };
+            }""")
+            page.locator('#zin').click()
+            expect(page.locator('#mstatus span[lang="de"]')).to_have_text('1 Orte in Ansicht')
+            expect(page.locator('#mstatus span[lang="en"]')).to_have_text(' (busiest shown — zoom in for all)')
+
+
+    def test_chat_empty_state_and_citation_name_use_resolved_catalogue_locale(self):
+        self.configure_setup(current=DATA)
+        self.language_file.write_text('{"language":"de"}', encoding='utf-8')
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.goto(origin + '/#/ask')
+            expect(page.locator('#csList li.muted.small span[lang="en"]')).to_have_text('No chats yet.')
+
+        self.language_file.write_text('{"language":"es-419"}', encoding='utf-8')
+        chat = {'id': 'source-title-chat', 'title': 'Question', 'updated': '2026-11-17T12:00:00Z',
+                'messages': [{'role': 'user', 'content': 'Question'}, {'role': 'assistant', 'content': 'Answer [S1] [S2].',
+                              'cited': [{'key': 'S1', 'kind': 'page', 'doc_id': 'manual', 'title': 'Manual'},
+                                        {'key': 'S2', 'kind': 'video', 'doc_id': 'video', 'title': 'Video', 't': 12}], 'steps': []}]}
+        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
+            page.add_init_script("localStorage.setItem('sg.chats', " + json.dumps(json.dumps([chat])) + ");")
+            page.goto(origin + '/#/ask/source-title-chat')
+            expect(page.locator('.cite').first).to_have_attribute('title', 'Fuente S1')
+            expect(page.locator('.cite').first).to_have_attribute('lang', 'es-419')
+            expect(page.locator('.srcfilter button')).to_have_text(['Todas 2', 'Páginas 1', 'Videos 1'])
+            expect(page.locator('.srcfilter button span[lang="es-419"]')).to_have_count(3)
+
+
 
     def test_early_saved_language_hint_updates_meta_description(self):
         self.configure_setup(current=DATA)
@@ -1493,25 +1690,6 @@ class Browser(unittest.TestCase):
             page.goto(origin + '/#/ask?about=topic:water')
             expect(page.locator('.starter').first).to_have_text('¿Qué debería hacer primero?')
 
-    def test_chat_empty_state_and_citation_name_use_resolved_catalogue_locale(self):
-        self.configure_setup(current=DATA)
-        self.language_file.write_text('{"language":"de"}', encoding='utf-8')
-        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
-            page.goto(origin + '/#/ask')
-            expect(page.locator('#csList li.muted.small span[lang="en"]')).to_have_text('No chats yet.')
-
-        self.language_file.write_text('{"language":"es-419"}', encoding='utf-8')
-        chat = {'id': 'source-title-chat', 'title': 'Question', 'updated': '2026-11-17T12:00:00Z',
-                'messages': [{'role': 'user', 'content': 'Question'}, {'role': 'assistant', 'content': 'Answer [S1] [S2].',
-                              'cited': [{'key': 'S1', 'kind': 'page', 'doc_id': 'manual', 'title': 'Manual'},
-                                        {'key': 'S2', 'kind': 'video', 'doc_id': 'video', 'title': 'Video', 't': 12}], 'steps': []}]}
-        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
-            page.add_init_script("localStorage.setItem('sg.chats', " + json.dumps(json.dumps([chat])) + ");")
-            page.goto(origin + '/#/ask/source-title-chat')
-            expect(page.locator('.cite').first).to_have_attribute('title', 'Fuente S1')
-            expect(page.locator('.cite').first).to_have_attribute('lang', 'es-419')
-            expect(page.locator('.srcfilter button')).to_have_text(['Todas 2', 'Páginas 1', 'Videos 1'])
-            expect(page.locator('.srcfilter button span[lang="es-419"]')).to_have_count(3)
 
     def test_empty_chat_list_tags_the_english_fallback(self):
         self.configure_setup(current=DATA)
@@ -1580,63 +1758,7 @@ class Browser(unittest.TestCase):
             expect(page.locator('#sendBtn')).not_to_have_class('sendbtn stop')
             expect(page.locator('#sendBtn')).to_have_accessible_name('Enviar')
 
-    def test_map_dynamic_english_fallbacks_keep_their_language(self):
-        self.configure_setup(current=DATA)
-        self.language_file.write_text('{"language":"de"}', encoding='utf-8')
-        info = {'layers': ['hospital'], 'bounds': [-125, 24, -66, 50], 'datasets': [],
-                'version': 'test', 'national': None, 'aerial': False, 'contours': False}
-        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
-            page.route('**/api/map/info', lambda route: route.fulfill(
-                status=200, content_type='application/json', body=json.dumps(info)))
-            page.route('**/api/map/pins*', lambda route: route.fulfill(
-                status=200, content_type='application/json', body=json.dumps({'points': [], 'truncated': False})))
-            page.route('**/api/map/near*', lambda route: route.fulfill(
-                status=200, content_type='application/json', body='[]'))
-            page.route('**/api/places*', lambda route: route.fulfill(
-                status=200, content_type='application/json', body='[]'))
-            page.goto(origin + '/#/map')
-            expect(page.locator('.maptools h2').first).to_have_text('Am nächsten zur Kartenmitte')
-            expect(page.locator('#mstatus span[lang="en"]')).to_have_text(
-                'Nothing from your layers in this view — zoom out or turn on more layers.')
-            expect(page.locator('#near span[lang="en"]')).to_have_text(
-                'Nothing from your layers within about 100 miles of the map center.')
-            page.get_by_label('Find an address, town, ZIP code or place').fill('123 Main Street')
-            page.get_by_label('Find an address, town, ZIP code or place').press('Enter')
-            expect(page.locator('#pres span[lang="en"]')).to_have_text([
-                'Address not found in your offline data. Check the house number and street.',
-                'Add your state’s address search.'])
 
-    def test_map_truncated_status_tags_an_english_fallback_fragment(self):
-        self.configure_setup(current=DATA)
-        self.language_file.write_text('{"language":"de"}', encoding='utf-8')
-        info = {'layers': ['hospital'], 'bounds': [-125, 24, -66, 50], 'datasets': [],
-                'version': 'test', 'national': None, 'aerial': False, 'contours': False}
-        points = {'points': [{'lat': 39, 'lon': -98, 'count': 1, 'kinds': {'hospital': 1}, 'cls': 'hospital'}],
-                  'truncated': True}
-        with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
-            page.route('**/api/map/info', lambda route: route.fulfill(
-                status=200, content_type='application/json', body=json.dumps(info)))
-            page.route('**/api/map/pins*', lambda route: route.fulfill(
-                status=200, content_type='application/json', body=json.dumps(points)))
-            page.route('**/api/map/near*', lambda route: route.fulfill(
-                status=200, content_type='application/json', body='[]'))
-            page.goto(origin + '/#/map')
-            page.evaluate("""() => {
-                const real = window.LastbookI18n;
-                window.LastbookI18n = {
-                    ...real,
-                    resolve(key, params) {
-                        if (key === 'map.placesInView')
-                            return { text: `${params.count} Orte in Ansicht${params.extra}`, locale: 'de' };
-                        if (key === 'map.cappedPlacesInView')
-                            return { text: ' (busiest shown — zoom in for all)', locale: 'en' };
-                        return real.resolve(key, params);
-                    }
-                };
-            }""")
-            page.locator('#zin').click()
-            expect(page.locator('#mstatus span[lang="de"]')).to_have_text('1 Orte in Ansicht')
-            expect(page.locator('#mstatus span[lang="en"]')).to_have_text(' (busiest shown — zoom in for all)')
 
     def test_nearby_distance_fragment_uses_catalogue_locale(self):
         self.configure_setup(current=DATA)

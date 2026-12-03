@@ -242,9 +242,11 @@ class Checker(unittest.TestCase):
                 self.assertEqual(latest_checked_date(now), day)
 
     def test_a_number_that_is_not_a_number_fails(self):
+        # general=None: "911" is the fixture's own general number, so a rejected number would otherwise make the
+        # general check fail too and the assertion would pass on that instead of on the number's format.
         for n in ('', 'call 911', '9-1-1', '911.', None, 911):
             with self.subTest(n):
-                self.assertTrue(self.bad(s_number=n))
+                self.assertTrue(self.bad(s_number=n, general=None))
         self.assertFalse(self.bad(s_number='+56 2 2635 3800', general=None))
         self.assertFalse(self.bad(s_number='*4141', general=None))
 
@@ -276,6 +278,11 @@ class Checker(unittest.TestCase):
     def test_the_file_name_must_match_the_code(self):
         self.assertTrue(problems(self.GOOD, 'zz.json', latest=date(2026, 11, 22)))
         self.assertTrue(problems(self.GOOD, 'YY.json', latest=date(2026, 11, 22)))
+        # Code made to match the name, so only the name's own format can fail: "zz" is not two capitals. Without this
+        # case the rule above is never tested alone: a lowercase or odd name always fails on the code mismatch too.
+        lower = copy.deepcopy(self.GOOD)
+        lower['code'] = 'zz'
+        self.assertTrue(problems(lower, 'zz.json', latest=date(2026, 11, 22)))
 
     def test_general_must_be_a_listed_number(self):
         self.assertTrue(self.bad(general='112'))

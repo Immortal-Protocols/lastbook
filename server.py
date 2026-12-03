@@ -169,8 +169,9 @@ def year_of(r):
     return m.group(0) if m else None
 
 
-def public(r, full=False):
-    """The fields the front end needs, with friendly labels. Never includes local auth or worker state."""
+def public(r, full=False, cat=None):
+    """The fields the front end needs, with friendly labels. Never includes local auth or worker state.
+    cat: the catalog, when the caller already has it, so a list of many videos checks its file once, not once a video."""
     if not r:
         return None
     t, _ = trust(r)
@@ -179,9 +180,10 @@ def public(r, full=False):
            'pages': r.get('pages') or r.get('slides'), 'duration': r.get('duration'), 'year': year_of(r),
            'trust': t, 'trustKey': trust_key(t), 'bytes': r.get('bytes')}
     if r['kind'] == 'video':
-        tx = catalog()['video_tx'].get(r['path'])
+        cat = cat or catalog()
+        tx = cat['video_tx'].get(r['path'])
         out['transcript'] = bool(tx or r.get('captions'))
-        th = catalog()['thumbs'].get(r['path'])
+        th = cat['thumbs'].get(r['path'])
         out['thumb'] = th if th and (LIB / th).is_file() else None
     if (r.get('searchability') or '').startswith('image-only'):
         out['imageOnly'] = True
@@ -553,52 +555,56 @@ def vrow_of(r):
     return 'courses'
 
 
-def vcard(r):
-    p = public(r)
+def vcard(r, cat):
+    p = public(r, cat=cat)
     return {k: p.get(k) for k in ('id', 'title', 'publisher', 'duration', 'thumb', 'transcript', 'trust', 'year')}
 
 
-def vsort(r):
+def vsort(r, cat):
     t = trust(r)[1]
-    return (-t, not catalog()['video_tx'].get(r['path']) and not r.get('captions'), not catalog()['thumbs'].get(r['path']), r['title'])
+    return (-t, not cat['video_tx'].get(r['path']) and not r.get('captions'), not cat['thumbs'].get(r['path']), r['title'])
 
 
-def guide_videos():
+def guide_videos(cat):
     out, seen = [], set()
     for t in topics():
         items = [i for c in t.get('choices', []) for i in c.get('read', [])] + t.get('learn', []) + t.get('prepare', []) + \
             [i for st in t.get('route', []) for i in st.get('read', [])]
         for i in items:
-            r = catalog()['by_id'].get(i.get('doc') or '')
+            r = cat['by_id'].get(i.get('doc') or '')
             if r and r['kind'] == 'video' and r['id'] not in seen:
                 seen.add(r['id'])
-                out.append(dict(vcard(r), guide=t['id'], guideTitle=t.get('title')))
+                out.append(dict(vcard(r, cat), guide=t['id'], guideTitle=t.get('title')))
     return out
 
 
 def videos_home():
-    rows = {}
-    for r in catalog()['by_id'].values():
+    cat, rows = catalog(), {}
+    for r in cat['by_id'].values():
         if r['kind'] == 'video':
             rows.setdefault(vrow_of(r), []).append(r)
-    res = [{'id': 'guides', 'title': VROW_SPECIAL['guides'][1], 'note': VROW_NOTE['guides'], 'count': len(guide_videos()), 'items': guide_videos()[:16]}]
+    guides = guide_videos(cat)
+    res = [{'id': 'guides', 'title': VROW_SPECIAL['guides'][1], 'note': VROW_NOTE['guides'], 'count': len(guides), 'items': guides[:16]}]
     for vid, _key, title, _ in VROWS:
-        rs = sorted(rows.get(vid, []), key=vsort)
+        rs = sorted(rows.get(vid, []), key=lambda r: vsort(r, cat))
         if VROW_NOTES.get(vid, ('',))[0] in ('videos.rowNote.hobbyist', 'videos.rowNote.primitive'):
             rs.sort(key=lambda r: r.get('upload_date') or '', reverse=True)  # channels: newest first, not A–Z
         if rs:
-            res.append({'id': vid, 'title': title, 'note': VROW_NOTE.get(vid), 'count': len(rs), 'items': [vcard(r) for r in rs[:16]]})
+            res.append({'id': vid, 'title': title, 'note': VROW_NOTE.get(vid), 'count': len(rs), 'items': [vcard(r, cat) for r in rs[:16]]})
     return res
 
 
 def videos_list(row, q='', length='', sort='', offset=0, limit=48):
+    cat = catalog()
     if row == 'guides':
-        rs = [catalog()['by_id'][v['id']] for v in guide_videos()]
+        rs = [cat['by_id'][v['id']] for v in guide_videos(cat)]
     else:
         rs = [r for r in catalog()['by_id'].values() if r['kind'] == 'video' and (row in ('', 'all') or vrow_of(r) == row)]
     if q:
-        words = q.lower().split()
-        rs = [r for r in rs if all(w in (r['title'] + ' ' + r.get('publisher', '')).lower() for w in words)]
+        # the words as typed, or as the search reads them: no stop words, a plural finds its singular, a few other words
+        words, (_, groups) = q.lower().split(), query_groups(q)
+        text = lambda r: (r['title'] + ' ' + r.get('publisher', '')).lower()
+        rs = [r for r in rs if all(w in text(r) for w in words) or all(any(w in text(r) for w in g) for g in groups)]
     d = lambda r: r.get('duration') or 0
     if length == 'short':
         rs = [r for r in rs if d(r) and d(r) < 600]
@@ -613,23 +619,24 @@ def videos_list(row, q='', length='', sort='', offset=0, limit=48):
     elif sort == 'az':
         rs.sort(key=lambda r: r['title'].lower())
     elif row != 'guides':
-        rs.sort(key=vsort)
+        rs.sort(key=lambda r: vsort(r, cat))
     title = {v[0]: v[2] for v in VROWS}.get(row) or VROW_SPECIAL['guides' if row == 'guides' else 'all'][1]
-    return {'title': title, 'note': VROW_NOTE.get(row), 'total': len(rs), 'items': [vcard(r) for r in rs[offset:offset + limit]],
+    return {'title': title, 'note': VROW_NOTE.get(row), 'total': len(rs), 'items': [vcard(r, cat) for r in rs[offset:offset + limit]],
             'more': len(rs) > offset + limit}
 
 
 def videos_related(vid, limit=12):
-    v = catalog()['by_id'].get(vid)
+    cat = catalog()
+    v = cat['by_id'].get(vid)
     if not v:
         return []
     row = vrow_of(v)
-    same_pub = [r for r in catalog()['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and r.get('publisher') == v.get('publisher')]
-    same_row = [r for r in catalog()['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and vrow_of(r) == row and r.get('publisher') != v.get('publisher')]
+    same_pub = [r for r in cat['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and r.get('publisher') == v.get('publisher')]
+    same_row = [r for r in cat['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and vrow_of(r) == row and r.get('publisher') != v.get('publisher')]
     words = set(w for w in re.findall(r'[a-z]{4,}', v['title'].lower()))
     score = lambda r: -len(words & set(re.findall(r'[a-z]{4,}', r['title'].lower())))
-    out = sorted(same_row, key=lambda r: (score(r), vsort(r)))[:limit // 2] + sorted(same_pub, key=lambda r: (score(r), r['title']))[:limit]
-    return [vcard(r) for r in out[:limit]]
+    out = sorted(same_row, key=lambda r: (score(r), vsort(r, cat)))[:limit // 2] + sorted(same_pub, key=lambda r: (score(r), r['title']))[:limit]
+    return [vcard(r, cat) for r in out[:limit]]
 
 
 def prewarm_previews():

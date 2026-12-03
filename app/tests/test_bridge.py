@@ -4,7 +4,7 @@
   PYTHONDONTWRITEBYTECODE=1 <venv python> -B app/tests/test_bridge.py [-v]
 
 Uses the made-up library in derived/app-build/testdata (no model) and a stub for chat. Never packaged."""
-import faulthandler, hashlib, io, json, os, shutil, socket, statistics, subprocess, sys, tempfile, threading, time, types, unittest
+import faulthandler, hashlib, importlib.util, io, json, os, shutil, socket, statistics, subprocess, sys, tempfile, threading, time, types, unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import mock
@@ -24,6 +24,10 @@ sys.modules['onnxruntime'] = None                          # importing it now ra
 
 import server, assistant, retrieval  # noqa: E402
 import bridge as B  # noqa: E402
+
+# looked up after `import server`, which puts the Mac's own copy of pypdfium2 on the path
+needs_pdfium = unittest.skipUnless(importlib.util.find_spec('pypdfium2'), 'needs pypdfium2')
+needs_numpy = unittest.skipUnless(importlib.util.find_spec('numpy'), 'needs NumPy')
 
 LISTENS = []
 _real_listen = socket.socket.listen
@@ -252,6 +256,17 @@ class Both:
         file, b, key = self.language_bridge()
         self.assertEqual(call(b, 'POST', B.ui_language.ROUTE, key, b'{"language":"de"}').status, 200)
         self.assertEqual(json.loads(file.read_bytes()), {'language': 'de'})
+
+    def test_dutch_can_be_saved(self):
+        file, b, key = self.language_bridge()
+        self.assertEqual(call(b, 'POST', B.ui_language.ROUTE, key, b'{"language":"nl"}').status, 200)
+        self.assertEqual(json.loads(file.read_bytes()), {'language': 'nl'})
+        self.assertEqual(json.loads(call(b, 'GET', B.ui_language.ROUTE, key).body), {'language': 'nl'})
+
+    def test_vietnamese_can_be_saved(self):
+        file, b, key = self.language_bridge()
+        self.assertEqual(call(b, 'POST', B.ui_language.ROUTE, key, b'{"language":"vi"}').status, 200)
+        self.assertEqual(json.loads(file.read_bytes()), {'language': 'vi'})
 
     def test_language_rejects_invalid_bodies_and_paths(self):
         file, b, key = self.language_bridge()
@@ -530,6 +545,7 @@ class Both:
             path.write_bytes(fixture_pdf())
         return '/documents/real.pdf'
 
+    @needs_pdfium
     def test_pdf_file_is_never_handed_over(self):
         p = self.real_pdf()
         for rng in (None, 'bytes=0-99', 'bytes=-500', 'bytes=0-'):
@@ -541,6 +557,7 @@ class Both:
             self.assertTrue(r.hs['content-security-policy'].startswith('sandbox allow-scripts;'))
             self.assertIn("script-src 'none'", r.hs['content-security-policy'])
 
+    @needs_pdfium
     def test_pdf_viewer_lists_pages_and_runs_nothing(self):
         b = self.get(self.real_pdf()).body
         self.assertEqual(b.count(b'class="p"'), 3)
@@ -553,6 +570,8 @@ class Both:
         for u in (o + '/documents/a.pdf?pdf-page=3', o + '/documents/a.html', o + '/documents/a.html?x=.pdf', o + '/documents/a.html#.pdf', o + '/', o + '/api/a.pdf', 'https://e.example/a.pdf'):
             self.assertFalse(self.b.is_pdf_viewer(u), u)
 
+    @needs_pdfium
+    @needs_numpy   # the page picture is made from bitmap.to_numpy()
     def test_pdf_page_is_a_picture(self):
         r = self.get(self.real_pdf() + '?pdf-page=2')
         self.assertEqual(r.status, 200)
@@ -578,6 +597,7 @@ class Both:
         self.assertEqual(r.status, 404)
         self.assertEqual(r.body, B.PDF_NOTICE)
 
+    @needs_pdfium
     def test_pdf_head(self):
         r = call(self.b, 'HEAD', self.real_pdf())
         self.assertEqual(r.status, 200)
@@ -1793,10 +1813,12 @@ class WholeProcess(unittest.TestCase):
 
 def run_node(script, origin, key, poll):
     node = shutil.which('node') or '/Users/you/.local/bin/node'
+    if not os.path.exists(node):
+        raise unittest.SkipTest('needs Node')
     p = DATA / 'tmp-top-script.js'
-    p.write_text(script)
+    p.write_text(script, encoding='utf-8')
     try:
-        r = subprocess.run([node, str(HERE / 'top_script_test.mjs'), str(p), origin, key, str(poll)], capture_output=True, text=True, timeout=30)
+        r = subprocess.run([node, str(HERE / 'top_script_test.mjs'), str(p), origin, key, str(poll)], capture_output=True, text=True, encoding='utf-8', timeout=30)
     finally:
         os.unlink(p)
     if r.returncode:

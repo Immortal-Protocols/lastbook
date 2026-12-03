@@ -234,6 +234,70 @@ class SearchPathIntegration(unittest.TestCase):
             ranked[:], 'fire equipment', 8, cat)
         self.assertEqual(result, ranked)
 
+    def _guideline_ranking(self, guideline_passage, extra=None):
+        """Twelve precise hits, then one passage of a general first-aid guideline."""
+        cat = {'by_id': {f'precise-{i}': {'title': f'Winter storm guide {i}'}
+                         for i in range(12)}}
+        cat['by_id']['ifrc'] = {'title': 'International First Aid Resuscitation and Education Guidelines 2025'}
+        cat['by_id'].update(extra or {})
+        ranked = [(1.0 - i * .01, (f'precise-{i}', 1, None), {})
+                  for i in range(12)]
+        ranked.append((.1, ('ifrc', 463, None), {}))
+        text = {('ifrc', 463, None): {'excerpt': guideline_passage}}
+        return cat, ranked, text
+
+    def test_guideline_passage_is_promoted_for_hypothermia(self):
+        # Medium pack: no hypothermia first-aid title, only a guideline chapter.
+        cat, ranked, text = self._guideline_ranking(
+            'For all cases of hypothermia, the first aid provider should access emergency medical care')
+        result = assistant.promote_emergency_first_aid(
+            ranked, 'light a fire to keep him warm with hypothermia', 8, cat, text)
+        self.assertEqual(result[7][1], ('ifrc', 463, None))
+        self.assertEqual([r[1][0] for r in result[:7]],
+                         [f'precise-{i}' for i in range(7)])
+        self.assertEqual(ranked[12][1][0], 'ifrc')  # input not mutated
+
+    def test_guideline_passage_is_promoted_for_carbon_monoxide(self):
+        cat, ranked, text = self._guideline_ranking(
+            'Frequent sources of carbon monoxide are gas combustion engines, fires, furnaces')
+        result = assistant.promote_emergency_first_aid(
+            ranked, 'carbon monoxide from making a fire in the tent', 8, cat, text)
+        self.assertEqual(result[7][1], ('ifrc', 463, None))
+
+    def test_guideline_passage_about_another_emergency_is_not_promoted(self):
+        cat, ranked, text = self._guideline_ranking('Cool the burn with running water')
+        self.assertEqual(assistant.promote_emergency_first_aid(
+            ranked, 'light a fire to keep him warm with hypothermia', 8, cat, text), ranked)
+
+    def test_non_first_aid_passage_is_not_promoted(self):
+        cat, ranked, text = self._guideline_ranking('hypothermia')
+        cat['by_id']['ifrc'] = {'title': 'Winter camping stories'}
+        self.assertEqual(assistant.promote_emergency_first_aid(
+            ranked, 'hypothermia rescue', 8, cat, text), ranked)
+
+    def test_emergency_communications_passage_is_not_promoted(self):
+        # Medium pack: a civil-defence journal on emergency communications
+        # mentions carbon monoxide, but is not first-aid guidance.
+        cat, ranked, text = self._guideline_ranking('generators produce carbon monoxide')
+        cat['by_id']['ifrc'] = {'title': 'Journal of Civil Defense, "Emergency Communications"'}
+        self.assertEqual(assistant.promote_emergency_first_aid(
+            ranked, 'carbon monoxide from making a fire in the tent', 8, cat, text), ranked)
+
+    def test_title_guide_is_preferred_over_guideline_passage(self):
+        cat, ranked, text = self._guideline_ranking(
+            'hypothermia: actively warm the person',
+            {'cold': {'title': 'Cold Exposure First Aid'}})
+        ranked.append((.05, ('cold', 1, None), {}))
+        result = assistant.promote_emergency_first_aid(
+            ranked, 'hypothermia rescue', 8, cat, text)
+        self.assertEqual(result[7][1][0], 'cold')
+        self.assertNotIn('ifrc', [r[1][0] for r in result[:8]])
+
+    def test_ordinary_query_ignores_guideline_passage(self):
+        cat, ranked, text = self._guideline_ranking('hypothermia')
+        self.assertEqual(assistant.promote_emergency_first_aid(
+            ranked, 'how do i light a fire', 8, cat, text), ranked)
+
     def test_auxiliary_query_failure_preserves_strict_results(self):
         original = server.emergency_fts_expr
         with patch.object(server, 'emergency_fts_expr', return_value='invalid:fts:expression'):

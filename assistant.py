@@ -136,8 +136,21 @@ EMERGENCY_TITLE_ALIASES = (
 )
 
 
-def promote_emergency_first_aid(out, q, k, cat):
-    """Promote at most one matching emergency guide into the top-k window."""
+FIRST_AID_SOURCE = re.compile(r'first[ -]?aid|resuscitat|emergency', re.I)
+# Stricter for the passage fallback: "emergency" alone also matches titles such
+# as "Emergency Communications", whose pages may mention an emergency in passing.
+FIRST_AID_GUIDE = re.compile(r'first[ -]?aid|resuscitat|emergency (?:care|medic)', re.I)
+
+
+def promote_emergency_first_aid(out, q, k, cat, text=None):
+    """Promote at most one matching emergency guide into the top-k window.
+
+    First choice: a first-aid guide whose title names the emergency.  If the
+    library has none, fall back to a passage from a first-aid source whose
+    text names the emergency (for example the hypothermia chapter of a general
+    first-aid guideline).  text maps a result key to its passage, as built in
+    hybrid(); without it only the title rule applies.
+    """
     if k <= 0 or not S.emergency_fts_expr(q):
         return out
     cleaned = re.sub(r'\bdrown(?:s|ed|ing)?\s+out\b', '', q, flags=re.I)
@@ -146,21 +159,33 @@ def promote_emergency_first_aid(out, q, k, cat):
     if not title_patterns:
         return out
 
-    def first_aid_candidate(item):
-        d = item[1][0]
-        r = cat['by_id'].get(d)
-        if not r:
-            return False
-        title = r['title']
-        return (bool(re.search(r'first[ -]?aid|resuscitat|emergency', title, re.I))
-                and any(re.search(rx, title, re.I) for rx in title_patterns))
+    def names_emergency(value):
+        return any(re.search(rx, value or '', re.I) for rx in title_patterns)
 
-    if not any(first_aid_candidate(item) for item in out[:k]):
-        candidate = next((item for item in out[k:] if first_aid_candidate(item)), None)
+    def source_title(item):
+        r = cat['by_id'].get(item[1][0])
+        return r['title'] if r else None
+
+    def title_candidate(item):
+        title = source_title(item)
+        return bool(title and FIRST_AID_SOURCE.search(title) and names_emergency(title))
+
+    def passage_candidate(item):
+        title = source_title(item)
+        if not title or not FIRST_AID_GUIDE.search(title):
+            return False
+        passage = (text or {}).get(item[1], {}).get('excerpt') or item[2].get('excerpt')
+        return names_emergency(passage)
+
+    for candidate_rule in (title_candidate, passage_candidate):
+        if any(candidate_rule(item) for item in out[:k]):
+            return out
+        candidate = next((item for item in out[k:] if candidate_rule(item)), None)
         if candidate is not None:
             out = list(out)
             out.remove(candidate)
             out.insert(k - 1, candidate)
+            return out
     return out
 
 
@@ -214,7 +239,7 @@ def hybrid(q, k=8, kind='any', doc=None):
             score *= 1.3
         out.append((score, kkey, e))
     out.sort(key=lambda x: -x[0])
-    out = promote_emergency_first_aid(out, q, k, cat)
+    out = promote_emergency_first_aid(out, q, k, cat, text)
     res, per_doc = [], {}
     for score, kkey, e in out:
         d, p, _ = kkey

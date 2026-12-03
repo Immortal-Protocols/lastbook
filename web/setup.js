@@ -180,8 +180,6 @@
   const addressAdds = () => { const a = addressById(selectedRegion()); return a && a.available !== false && !((cur() || {}).address_indexes || []).includes(a.id) ? a : null };
   const mapMissing = () => !selectedRegion() && !skippedMap();
   const mapAdds = () => choice.map && choice.map !== 'none' && mapNeedsDownload(choice.map) && (installedMap(choice.map) || !regionIncluded(choice.map, mapNow(), maps())) ? mapById(choice.map) : null;
-  const mapSwitches = () => !mapOnly && !!cur() && !!selectedRegion() && selectedRegion() !== cur().map &&
-    !!installedMap(selectedRegion()) && !mapAdds();
   function mapSidebar(c) {
     const items = [...(c.installed_address_indexes || []), ...(c.pending_address_removals || [])];
     const countries = new Map();
@@ -882,11 +880,11 @@
       ${folderRow()}`
       : `<p class="s-nothing"${i18n(c ? 'setup.haveNow' : 'setup.pickLibrary')}>${c ? 'This is what you have now.' : 'Pick a library.'}</p>${c ? '' : folderRow()}`;
     const b = $(mapOnly ? '#mapStart' : '#start');
-    b.disabled = (!need && !mapSwitches()) || !!short || mapMissing();
+    b.disabled = !need || !!short || mapMissing();
     const newPack = c && packNeedsInstall(packById(choice.pack)), newAi = c && choice.ai && !c.model, newMap = c && mapAdds(), newAddresses = c && (!mapOnly || newMap) && addressAdds();
     const parts = [newPack && packById(choice.pack).title, newAi && 'the local AI', newMap && `the ${newMap.title} map`, newAddresses && !newMap && 'offline address search'].filter(Boolean);
-    b.textContent = mapMissing() ? 'Choose a map area to continue' : mapOnly && mapAdds() ? installedMap(selectedRegion()) ? 'Update map' : 'Download this map' : mapOnly && !need ? 'Already downloaded' : !c ? 'Download and install' : parts.length ? 'Get ' + parts.join(parts.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1') : mapSwitches() ? 'Show selected map' : 'Nothing to add';
-    let key = mapOnly ? null : mapMissing() ? 'setup.chooseRegionFirst' : !c ? 'setup.install' : parts.length || mapSwitches() ? null : 'setup.nothingToAdd';
+    b.textContent = mapMissing() ? 'Choose a map area to continue' : mapOnly && mapAdds() ? installedMap(selectedRegion()) ? 'Update map' : 'Download this map' : mapOnly && !need ? 'Already downloaded' : !c ? 'Download and install' : parts.length ? 'Get ' + parts.join(parts.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1') : 'Nothing to add';
+    let key = mapOnly ? null : mapMissing() ? 'setup.chooseRegionFirst' : !c ? 'setup.install' : parts.length ? null : 'setup.nothingToAdd';
     if (newPack && choice.pack === c.pack && !mapMissing()) { b.textContent = 'Download and install update'; key = 'setup.installUpdate' }
     if (key) b.setAttribute('data-i18n', key);
     else { b.removeAttribute('data-i18n'); b.removeAttribute('lang'); b.removeAttribute('dir') }
@@ -944,12 +942,6 @@
   async function start() {
     if (mapMissing()) { $('#mapSel')?.focus(); return }
     const b = $(mapOnly ? '#mapStart' : '#start'); b.disabled = true;
-    if (mapSwitches()) {
-      const selected = await call('activate-map', { map: selectedRegion() }).catch(e => ({ error: e.message }));
-      if (!selected || selected.error) { b.disabled = false; const n = $('#haveNote'); n.hidden = false; n.textContent = selected?.error || 'The map could not be selected. Try again.'; return }
-      S = await call('state').catch(() => S);
-      if (!plan().need) { go('manage'); return }
-    }
     const r = await call('start', { pack: packNeedsInstall(packById(choice.pack)) ? choice.pack : null, ai: !!choice.ai && aiFits() && !(cur() || {}).model, map: mapAdds() ? choice.map : null, address_id: addressById(selectedRegion())?.available !== false && addressById(selectedRegion()) ? selectedRegion() : null, folder }).catch(e => ({ error: e.message }));
     if (r && r.need_bytes) { shortfall = r; summary(); return }
     if (!r || r.error) { b.disabled = false; const n = $('#haveNote'); n.hidden = false; n.textContent = (r && r.error) || 'Setup could not start.'; return }
@@ -1265,7 +1257,7 @@
         : [`Checking: ${size(Math.min(it.bytes_done, it.bytes_total))} of ${size(it.bytes_total)}`, whole ? eta(it.eta_s) : ''].filter(Boolean).join(' · ');
     }
     else if (it.state === 'unpacking') t = it.bytes_total ? `Unpacking: ${size(it.bytes_done)} of ${size(it.bytes_total)}${it.eta_s != null ? ' · ' + eta(it.eta_s) : ''}` : 'Opening the files into the library folder';
-    else if (it.state === 'activating') t = it.kind === 'map' ? 'Switching to the new map' : 'Switching to the new library';
+    else if (it.state === 'activating') t = it.kind === 'map' ? 'Adding the map' : 'Switching to the new library';
     line.textContent = t;
   }
   /* the job screen's heading. A Check now is known from the engine's job (check), so also after a restart */

@@ -269,6 +269,92 @@ class MultiMapTest(unittest.TestCase):
         self.assertEqual(install.map_unit(self.lib, 'CA'), self.lib)
         self.assertFalse((self.lib / 'derived/geo/maps/RJ/map-set.json').exists())
 
+    def test_live_removal_releases_worker_queries_before_moving_or_deleting(self):
+        from engine import map_sets
+        from concurrent.futures import ThreadPoolExecutor
+        make_library(self.lib)
+        install.add_map(self.lib, 'RJ', self._src('RJ', b''))
+        path = install.map_unit(self.lib, 'RJ') / 'derived/geo/national.sqlite'
+        with ThreadPoolExecutor(1) as pool:
+            handle = pool.submit(map_sets.connection, self.lib, path).result(timeout=5)
+            self.assertEqual(pool.submit(lambda: handle.execute('SELECT 1').fetchone()).result(timeout=5), (1,))
+            replace, rmtree = install.os.replace, install.shutil.rmtree
+            checked = []
+            def released():
+                with self.assertRaises(sqlite3.ProgrammingError):
+                    handle.execute('SELECT 1')
+                checked.append(True)
+            def move(src, dst):
+                if Path(src) == path:
+                    released()  # Windows also refuses renaming an open SQLite file.
+                return replace(src, dst)
+            def delete(target, *args, **kwargs):
+                released()
+                return rmtree(target, *args, **kwargs)
+            with mock.patch.object(install.os, 'replace', side_effect=move), mock.patch.object(install.shutil, 'rmtree', side_effect=delete):
+                import threading
+                from concurrent.futures import Future
+                finished = Future()
+                def remove():
+                    try:
+                        finished.set_result(install.remove_map(self.lib, 'RJ'))
+                    except BaseException as error:
+                        finished.set_exception(error)
+                remover = threading.Thread(target=remove, daemon=True)
+                remover.start()
+                try:
+                    finished.result(timeout=5)
+                finally:
+                    remover.join(timeout=5)
+                self.assertFalse(remover.is_alive(), 'map removal deadlocked')
+            self.assertGreaterEqual(len(checked), 2)
+            self.assertIsNone(pool.submit(map_sets.connection, self.lib, path).result(timeout=5))
+        self.assertFalse(path.exists())
+        self.assertNotIn('RJ', install.map_dirs(self.lib))
+
+    def test_concurrent_removals_cannot_resurrect_registry_entries(self):
+        import threading
+        from concurrent.futures import Future
+        make_library(self.lib)
+        for name in ('alpha','beta','gamma'):
+            install.add_map(self.lib,name,self._src(name,b'x'))
+        first_save, second_save = threading.Event(), threading.Event()
+        save = install._save_registry
+        def delayed(lib,reg):
+            if 'alpha' not in reg['maps'] and 'beta' in reg['maps']:
+                first_save.set()
+                second_save.wait(.5)  # old code lets beta commit a stale snapshot
+            save(lib,reg)
+            if 'beta' not in reg['maps']:
+                second_save.set()
+        def start(name):
+            future = Future()
+            def run():
+                try:
+                    future.set_result(install.remove_map(self.lib,name))
+                except BaseException as error:
+                    future.set_exception(error)
+            thread = threading.Thread(target=run,daemon=True)
+            thread.start()
+            return thread,future
+        with mock.patch.object(install,'_save_registry',side_effect=delayed):
+            a,af = start('alpha')
+            self.assertTrue(first_save.wait(5))
+            b,bf = start('beta')
+            try:
+                af.result(timeout=5)
+                bf.result(timeout=5)
+            finally:
+                second_save.set()
+                a.join(timeout=5)
+                b.join(timeout=5)
+            self.assertFalse(a.is_alive() or b.is_alive(), 'concurrent removal deadlocked')
+        self.assertEqual(install._registry(self.lib)['maps'], {'gamma':{'label':'gamma'}})
+        self.assertEqual(install._registry(self.lib)['active'], 'gamma')
+        self.assertEqual(install.map_dirs(self.lib), {'gamma'})
+        for name in ('alpha','beta'):
+            self.assertFalse((self.lib / 'derived/geo/maps' / name / 'map-set.json').exists())
+
     def test_included_pack_map_cannot_be_removed(self):
         make_library(self.lib, 'CA')
         (self.lib / 'pack.json').write_text('{"map":"CA"}')

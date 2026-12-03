@@ -620,6 +620,11 @@ AIRWAY_WORDS = {
 AIRWAY_UNDISTURBED = {
     'unresponsive and not breathing': ['hurt', 'breathing'],
     'unresponsive not breathing': ['hurt', 'breathing'],
+    # The weak wording as well as the strong one. "not breathing" scores 2.5 on the breathing choice and
+    # "unable to breathe" only 1.5, so a word added anywhere else can tie the weak one and win the tie while
+    # the strong one still looks right. These two rows are what that failure would look like here.
+    'unresponsive and unable to breathe': ['hurt', 'breathing'],
+    'airway and unable to breathe': ['hurt', 'breathing'],
     'open pollinated seeds': ['grow', 'save-seed'], 'save seed': ['grow', 'save-seed'],
     'clear bottles': ['water', 'filter'], 'water filter': ['water', 'unsafe'],
 }

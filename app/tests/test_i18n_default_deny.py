@@ -8,7 +8,10 @@ import json
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'packaging'))
@@ -20,6 +23,21 @@ INJECTED = 'Injected visible sentence'
 def unapproved_texts(hits):
     # No allowlist here: these tests check what the scanner proves on its own.
     return {h['text'] for h in scan.unapproved(hits, [])}
+
+
+class WebInventory(unittest.TestCase):
+    def test_check_rejects_an_unclassified_web_file_in_a_subfolder(self):
+        with tempfile.TemporaryDirectory() as directory:
+            web = Path(directory)
+            script = web / 'features' / 'labels.js'
+            script.parent.mkdir()
+            script.write_text('const label = "A new label";', encoding='utf-8')
+            output = StringIO()
+            with (patch.object(scan, 'WEB', web), patch.object(scan, 'scan_all', return_value=[]),
+                  patch.object(scan, 'load_allowlist', return_value=[]), redirect_stdout(output)):
+                self.assertEqual(scan.unclassified_web_files(), ['features/labels.js'])
+                self.assertEqual(scan.main(['--check']), 1)
+            self.assertIn('unclassified web file: web/features/labels.js', output.getvalue())
 
 
 class Adversarial(unittest.TestCase):

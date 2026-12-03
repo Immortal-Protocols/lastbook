@@ -1,4 +1,5 @@
 """Video text extraction and cache migration in a temporary library."""
+import importlib.util
 import io
 import json
 import os
@@ -515,6 +516,8 @@ class PdfOcrCache(unittest.TestCase):
         return catalog[0], summary
 
     def test_unreadable_ocr_cache_does_not_stop_a_library_rebuild(self):
+        if not library.PDFTOTEXT and not importlib.util.find_spec('pypdfium2'):
+            self.skipTest('needs pdftotext or pypdfium2')
         cases = (b'{', b'\xff', b'[]', b'null',
                  json.dumps({'sha256': self.record['sha256'], 'pages': None}).encode('utf-8'),
                  json.dumps({'sha256': self.record['sha256'], 'pages': [12]}).encode('utf-8'),

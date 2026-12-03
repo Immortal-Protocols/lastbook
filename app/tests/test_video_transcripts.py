@@ -1,5 +1,6 @@
 """Caption payloads reach the video reader, Chat retrieval and saved course pages intact, and video search finds
 videos when a broad word is on more manual pages than the search keeps."""
+import importlib.util
 import sqlite3
 import tempfile
 import unittest
@@ -10,6 +11,8 @@ import assistant
 import retrieval
 import server
 from engine import saved_pages
+
+needs_numpy = unittest.skipUnless(importlib.util.find_spec('numpy'), 'needs NumPy')
 
 
 class VideoTranscripts(unittest.TestCase):
@@ -154,6 +157,212 @@ class VideoTranscripts(unittest.TestCase):
                 with self.subTest(short=short, route=route):
                     self.assertEqual(text, short + ' ' + following)
 
+    def test_growing_caption_cues_do_not_repeat_earlier_words_in_chat(self):
+        examples = (
+            ('First read the label on the example container.',
+             'Then check the number written on the next label.',
+             'The last sentence belongs to this same example.'),
+            ('Primero lea la etiqueta del recipiente de ejemplo.',
+             'Después compruebe el número escrito en la otra etiqueta.',
+             'La última frase pertenece a este mismo ejemplo.'),
+        )
+        for words in examples:
+            for newline in ('\n', '\r\n'):
+                for repeat in (False, True):
+                    payloads = [words[:1], words[:2], words]
+                    if repeat:
+                        payloads.insert(2, words[:2])
+                    data = 'WEBVTT\n\n' + '\n\n'.join(
+                        f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + '\n'.join(payload)
+                        for i, payload in enumerate(payloads))
+                    self.path.write_bytes(data.replace('\n', newline).encode('utf-8'))
+                    with self.subTest(language=words[0], newline=repr(newline), repeat=repeat):
+                        self.assertEqual(retrieval.vtt_windows(self.path), [(1, ' '.join(words))])
+                        with patch.object(server, 'LIB', self.root):
+                            self.assertEqual(server.vtt_cues('captions.vtt'),
+                                             [{'t': 1, 'text': ' '.join(words)}])
+
+    def test_saved_transcript_growing_cues_add_only_new_words(self):
+        examples = (
+            ('First read the label on the example container.',
+             'Then check the number written on the next label.',
+             'The last sentence belongs to this same example.'),
+            ('Primero lea la etiqueta del recipiente de ejemplo.',
+             'Después compruebe el número escrito en la otra etiqueta.',
+             'La última frase pertenece a este mismo ejemplo.'),
+        )
+        for words in examples:
+            for newline in ('\n', '\r\n'):
+                for payloads in ((words[:1], words[:2], words),
+                                 (words[:1], words[:2], words[:2], words),
+                                 (words[:1], words[:2], words[1:])):
+                    data = 'WEBVTT\n\n' + '\n\n'.join(
+                        f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + '\n'.join(payload)
+                        for i, payload in enumerate(payloads))
+                    with self.subTest(language=words[0], newline=repr(newline), payloads=payloads):
+                        self.assertEqual(saved_pages.transcript_text(data.replace('\n', newline).encode('utf-8')),
+                                         ' '.join(words))
+
+    def test_saved_transcript_keeps_repeated_words_after_a_cue_gap(self):
+        examples = (
+            ('Turn the knob left.', 'Now leave it there.', 'Read the next label.'),
+            ('Gire el mando a la izquierda.', 'Ahora déjelo ahí.', 'Lea la siguiente etiqueta.'),
+        )
+        for first, second, third in examples:
+            for newline in ('\n', '\r\n'):
+                for separator in ('.', ','):
+                    for later in ('00:30.000', '00:05.051', '01:00:30.000'):
+                        for before, after in ((first, first + ' ' + second), (first, first),
+                                              (first + '\n' + second, second + '\n' + third)):
+                            timing = '00:01.000 --> 00:05.000'.replace('.', separator)
+                            next_timing = (later + ' --> 01:00:35.000').replace('.', separator)
+                            data = ('WEBVTT\n\n' + timing + '\n' + before +
+                                    '\n\n' + next_timing + '\n' + after + '\n')
+                            data = data.replace('\n', newline).encode('utf-8')
+                            expected = ' '.join((before + ' ' + after).split())
+                            with self.subTest(first=first, newline=repr(newline), separator=separator,
+                                              later=later, before=before, after=after):
+                                self.assertEqual(saved_pages.transcript_text(data), expected)
+                                page = b'<head></head><video><track src="captions.vtt"></video>'
+                                rendered = saved_pages.rewrite(page, lambda src: data)
+                                self.assertIn(b'<p>' + expected.encode('utf-8') + b'</p>', rendered)
+                                self.assertEqual(rendered.count(b'class="lb-transcript"'), 1)
+
+    def test_saved_transcript_tiny_gaps_keep_growing_and_sliding_cues_continuous(self):
+        examples = (
+            ('Read the first label.', 'Check the blue stamp.', 'Read the last line.'),
+            ('Lea la primera etiqueta.', 'Compruebe el sello azul.', 'Lea la última línea.'),
+        )
+        for first, second, third in examples:
+            for newline in ('\n', '\r\n'):
+                for separator in ('.', ','):
+                    for prefix in ('00:', '01:00:'):
+                        for gap in (1, 10, 50):
+                            for before, after in ((first, first + '\n' + second),
+                                                  (first + '\n' + second, second + '\n' + third),
+                                                  (first, first)):
+                                timing = (prefix + '01.000 --> ' + prefix + '05.000').replace('.', separator)
+                                next_timing = (prefix + f'05.{gap:03} --> ' + prefix + '09.000').replace('.', separator)
+                                data = ('WEBVTT\n\n' + timing + '\n' + before +
+                                        '\n\n' + next_timing + '\n' + after + '\n')
+                                data = data.replace('\n', newline).encode('utf-8')
+                                expected = ' '.join(dict.fromkeys((before + '\n' + after).splitlines()))
+                                with self.subTest(first=first, newline=repr(newline), separator=separator,
+                                                  prefix=prefix, gap=gap, before=before, after=after):
+                                    self.assertEqual(saved_pages.transcript_text(data), expected)
+                                    page = b'<head></head><video><track src="captions.vtt"></video>'
+                                    rendered = saved_pages.rewrite(page, lambda src: data)
+                                    self.assertIn(b'<p>' + expected.encode('utf-8') + b'</p>', rendered)
+                                    self.assertEqual(rendered.count(b'class="lb-transcript"'), 1)
+
+    def test_saved_transcript_50_ms_boundary_with_fractional_cue_ends(self):
+        first, second, third = 'Read the first label.', 'Check the blue stamp.', 'Read the last line.'
+        for newline in ('\n', '\r\n'):
+            for separator in ('.', ','):
+                for prefix in ('00:', '01:00:'):
+                    for gap, count in ((50, 1), (51, 2)):
+                        data = ('WEBVTT\n\n' + prefix + '01.000 --> ' + prefix + '02.001\n' +
+                                first + '\n' + second + '\n\n' + prefix + f'02.{1 + gap:03} --> ' +
+                                prefix + '04.000\n' + second + '\n' + third + '\n')
+                        data = '\n'.join(line.replace('.', separator) if '-->' in line else line
+                                         for line in data.split('\n')).replace('\n', newline).encode('utf-8')
+                        expected = ' '.join((first, second, third) if count == 1 else
+                                            (first, second, second, third))
+                        with self.subTest(newline=repr(newline), separator=separator, prefix=prefix, gap=gap):
+                            self.assertEqual(saved_pages.transcript_text(data), expected)
+                            page = b'<head></head><video><track src="captions.vtt"></video>'
+                            rendered = saved_pages.rewrite(page, lambda src: data)
+                            self.assertIn(b'<p>' + expected.encode('utf-8') + b'</p>', rendered)
+                            self.assertEqual(rendered.count(second.encode('utf-8')), count)
+
+    def test_saved_transcript_shorter_cues_keep_the_latest_active_end(self):
+        first, second, third = 'Read the first label.', 'Check the blue stamp.', 'Read the last line.'
+        for newline in ('\n', '\r\n'):
+            for separator in ('.', ','):
+                for later, count in (('00:03.000', 1), ('00:06.050', 1), ('00:06.051', 2), ('00:31.000', 2)):
+                    finish = '00:04.000' if later == '00:03.000' else '00:35.000'
+                    data = ('WEBVTT\n\n00:01.000 --> 00:06.000\n' + first +
+                            '\n\n00:01.500 --> 00:02.000\n' + first + '\n' + second +
+                            '\n\n' + later + ' --> ' + finish + '\n' + second + '\n' + third + '\n')
+                    data = '\n'.join(line.replace('.', separator) if '-->' in line else line
+                                     for line in data.split('\n')).replace('\n', newline).encode('utf-8')
+                    expected = ' '.join((first, second, third) if count == 1 else
+                                        (first, second, second, third))
+                    with self.subTest(newline=repr(newline), separator=separator, later=later):
+                        self.assertEqual(saved_pages.transcript_text(data), expected)
+                        page = b'<head></head><video><track src="captions.vtt"></video>'
+                        rendered = saved_pages.rewrite(page, lambda src: data)
+                        self.assertIn(b'<p>' + expected.encode('utf-8') + b'</p>', rendered)
+                        self.assertEqual(rendered.count(second.encode('utf-8')), count)
+
+    def test_saved_transcript_long_overlapping_cues_still_add_only_new_words(self):
+        first, second = 'Turn the knob left.', 'Now leave it there.'
+        data = ('WEBVTT\n\n00:01.000 --> 00:30.000\n' + first +
+                '\n\n00:26.000 --> 00:35.000\n' + first + ' ' + second).encode('utf-8')
+        self.assertEqual(saved_pages.transcript_text(data), first + ' ' + second)
+
+    def test_saved_transcript_keeps_later_repeated_words(self):
+        words = ('Read the first label.', 'Check the second label.', 'Read the first label.')
+        data = 'WEBVTT\n\n' + '\n\n'.join(
+            f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + text
+            for i, text in enumerate(words))
+        self.assertEqual(saved_pages.transcript_text(data.encode('utf-8')), ' '.join(words))
+
+    def test_sliding_caption_lines_still_add_only_the_new_words_in_chat(self):
+        words = ('First read the label on the example container.',
+                 'Then check the number written on the next label.',
+                 'The last sentence belongs to this same example.')
+        data = 'WEBVTT\n\n' + '\n\n'.join(
+            f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + '\n'.join(payload)
+            for i, payload in enumerate((words[:1], words[:2], words[1:])))
+        self.path.write_text(data, encoding='utf-8')
+        self.assertEqual(retrieval.vtt_windows(self.path), [(1, ' '.join(words))])
+
+    @needs_numpy
+    def test_growing_caption_cache_is_rebuilt_without_changing_the_track(self):
+        words = ('Primero lea la etiqueta del recipiente de ejemplo.',
+                 'Después compruebe el número escrito en la otra etiqueta.',
+                 'La última frase pertenece a este mismo ejemplo.')
+        data = 'WEBVTT\n\n' + '\n\n'.join(
+            f'00:{1 + i * 2:02}.000 --> 00:{3 + i * 2:02}.000\n' + '\n'.join(words[:i + 1])
+            for i in range(3))
+        self.path.write_text(data, encoding='utf-8')
+        before = self.path.read_bytes(), self.path.stat().st_mtime_ns
+        video = {'id': 'video-test', 'kind': 'video', 'path': 'videos/test.mp4', 'captions': ['captions.vtt']}
+        cat = {'by_id': {video['id']: video}, 'video_tx': {}}
+
+        class CaptionEmbedder:
+            def embed(self, texts):
+                return retrieval.np.zeros((len(texts), retrieval.DIM), dtype='float32')
+
+        with patch.object(retrieval, 'LIB', self.root), patch.object(retrieval, 'IDX', self.root / 'index'), \
+                patch.object(retrieval, 'AVAILABLE', True), patch.object(retrieval, 'Embedder', CaptionEmbedder):
+            index = retrieval.Index(lambda: cat, lambda record: ('', 1), self.root / 'search.sqlite')
+            try:
+                with patch.object(index, 'sources', return_value=[(video['id'], 'vtt:payload-2:captions.vtt', -1,
+                                                                  ('vtt', 'captions.vtt'))]):
+                    self.assertEqual(index.update(), 1)
+                db = index._db()
+                try:
+                    repeated = ' '.join((*words[:2], *words))
+                    db.execute('UPDATE chunk SET text=?', (repeated,))
+                finally:
+                    db.close()
+                self.assertEqual(index.update(), 1)
+                db = index._db()
+                try:
+                    self.assertEqual(db.execute('SELECT t,text FROM chunk WHERE active=1').fetchall(),
+                                     [(1, ' '.join(words))])
+                    self.assertEqual(db.execute('SELECT count(*) FROM chunk WHERE active=0').fetchone(), (1,))
+                finally:
+                    db.close()
+                self.assertEqual(index.update(), 0)
+                self.assertEqual((self.path.read_bytes(), self.path.stat().st_mtime_ns), before)
+            finally:
+                reader = getattr(index._tls, 'ro', None)
+                if reader is not None:
+                    reader.close()
+
     def test_payload_line_is_not_dropped_as_another_words_suffix(self):
         for first, second in (('The first label says 112', '12 is on the second label.'),
                               ('The first label says something', 'thing is on the second label.')):
@@ -193,6 +402,7 @@ class VideoTranscripts(unittest.TestCase):
             with self.subTest(boundary=boundary, route='retrieval timestamp'):
                 self.assertEqual(retrieval.vtt_windows(self.path), [(20, ' '.join(expected.split()))])
 
+    @needs_numpy
     def test_cached_video_windows_are_refreshed_with_the_unchanged_track(self):
         expected = 'The first label says 112 12 is on the second label.'
         self.path.write_text('WEBVTT\n\n00:20.000 --> 00:25.000\n'

@@ -67,6 +67,12 @@
     trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   };
   const ico = (k, cls) => `<svg viewBox="0 0 24 24" aria-hidden="true"${cls ? ` class="${cls}"` : ''}>${ICO[k] || ''}</svg>`;
+  // Translatable text: the English stays in the markup, and the key (with any values) lets the chosen language replace it.
+  const i18n = (key, params) => ` data-i18n="${key}"${params ? ` data-i18n-params="${esc(JSON.stringify(params))}"` : ''}`;
+  const translateRendered = scope => globalThis.LastbookI18n?.apply(scope, el => {
+    const p = el.getAttribute('data-i18n-params');
+    try { return p ? JSON.parse(p) : undefined } catch { return undefined }
+  });
 
   /* ------------------------------------------------------------ numbers */
   function size(b) {
@@ -148,7 +154,7 @@
      is saved (POST updates), on its own, so it never holds up or changes an install. Changes are sent one after another, in order. */
   let updQ = Promise.resolve();
   const updatesBox = () => U && U.supported ? `<label class="s-check"><input type="checkbox" id="updBox"${U.notify ? ' checked' : ''} aria-describedby="updHint">
-      <span><b data-i18n="update.notifyLabel">Notify me about app updates</b><small id="updHint" data-i18n="update.notifyHint">Lastbook checks once a day while the app is open and online.</small></span></label>
+      <span><b data-i18n="setup.notifyUpdates">Notify me about app updates</b><small id="updHint" data-i18n="setup.notifyUpdatesHint">Lastbook checks once a day while the app is open and online.</small></span></label>
       <p class="s-note" id="updNote" role="status" hidden></p>` : '';
   function wireUpdates() {
     const b = $('#updBox'); if (!b) return;
@@ -172,7 +178,7 @@
   const packById = id => packs().find(p => p.id === id);
   // A pack's library name as one catalogue phrase ('{title} library', 'Biblioteca {title}'), never a title glued to a
   // translated word. A title that already says library is shown as it is.
-  const libraryName = title => !title ? tr('nav.library', null, 'Library')
+  const libraryName = title => !title || /^(library|biblioteca)$/i.test(title.trim()) ? tr('nav.library', null, 'Library')
     : /\b(?:librar(?:y|ies)|bibliotecas?)\b/i.test(title) ? title : tr('setup.pack.libraryName', { title }, '{title} library');
   function packNeedsInstall(pack) {
     if (!pack) return false;
@@ -336,7 +342,7 @@
     const r = S.recommend || {}, p = packById(r.pack);
     if (!p) return (r.why || r.why_key || (r.why_parts && r.why_parts.length)) ? `<p class="s-rec bad">${ico('warn')}<span>${esc(recommendWhy(r))}</span></p>` : '';
     const what = `${p.title}${r.ai && aiFits() ? ' ' + tr('setup.withLocalAi', null, 'with the local AI') : ''}`;
-    return `<p class="s-rec">${ico('ok')}<span><b>${esc(tr('setup.suggested', { what }, 'Suggested: {what}.'))}</b> ${esc(recommendWhy(r))}</span></p>`;
+    return `<p class="s-rec">${ico('ok')}<span><b>${esc(tr('setup.suggestedDetail', { what }, 'Suggested: {what}.'))}</b> ${esc(recommendWhy(r))}</span></p>`;
   }
 
   /* ---- choose */
@@ -376,16 +382,16 @@
       <section id="mapBox" class="s-map-panel" aria-label="${tr('setup.yourLocalMap', null, "Your local map")}"></section>
       <h2 id="packH" data-i18n="nav.library">Library</h2>
       <div class="s-opts" role="radiogroup" aria-labelledby="packH">${packCards}</div>
-      ${ai ? `<h2>${tr('setup.localAi', null, 'Local AI')}</h2>${ai}` : ''}
+      ${ai ? `<h2${i18n('setup.localAi')}>Local AI</h2>${ai}` : ''}
       ${c ? '' : '<div id="srvSlot"></div>'}
       <section class="s-sum" id="sum" aria-live="polite"></section>
       ${c ? '' : updatesBox()}
       <div class="s-go">
         <button class="btn big" id="start"></button>
-        ${c ? '' : '<button class="s-link" id="haveLib" data-i18n="setup.chooseExistingFolder">Choose an existing library folder</button>'}
-        <button class="s-link" id="haveFile" data-i18n="setup.chooseZipOrAi">Choose a library zip or AI model file</button>
+        ${c ? '' : `<button class="s-link" id="haveLib"${i18n('setup.haveLibrary')}>Choose an existing library folder</button>`}
+        <button class="s-link" id="haveFile"${i18n('setup.haveFile')}>Choose a library zip or AI model file</button>
       </div>
-      ${c ? '' : '<p class="s-hint" id="zipHint" data-i18n="setup.zipInstalledAsIs">A library zip is installed as it is, on its own. The local AI, a map and address search can be added after, from Library and local AI.</p>'}
+      ${c ? '' : '<p class="s-hint" id="zipHint" data-i18n="setup.zipHint">A library zip is installed as it is, on its own. The local AI, a map and address search can be added after, from Library and local AI.</p>'}
       <p class="s-note" id="haveNote" hidden></p>`;
     main.querySelectorAll('input[name=pack]').forEach(r => r.onchange = () => { setPack(r.value); shortfall = null; mapSection(); summary() });
     const box = $('#aiBox'); if (box && !box.disabled) box.onchange = () => { choice.ai = box.checked; shortfall = null; summary() };
@@ -399,7 +405,7 @@
     summary();
     srv.heading = !ai;   // no Local AI section above: the full row brings its own heading
     renderServer();
-    globalThis.LastbookI18n?.apply(main);
+    translateRendered(main);
   }
   /* Map geometry and address indexes are separate downloads, chosen by state. */
   function mapSection() {
@@ -420,15 +426,20 @@
     const bytes = (sel && !mapIncluded ? packDl(sel) : 0) + (a ? packDl(a) : 0);
     const disk = (sel && !mapIncluded ? sel.installed_bytes || 0 : 0) + (a ? a.installed_bytes || 0 : 0);
     const unavailable = selected && addresses().length && (!addressById(selected) || addressById(selected).available === false);
-    let hint = !sel ? tr('setup.selectState', null, 'Select your state to continue.') : bytes ? tr('setup.downloadAndDisk', { download: size(bytes), disk: size(disk) }, '{download} download · {disk} on disk') + (mapIncluded && a ? '. ' + tr('setup.mapAlreadyIncluded', null, 'Your map is already included; only the address index downloads.') : '') : tr('setup.mapAndIndexIncluded', null, 'Your state map and available address index are already included.');
-    if (skippedMap()) hint = now === 'us' ? tr('setup.skipMapNoAddress', null, 'No street-address search. You can add it later from Settings.') : tr('setup.skipMapNoLocal', null, 'No local map. You can add one later from Settings.');
-    if (unavailable) hint = (bytes ? tr('setup.downloadAndDisk', { download: size(bytes), disk: size(disk) }, '{download} download · {disk} on disk') + '.' : tr('setup.stateIncluded', null, 'Your state map is already included.')) + ' ' + tr('setup.noAddressSearch', null, 'Street-address search is not available for this state yet.');
-    box.innerHTML = `<h2>${ico('map')}${tr('setup.yourLocalMap', null, 'Your local map')}</h2>
-      <p class="s-mapnote">${tr('setup.mapIntro', null, 'Local streets, buildings, water and places to get help. Available offline.')}</p>
-      ${now === 'us' ? `<p class="s-mapnote">${tr('setup.allStatesNote', null, 'All includes every state map. Choose your state for offline street-address search.')}</p>` : ''}
-      <label class="s-maplabel" for="mapSel">${tr('setup.chooseYourState', null, 'Choose your state')}</label>
-      <select id="mapSel" class="s-select" required aria-describedby="mapHint"><option value="" disabled${selected || skippedMap() ? '' : ' selected'}>${tr('setup.selectAState', null, 'Select a state')}</option>${canSkipMap() ? `<option value="none"${skippedMap() ? ' selected' : ''}>${now === 'us' ? tr('setup.skipMapNoAddressLabel', null, 'No street-address search') : tr('setup.skipMapNoLocalLabel', null, 'No local map')} ${tr('setup.skipMapForNow', null, '— skip for now')}</option>` : ''}${opts}</select>
-      <p class="s-hint" id="mapHint">${hint}</p>`;
+    const sizes = { download: size(bytes), disk: size(disk) };
+    let hint = skippedMap() ? (now === 'us' ? ['setup.addressesSkipped', 'No street-address search. You can add it later from Settings.'] : ['setup.mapSkipped', 'No local map. You can add one later from Settings.'])
+      : !sel ? ['setup.chooseRegionHint', 'Select your state to continue.']
+      : bytes ? (mapIncluded && a ? ['setup.mapSizeAddressesOnly', `${sizes.download} download · ${sizes.disk} on disk. Your map is already included; only the address index downloads.`, sizes] : ['setup.mapSize', `${sizes.download} download · ${sizes.disk} on disk`, sizes])
+      : ['setup.mapIncluded', 'Your state map and available address index are already included.'];
+    if (unavailable) hint = bytes ? ['setup.mapSizeNoAddresses', `${sizes.download} download · ${sizes.disk} on disk. Street-address search is not available for this state yet.`, sizes]
+      : ['setup.mapIncludedNoAddresses', 'Your state map is already included. Street-address search is not available for this state yet.'];
+    box.innerHTML = `<h2>${ico('map')}<span${i18n('setup.mapTitle')}>Your local map</span></h2>
+      <p class="s-mapnote"${i18n('setup.mapAbout')}>Local streets, buildings, water and places to get help. Available offline.</p>
+      ${now === 'us' ? `<p class="s-mapnote"${i18n('setup.mapAboutAll')}>All includes every state map. Choose your state for offline street-address search.</p>` : ''}
+      <label class="s-maplabel" for="mapSel"${i18n('setup.chooseRegion')}>Choose your state</label>
+      <select id="mapSel" class="s-select" required aria-describedby="mapHint"><option value="" disabled${selected || skippedMap() ? '' : ' selected'}${i18n('setup.selectRegion')}>Select a state</option>${canSkipMap() ? `<option value="none"${skippedMap() ? ' selected' : ''}${i18n(now === 'us' ? 'setup.skipAddresses' : 'setup.skipMap')}>${now === 'us' ? 'No street-address search' : 'No local map'} — skip for now</option>` : ''}${opts}</select>
+      <p class="s-hint" id="mapHint"${i18n(hint[0], hint[2])}>${esc(hint[1])}</p>`;
+    translateRendered(box);
     $('#mapSel').onchange = e => { choice.map = e.target.value; shortfall = null; mapSection(); summary(); $('#mapSel').focus() };
   }
   function summary() {
@@ -460,7 +471,7 @@
         folder = asData(r.path);
         if (r.free_bytes != null) (S.hardware.disks = S.hardware.disks || []).push({ path: r.path, name: r.disk, free_bytes: r.free_bytes });   // the chosen place's own disk
         shortfall = null;
-        const pc = main.querySelector('.s-pc'); if (pc) pc.outerHTML = computer();
+        const pc = main.querySelector('.s-pc'); if (pc) { pc.outerHTML = computer(); translateRendered(main.querySelector('.s-pc')) }
       }
       summary();
     } catch { b.disabled = false; b.textContent = tr('setup.cantChangeHere', null, 'Can’t change here') }
@@ -632,7 +643,7 @@
     const bigger = larger.filter(x => x.available !== false), later = larger.find(x => x.available === false);
     main.innerHTML = `<h1 data-i18n="setup.settingsTitle">Library and local AI</h1>
       <div class="s-have">
-        <div class="s-row">${ico('book', 's-ri')}<span><b>${esc(libraryName(p ? p.title : c.pack))}</b><small>${libraryUpdate ? tr('setup.updatedEdition', { detail: '' }, 'Updated edition available · {detail}') : p ? size(p.installed_bytes) + ' · ' : ''}${esc(home(c.folder))}</small></span>
+        <div class="s-row">${ico('book', 's-ri')}<span><b>${esc(libraryName(p ? p.title : c.pack))}</b><small>${libraryUpdate ? tr('setup.updatedEdition', null, 'Updated edition available') + ' · ' : p ? size(p.installed_bytes) + ' · ' : ''}${esc(home(c.folder))}</small></span>
           ${libraryUpdate ? `<button class="btn" id="libraryUpdate">${tr('setup.updatePack', { name: esc(p.title) }, 'Update {name}')}</button>` : bigger.length ? `<button class="btn" id="upgrade">${ico('up')}${tr('setup.getPack', { name: esc(bigger[0].title) }, 'Get {name}')}</button>` : later ? `<span class="s-badge later">${tr('setup.packComingLater', { name: esc(later.title) }, '{name} comes later')}</span>` : `<span class="s-badge here">${tr('library.largest', null, 'The largest')}</span>`}</div>
         ${m && m.available !== false ? `<div class="s-row">${ico('ai', 's-ri')}<span><b>${tr('setup.localAi', null, 'Local AI')}</b><small>${c.model ? tr('setup.onThisComputerSize', { detail: size(m.size) }, 'On this computer · {detail}') : aiFits() ? tr('setup.notInstalledAbout', { size: size(m.size) }, 'Not installed · about {size}') : esc(aiWhy())}</small></span>
           ${c.model ? (!CAN.removeAi ? '' : confirmRemove ? `<span class="s-confirm"><button class="btn danger" id="rmYes">${tr('common.remove', null, 'Remove')}</button><button class="btn plain" id="rmNo">${tr('common.keep', null, 'Keep')}</button></span>` : `<button class="btn plain" id="rmAi">${tr('common.remove', null, 'Remove')}</button>`) : aiFits() ? `<button class="btn" id="addAi">${tr('setup.addLocalAi', null, 'Add')}</button>` : ''}</div>` : ''}
@@ -679,7 +690,7 @@
       repair = { fixed: false, sure: true }; S.job = r; go('job'); poll();
     };
     renderServer();
-    globalThis.LastbookI18n?.apply(main);
+    translateRendered(main);
   }
   /* ---- copy for someone else (#114): what goes onto the drive, and what does not */
   let copyTo = null;

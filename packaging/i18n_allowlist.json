@@ -893,6 +893,12 @@
   },
   {
    "file": "assistant.py",
+   "string": "That page could not be shown. The file may be damaged or need a password.",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "assistant.py",
    "string": "That page is not available as an image (only PDF pages within the document can be viewed).",
    "why": "Sent to the local AI model only (system prompt, tool description or tool result); never rendered in the interface. The model answers in the person's language."
   },
@@ -1312,6 +1318,11 @@
    "file": "engine/setup/install.py",
    "string": "no SID for this account",
    "why": "Developer diagnostic: written to the log or raised internally and caught; never shown in a window or page."
+  },
+  {
+   "file": "engine/setup/install.py",
+   "string": "{Path(lib) / 'pack-manifest.tsv'} does not list {CATALOG.as_posix()}",
+   "why": "Internal pack verification diagnostic containing two machine paths, not an interface label."
   },
   {
    "file": "engine/setup/install.py",
@@ -1964,6 +1975,35 @@
    "why": "Search-mode token or stop-word list compared in code; the page shows search.someWords / search.allWords instead."
   },
   {
+   "file": "web/appearance.js",
+   "string": "Appearance: ",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "DOMContentLoaded",
+   "why": "DOM event identifier used to bind the existing appearance controls."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "Dark",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "Light",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "System",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
    "file": "web/chat.js",
    "string": " GB",
    "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
@@ -2035,6 +2075,12 @@
   },
   {
    "file": "web/index.html",
+   "string": "Appearance: System",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "web/index.html",
    "string": "Lastbook",
    "why": "Product name \"Lastbook\": a proper name, never translated (page titles, window titles, folder names)."
   },
@@ -2048,6 +2094,11 @@
    "file": "web/map.js",
    "string": "3D",
    "why": "Short button face of the map controls (region shortcut / 3D); the button's accessible name and tooltip are translated (map.terrain3d, map.view3d, map.wholeUs)."
+  },
+  {
+   "file": "web/map.js",
+   "string": "Puerto Rico",
+   "why": "Exact GeoJSON feature name used for coverage matching, not display copy."
   },
   {
    "file": "web/map.js",
@@ -2081,23 +2132,41 @@
   },
   {
    "file": "web/setup.html",
+   "string": "Nederlands",
+   "why": "Language endonym in the selector; retain it in every interface language."
+  },
+  {
+   "file": "web/setup.html",
+   "string": "Tiếng Việt",
+   "why": "Language endonym in the selector; retain it in every interface language."
+  },
+  {
+   "file": "web/setup.html",
    "string": "简体中文",
    "why": "Language picker option written in its own language (autonym) on purpose, so a person can find their language whatever is selected."
   },
   {
    "file": "web/setup.js",
-   "string": " GB",
-   "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
-  },
-  {
-   "file": "web/setup.js",
-   "string": " MB",
-   "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
+   "string": "All includes every state map. Choose your state for offline street-address search.",
+   "pending": "#388 or #389",
+   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
   {
    "file": "web/setup.js",
    "string": "California",
    "why": "Proper name of the default map region, used as the {map} parameter inside a translated sentence; the other regions come from the manifest under their English proper names too."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Choose an existing library folder",
+   "pending": "#388 or #389",
+   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Choose your state",
+   "pending": "#388 or #389",
+   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
   {
    "file": "web/setup.js",
@@ -2108,6 +2177,44 @@
    "file": "web/setup.js",
    "string": "LastbookData",
    "why": "File or folder name on disk (LastbookData, Application Support, Start Menu, Uninstall Lastbook.exe); must stay identical in every language."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Local AI",
+   "pending": "#388 or #389",
+   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Local streets, buildings, water and places to get help. Available offline.",
+   "pending": "#388 or #389",
+   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "No local map",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipMap."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "No street-address search",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipAddresses."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Select a state",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.selectRegion."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Your local map",
+   "pending": "#388 or #389",
+   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "{…} — skip for now",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipAddresses or setup.skipMap."
   },
   {
    "file": "web/speak.js",

@@ -38,7 +38,7 @@ EN = ROOT / 'translations' / 'desktop' / 'en.json'
 
 WEB_FILES = [
     'index.html', 'setup.html', 'app.js', 'setup.js', 'chat.js', 'map.js',
-    'update.js', 'terrain3d.js', 'video-moments.js', 'speak.js', 'i18n-app.js',
+    'update.js', 'terrain3d.js', 'video-moments.js', 'speak.js', 'i18n-app.js', 'appearance.js',
 ]
 # Runtime helpers with no interface copy: layout toggles, search-word folding,
 # the service worker, i18n engine/DOM adapter and generated catalogue data.

@@ -46,7 +46,7 @@ def library(folder, name, revision=None, map_name=None, addresses=(), stamp_file
 
 
 def snapshot(folder):
-    return {str(p.relative_to(folder)): p.read_bytes() for p in sorted(folder.rglob('*')) if p.is_file()}
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob('*')) if p.is_file()}
 
 
 class FakeSetup:

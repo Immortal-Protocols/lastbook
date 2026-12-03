@@ -1,4 +1,5 @@
 """Opening Videos reads the catalog once, not once a video: on a 2,000-video library that was over half a second a page."""
+import importlib.util
 import json
 import sys
 import unittest
@@ -6,16 +7,22 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import ux_harness  # noqa: E402
-
 EXTRA = 40  # more videos than the harness has, to show the work does not grow with them
-_lib = ux_harness.DATA / 'library-data'
-_recs = json.loads((_lib / 'catalog.json').read_text(encoding='utf-8'))
-_recs += [{'id': f'extra-{n}', 'kind': 'video', 'title': f'Extra video {n}', 'publisher': 'Test channel',
-           'collection': 'Test videos', 'category': ('first-aid', 'water-treatment', 'knots', '')[n % 4],
-           'path': f'videos/extra-{n}.webm', 'duration': 60 * n} for n in range(EXTRA)]
-(_lib / 'catalog.json').write_text(json.dumps(_recs), encoding='utf-8')
-server = ux_harness.server
+HAVE_PDFIUM = importlib.util.find_spec('pypdfium2') is not None   # ux_harness writes its PDFs with it when imported
+if HAVE_PDFIUM:
+    import ux_harness
+    _lib = ux_harness.DATA / 'library-data'
+    _recs = json.loads((_lib / 'catalog.json').read_text(encoding='utf-8'))
+    _recs += [{'id': f'extra-{n}', 'kind': 'video', 'title': f'Extra video {n}', 'publisher': 'Test channel',
+               'collection': 'Test videos', 'category': ('first-aid', 'water-treatment', 'knots', '')[n % 4],
+               'path': f'videos/extra-{n}.webm', 'duration': 60 * n} for n in range(EXTRA)]
+    (_lib / 'catalog.json').write_text(json.dumps(_recs), encoding='utf-8')
+    server = ux_harness.server
+
+
+def setUpModule():
+    if not HAVE_PDFIUM:
+        raise unittest.SkipTest('needs pypdfium2')
 
 
 class CatalogReads(unittest.TestCase):

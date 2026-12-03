@@ -699,6 +699,8 @@ def add_map(lib, name, src, label=None, source_files=None):
     A new map becomes the active one; re-adding the same name upgrades it in place."""
     lib = Path(lib)
     name = str(name)
+    if name == 'base':
+        raise Refused('unpack', 'The name “base” is reserved for the map included with the library.')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,120}', name):
         raise Refused('unpack', f'The map name {name!r} is not a safe folder name.')
     if source_files is not None and (not isinstance(source_files, dict)
@@ -760,7 +762,7 @@ def remove_map(lib, name):
     if not isinstance(name, str) or name not in map_dirs(lib):
         raise Refused('map', 'That map is not installed in this library.')
     flat = reg is None or reg['maps'][name].get('flat')
-    if flat and not has_separate_map(lib):
+    if name == 'base' or (flat and not has_separate_map(lib)):
         raise Refused('map', 'This map is included with the library. It cannot be removed separately.')
     old = reg or {'active': name, 'maps': {name: {'label': name, 'flat': True}}}
     new = {'active': old['active'], 'maps': {key: value for key, value in old['maps'].items() if key != name}}
@@ -850,7 +852,7 @@ def map_files(lib):
 def map_bytes(lib):
     """Space needed to keep installed detailed maps during a content refresh."""
     total = 0
-    for name in map_dirs(lib):
+    for name in map_dirs(lib) - {'base'}:
         unit = map_unit(lib, name)
         for rel in map_files(unit):
             try:

@@ -84,7 +84,7 @@ class MultiMapTest(unittest.TestCase):
 
     def base_pack(self, folder):
         make_library(folder)   # a pack whose pack.json map is 'base': no map-set.json, the US map flat in derived/geo
-        (folder / 'pack.json').write_text(json.dumps({'map': 'base'}))
+        (folder / 'pack.json').write_text(json.dumps({'map': 'base'}), encoding='utf-8')
         (folder / 'derived' / 'geo').mkdir(parents=True, exist_ok=True)
         (folder / 'derived' / 'geo' / 'national.sqlite').write_bytes(b'us-map')
 
@@ -92,7 +92,8 @@ class MultiMapTest(unittest.TestCase):
         self.base_pack(self.lib)
         unit = self.lib / 'derived' / 'geo' / 'maps' / 'DE-BE'
         make_map_unit(unit, 'DE-BE', b'berlin')
-        (self.lib / 'derived' / 'geo' / 'maps.json').write_text(json.dumps({'active': 'DE-BE', 'maps': {'DE-BE': {'label': 'Berlin'}}}))
+        (self.lib / 'derived' / 'geo' / 'maps.json').write_text(
+            json.dumps({'active': 'DE-BE', 'maps': {'DE-BE': {'label': 'Berlin'}}}), encoding='utf-8')
         self.assertEqual(install.map_dirs(self.lib), {'base', 'DE-BE'})
         self.assertEqual(install.active_map(self.lib), 'DE-BE')
         install.set_active(self.lib, 'base')
@@ -100,8 +101,11 @@ class MultiMapTest(unittest.TestCase):
 
     def test_refreshing_a_base_pack_does_not_copy_its_us_map_as_a_separate_one(self):
         self.base_pack(self.lib)
-        install.add_map(self.lib, 'DE-BE', self._src('DE-BE', b'berlin'), label='Berlin')
+        berlin = self._src('DE-BE', b'berlin')
+        berlin_bytes = (berlin / 'map-set.json').stat().st_size + len(b'berlin')
+        install.add_map(self.lib, 'DE-BE', berlin, label='Berlin')
         install.set_active(self.lib, 'base')
+        self.assertEqual(install.map_bytes(self.lib), berlin_bytes)
         new = make_library(self.tmp / 'All', 'us')   # a bigger pack with its own US map
         install.copy_map(self.lib, new)
         self.assertEqual(install.map_dirs(new), {'us', 'DE-BE'})
@@ -178,6 +182,12 @@ class MultiMapTest(unittest.TestCase):
         for name in ('../evil', '.', '..'):
             with self.subTest(name=name), self.assertRaises(install.Refused):
                 install.add_map(self.lib, name, self._src('RJ', b'x'))
+
+    def test_import_cannot_replace_the_bundled_map(self):
+        self.base_pack(self.lib)
+        with self.assertRaisesRegex(install.Refused, 'reserved'):
+            install.add_map(self.lib, 'base', self._src('base', b'other-map'))
+        self.assertEqual((self.lib / 'derived' / 'geo' / 'national.sqlite').read_bytes(), b'us-map')
 
     def test_damaged_registry_cannot_be_replaced_by_an_add(self):
         make_library(self.lib, 'CA')

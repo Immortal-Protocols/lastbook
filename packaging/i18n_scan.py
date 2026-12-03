@@ -1672,6 +1672,14 @@ def iter_py_strings(text: str):
         return
 
 
+def unclassified_web_files():
+    """List unclassified script and markup paths relative to web/, including subfolders."""
+    known = set(WEB_FILES) | WEB_NON_UI_FILES
+    return sorted(path.relative_to(WEB).as_posix() for path in WEB.rglob('*')
+                  if path.is_file() and path.suffix.lower() in {'.js', '.mjs', '.cjs', '.html', '.htm'}
+                  and path.relative_to(WEB).as_posix() not in known)
+
+
 def scan_web():
     hits = []
     for name in WEB_FILES:
@@ -1679,7 +1687,7 @@ def scan_web():
         if not path.is_file():
             continue
         text = path.read_text(encoding='utf-8')
-        if name.endswith('.html'):
+        if path.suffix.lower() in {'.html', '.htm'}:
             parser = _MarkupStrings(f'web/{name}')
             parser.feed(text)
             parser.close()
@@ -1972,7 +1980,10 @@ def main(argv=None):
     stale = stale_allowlist(hits, entries)
     for e in stale:
         sys.stdout.write(f"stale allowlist entry: {e['file']}: {e['string']!r}\n")
-    if '--check' in argv and (unapproved(hits, entries) or stale):
+    unclassified = unclassified_web_files()
+    for name in unclassified:
+        sys.stdout.write(f'unclassified web file: web/{name}\n')
+    if '--check' in argv and (unapproved(hits, entries) or stale or unclassified):
         return 1
     return 0
 

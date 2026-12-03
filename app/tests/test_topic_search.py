@@ -558,6 +558,16 @@ WHERE_TO_GO = {
 # "flooding" and "water" are in neither the tornado context list nor the choice's own words, so a search naming
 # one never reaches the tornado phrases. "twisted" is not "twister", and a root cellar is still food storage.
 WHERE_TO_GO_UNDISTURBED = {
+    # Urgent controls, in BOTH wordings. "not breathing" scores 2.5 on the breathing choice and "unable to
+    # breathe" only 1.5. The first revision of this PR put "basement", "attic" and "loft" in hints, and a hint
+    # word scores 1.5 -- enough to tie the weak wording and win the tie, while the strong wording still looked
+    # right. All four of these returned the wrong choice then. They are gated phrases with an "unless" list now,
+    # so naming any breathing word switches them off entirely.
+    'basement and not breathing': ['hurt', 'breathing'],
+    'basement and unable to breathe': ['hurt', 'breathing'],
+    'in the basement and unable to breathe': ['hurt', 'breathing'],
+    'attic and unable to breathe': ['hurt', 'breathing'],
+    'loft and unable to breathe': ['hurt', 'breathing'],
     'basement flooding': ['disaster', 'flood'], 'flooded basement': ['disaster', 'flood'],
     'water in my basement': ['land', 'water-source'],
     'root cellar storage': ['preserve', 'nopower'],

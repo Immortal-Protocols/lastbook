@@ -6091,6 +6091,35 @@
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
   {
+   "file": "web/appearance.js",
+   "string": "Appearance: ",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "DOMContentLoaded",
+   "why": "DOM event identifier used to bind the existing appearance controls."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "Dark",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "Light",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
+   "file": "web/appearance.js",
+   "string": "System",
+   "pending": "#389",
+   "why": "Visible upstream appearance label; wired to the catalogue in the final layer."
+  },
+  {
    "file": "web/chat.js",
    "string": " GB",
    "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."

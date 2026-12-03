@@ -905,6 +905,12 @@
   },
   {
    "file": "assistant.py",
+   "string": "That page could not be shown. The file may be damaged or need a password.",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "assistant.py",
    "string": "That page is not available as an image (only PDF pages within the document can be viewed).",
    "why": "Sent to the local AI model only (system prompt, tool description or tool result); never rendered in the interface. The model answers in the person's language."
   },
@@ -1524,6 +1530,12 @@
   },
   {
    "file": "engine/setup/api.py",
+   "string": "The list of library files is missing or damaged. Check and repair it first.",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "engine/setup/api.py",
    "string": "The map file says it is {install.map_name(lib)}, not {mp['id']}.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -1609,12 +1621,6 @@
   {
    "file": "engine/setup/api.py",
    "string": "This computer’s own disk has {_gb(home_free)} free, not enough for any library, so {choice['title']} goes on {name}. Keep that disk connected: Lastbook reads the library from it.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "engine/setup/api.py",
-   "string": "This library has no list of its files, so it cannot be copied. Check and repair it first.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -2170,6 +2176,11 @@
    "file": "engine/setup/install.py",
    "string": "no SID for this account",
    "why": "Developer diagnostic: written to the log or raised internally and caught; never shown in a window or page."
+  },
+  {
+   "file": "engine/setup/install.py",
+   "string": "{Path(lib) / 'pack-manifest.tsv'} does not list {CATALOG.as_posix()}",
+   "why": "Internal pack verification diagnostic containing two machine paths, not an interface label."
   },
   {
    "file": "engine/setup/install.py",
@@ -3966,6 +3977,12 @@
   },
   {
    "file": "web/app.js",
+   "string": "Appearance changed for this visit. This browser could not save it.",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "web/app.js",
    "string": "Appropedia",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -4727,6 +4744,12 @@
   },
   {
    "file": "web/app.js",
+   "string": "No results for “",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "web/app.js",
    "string": "No text on this page (it may be a picture or blank).",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -5081,6 +5104,12 @@
   },
   {
    "file": "web/app.js",
+   "string": "Results for “",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "web/app.js",
    "string": "Resume",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -5150,6 +5179,12 @@
    "string": "Search",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+  },
+  {
+   "file": "web/app.js",
+   "string": "Search isn’t responding for “",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
   },
   {
    "file": "web/app.js",
@@ -6068,6 +6103,12 @@
   },
   {
    "file": "web/chat.js",
+   "string": " The library search did not work either.",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "web/chat.js",
    "string": " title=\"Not linked to a source\"",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -6541,6 +6582,12 @@
   },
   {
    "file": "web/chat.js",
+   "string": "The connection was lost before the answer finished.",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "web/chat.js",
    "string": "The local AI could not start.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -6736,6 +6783,12 @@
    "string": "— search and reading still work",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+  },
+  {
+   "file": "web/index.html",
+   "string": "Appearance: System",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
   },
   {
    "file": "web/index.html",
@@ -7181,6 +7234,11 @@
   },
   {
    "file": "web/map.js",
+   "string": "Puerto Rico",
+   "why": "Exact GeoJSON feature name used for coverage matching, not display copy."
+  },
+  {
+   "file": "web/map.js",
    "string": "Ramp lanes",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -7499,28 +7557,22 @@
   },
   {
    "file": "web/setup.html",
+   "string": "Nederlands",
+   "why": "Language endonym in the selector; retain it in every interface language."
+  },
+  {
+   "file": "web/setup.html",
+   "string": "Tiếng Việt",
+   "why": "Language endonym in the selector; retain it in every interface language."
+  },
+  {
+   "file": "web/setup.html",
    "string": "简体中文",
    "why": "Language picker option written in its own language (autonym) on purpose, so a person can find their language whatever is selected."
   },
   {
    "file": "web/setup.js",
-   "string": " GB",
-   "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
-  },
-  {
-   "file": "web/setup.js",
-   "string": " MB",
-   "why": "Byte unit symbol (GB/MB) after a number; the same symbol in every shipped locale (en, es-419, de, zh-Hans)."
-  },
-  {
-   "file": "web/setup.js",
    "string": " Nothing was changed or downloaded.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": " Street-address search is not available for this state yet.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -7580,19 +7632,7 @@
   },
   {
    "file": "web/setup.js",
-   "string": "A Lastbook library",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
    "string": "A file could not be read.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "A library zip is installed as it is, on its own. The local AI, a map and address search can be added after, from Library and local AI.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -7605,12 +7645,6 @@
   {
    "file": "web/setup.js",
    "string": "Add",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Add address search",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -7729,6 +7763,11 @@
   },
   {
    "file": "web/setup.js",
+   "string": "Check and repair",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.repair."
+  },
+  {
+   "file": "web/setup.js",
    "string": "Check now",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -7742,12 +7781,6 @@
   {
    "file": "web/setup.js",
    "string": "Checked",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Checked at start",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -7778,12 +7811,6 @@
   {
    "file": "web/setup.js",
    "string": "Choose an existing library folder",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Choose state",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -7849,13 +7876,12 @@
   },
   {
    "file": "web/setup.js",
-   "string": "Delete it for good?",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+   "string": "Delete it",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.deleteOld."
   },
   {
    "file": "web/setup.js",
-   "string": "Detailed map",
+   "string": "Delete it for good?",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -7963,6 +7989,11 @@
   },
   {
    "file": "web/setup.js",
+   "string": "Get {…}",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.getLibrary."
+  },
+  {
+   "file": "web/setup.js",
    "string": "Installed",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -8028,12 +8059,6 @@
   },
   {
    "file": "web/setup.js",
-   "string": "Lastbook checks once a day while the app is open and online.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
    "string": "Lastbook could not save this setting. Try again.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -8075,6 +8100,12 @@
   },
   {
    "file": "web/setup.js",
+   "string": "Library",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
+  },
+  {
+   "file": "web/setup.js",
    "string": "Library check",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -8094,18 +8125,6 @@
   {
    "file": "web/setup.js",
    "string": "Local AI",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Local streets and terrain everywhere",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Local streets, buildings and terrain",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -8135,13 +8154,17 @@
   },
   {
    "file": "web/setup.js",
-   "string": "None",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+   "string": "No local map",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipMap."
   },
   {
    "file": "web/setup.js",
-   "string": "None yet. Add one for your state.",
+   "string": "No street-address search",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipAddresses."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "None",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -8172,12 +8195,6 @@
   {
    "file": "web/setup.js",
    "string": "Not enough room: this needs {…}, and {…} has {…} free. Pick a smaller library or another folder.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Not for this computer",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -8226,12 +8243,6 @@
   {
    "file": "web/setup.js",
    "string": "Nothing was downloaded or changed. Resume to check again from the start, even after closing Lastbook.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Notify me about app updates",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -8291,15 +8302,14 @@
   },
   {
    "file": "web/setup.js",
-   "string": "Pick a library.",
+   "string": "Ready",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
   {
    "file": "web/setup.js",
-   "string": "Ready",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+   "string": "Remove",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.remove."
   },
   {
    "file": "web/setup.js",
@@ -8360,6 +8370,11 @@
    "string": "Saves to",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Select a state",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.selectRegion."
   },
   {
    "file": "web/setup.js",
@@ -8609,12 +8624,6 @@
   },
   {
    "file": "web/setup.js",
-   "string": "The local AI file",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
    "string": "The local AI file was damaged, so it was downloaded again and put in its place.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -8693,19 +8702,7 @@
   },
   {
    "file": "web/setup.js",
-   "string": "This computer",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
    "string": "This computer does not have enough memory for it.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "This is what you have now.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -8747,9 +8744,13 @@
   },
   {
    "file": "web/setup.js",
-   "string": "Updated edition available · ",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+   "string": "Updated edition available",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.updatedEdition."
+  },
+  {
+   "file": "web/setup.js",
+   "string": "Use a model server on this computer",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.useModelServer."
   },
   {
    "file": "web/setup.js",
@@ -8844,12 +8845,6 @@
   {
    "file": "web/setup.js",
    "string": "Your local map",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "Your state map is already included.",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -9083,15 +9078,9 @@
   },
   {
    "file": "web/setup.js",
-   "string": "{…} download · {…} on disk.",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "{…} download · {…} on disk{…}",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+   "string": "{…} download",
+   "pending": "#388",
+   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
   },
   {
    "file": "web/setup.js",
@@ -9114,12 +9103,6 @@
   {
    "file": "web/setup.js",
    "string": "{…} of {…} copied and checked",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "{…} on disk",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },
@@ -9155,6 +9138,11 @@
   },
   {
    "file": "web/setup.js",
+   "string": "{…} — skip for now",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.skipAddresses or setup.skipMap."
+  },
+  {
+   "file": "web/setup.js",
    "string": "{…}, once your state is chosen",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
@@ -9167,21 +9155,8 @@
   },
   {
    "file": "web/setup.js",
-   "string": "{…}Check and repair",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "{…}Delete it",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "{…}Get {…}",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
+   "string": "{…}<span{…}>{…} on disk</span>",
+   "why": "Setup markup fallback; its dynamic data-i18n attribute renders setup.sizeOnDisk."
   },
   {
    "file": "web/setup.js",
@@ -9198,18 +9173,6 @@
   {
    "file": "web/setup.js",
    "string": "{…}Resume",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "{…}Use a model server on this computer",
-   "pending": "#388 or #389",
-   "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/setup.js",
-   "string": "{…}Your local map",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."
   },

@@ -198,7 +198,10 @@ class Clustered(unittest.TestCase):
                 self.assertIn('development (triage)', text)
                 self.assertLess(text.index('held-out'), text.index('development'))
                 self.assertIn('clusters=', text)
-                self.assertIn('deff', text)
+                # The figures, not the boilerplate: the group label prints "clusters=" and the legend always prints
+                # "deff = variance with...", so neither shows that a clustered interval or a design effect was
+                # rendered. A row must carry both.
+                self.assertRegex(text, r'row \[\d+-\d+\], clustered \[\d+-\d+\] deff \d+\.\d{2}')
             self.assertIn('### held-out', out[True])
             res = json.loads((Path(d) / 'o.json').read_text(encoding='utf-8'))
             self.assertEqual(res['_labels']['row_level'], 'exploratory (assumes rows independent)')

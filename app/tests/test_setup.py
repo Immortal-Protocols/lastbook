@@ -37,6 +37,21 @@ def make_pack(path, files=None, extra=None):
     return sum(len(v) for v in files.values()) + sum(len(d) for _, d in (extra or []))
 
 
+def path_can_hold(text):
+    """Whether a folder name containing this text can be used on this machine at all.
+
+    A non-UTF-8 locale (LC_ALL=C, and PYTHONUTF8=0) makes the filesystem encoding ASCII. os.lstat then cannot be
+    called with a name holding a \u2019 at all, so a test that needs such a folder cannot even be set up — and that
+    is not what the test is about. Running the suite in that locale is worth keeping easy: it is how the console
+    encoding bug behind #313 was found in the first place.
+    """
+    try:
+        text.encode(sys.getfilesystemencoding())
+        return True
+    except (UnicodeEncodeError, LookupError):
+        return False
+
+
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
@@ -970,6 +985,29 @@ class ParallelDownloads(Base):
         with pieces(), fast_backoff(), self.assertRaises(download.Failed) as e:
             d.run()
         self.assertEqual((e.exception.code, e.exception.extra), ('unreachable', {'host': '127.0.0.1'}))
+
+    def test_first_address_that_never_answers_leaves_the_next_its_time(self):
+        """A host with two addresses, the first never answering (IPv6 that the network drops, say): each piece's connection waits
+        out the first, then reaches the second, as one connection does. Before, the first used up the whole timeout and the
+        second was given none, so every piece failed and a large file gave up as 'unreachable'."""
+        real_lookup, real_wait, stalled = socket.getaddrinfo, download._StoppableConnection._wait, set()
+
+        def lookup(*a, **kw):
+            return real_lookup(*a, **kw) * 2                        # the same address twice: the first copy plays the silent one
+
+        def wait(conn, sock, write, deadline):
+            if write and conn not in stalled:                       # the first connect of each connection: nothing ever comes back
+                stalled.add(conn)
+                time.sleep(max(0, deadline - time.monotonic()))
+                raise TimeoutError('timed out')
+            return real_wait(conn, sock, write, deadline)
+        d = download.Download(f'{self.base}/big.bin', self.tmp / 'dl' / 'big.bin', len(self.big), sha(self.big), download.Control(),
+                              allowed=ALLOWED, context=self.ctx, timeout=1)
+        with pieces(n=2, piece=MiB), fast_backoff(), mock.patch.object(download.socket, 'getaddrinfo', lookup), \
+                mock.patch.object(download._StoppableConnection, '_wait', wait):
+            p = d.run()
+        self.assertEqual(Path(p).read_bytes(), self.big)
+        self.assertEqual(len(self.ranges()), 4)                     # every piece on its first try
 
     def test_redirect_to_unknown_host_refused(self):
         self.files.redirect['big.bin'] = 'https://evil.example/big.bin'
@@ -2534,6 +2572,7 @@ class Switching(Base):
         self.assertEqual(note['old'], str(old))
         self.assertEqual((old / 'library-data' / 'catalog.json').read_text(), 'old')
 
+    @unittest.skipUnless(path_can_hold('\u2019'), 'the filesystem encoding here cannot hold a \u2019 in a path')
     def test_refused_switch_with_a_typographic_path_on_an_ascii_console_is_kept_for_the_next_start(self):
         """#313 with the say() fix: a refusal naming a file under a folder called with ’ is printed on a console that takes
         only ASCII without raising, so the attempt is still recorded and the switch kept for the next start."""
@@ -2879,6 +2918,20 @@ class PackCompare(unittest.TestCase):
         with self.assertRaises(OSError):
             install.read_pack_manifest(self.tmp / 'missing.tsv')
 
+    def test_a_library_manifest_must_list_the_catalog(self):
+        """#363 and #353 review: Copy and Repair share one check, so a list without the catalog's row is damaged for both."""
+        x, lib = sha(b'x'), self.tmp / 'lib'
+        lib.mkdir()
+        listing = lib / 'pack-manifest.tsv'
+        listing.write_text(self.HEADER + f'pack.json\t5\t{x}\nlibrary-data/catalog.json\t5\t{x}\n', encoding='utf-8')
+        self.assertEqual(install.read_library_manifest(lib), [('pack.json', 5, x), ('library-data/catalog.json', 5, x)])
+        listing.write_text(self.HEADER + f'pack.json\t5\t{x}\n', encoding='utf-8')
+        with self.assertRaises(ValueError):
+            install.read_library_manifest(lib)
+        listing.unlink()
+        with self.assertRaises(OSError):
+            install.read_library_manifest(lib)
+
     def test_tool(self):
         """tools/compare_packs.py as a maintainer runs it, as its own process."""
         tool = ROOT / 'tools' / 'compare_packs.py'
@@ -3068,6 +3121,21 @@ class Manage(Base):
         self.assertFalse(api._pending_file(self.settings).exists())
         self.assertTrue((lib / 'models' / 'model.gguf').is_file())
 
+    def test_repair_restores_a_header_only_pack_manifest(self):
+        lib = self.installed_library()
+        listing = lib / 'pack-manifest.tsv'
+        original = listing.read_bytes()
+        listing.write_bytes(original.splitlines(keepends=True)[0])
+
+        s = self.setup('manage', current=lib)
+        s.start(repair=True)
+        j = self.wait(s)
+        self.assertEqual(j['state'], 'done', j)
+        self.assertEqual([n for n, _, _ in self.files.log], ['Lastbook-Small.zip'])
+        new, note = api.startup(self.settings)
+        self.assertIsNone(note.get('error'), note)
+        self.assertEqual((new / listing.name).read_bytes(), original)
+
     def test_repair_damaged_file_and_model(self):
         lib = self.installed_library()
         for path in (lib / 'library-data' / 'big.bin', lib / 'models' / 'model.gguf'):
@@ -3165,6 +3233,28 @@ class Manage(Base):
         d = self.tmp / 'drive'
         d.mkdir()
         return d
+
+    def test_copy_refuses_a_manifest_without_the_catalog(self):
+        lib = self.installed_library()
+        listing = lib / 'pack-manifest.tsv'
+        lines = listing.read_text(encoding='utf-8').splitlines()
+        catalog_prefix = install.CATALOG.as_posix() + '\t'
+        drive = self.drive()
+        cases = {
+            'header-only': lines[:1],
+            'missing-catalog': [line for line in lines if not line.startswith(catalog_prefix)],
+        }
+        for name, rows in cases.items():
+            with self.subTest(name=name):
+                listing.write_text('\n'.join(rows) + '\n', encoding='utf-8')
+                target = drive / name
+                target.mkdir()
+                s = self.setup('manage', current=lib)
+                result = s.start(copy_to=str(target))
+                if result.get('copy'):
+                    result = self.wait(s)
+                self.assertEqual(result.get('code'), 'unavailable', result)
+                self.assertEqual(list(target.iterdir()), [])
 
     def test_copy_to_a_drive_holds_the_library_and_nothing_personal(self):
         lib = self.installed_library()
@@ -4117,6 +4207,27 @@ class Maps(Base):
         self.assertEqual(install.map_name(new), 'CA')
         self.assertEqual((new / 'derived/geo/map.sqlite').read_bytes(), map_files['derived/geo/map.sqlite'])
 
+    def test_repair_restores_a_manifest_without_the_catalog_and_keeps_the_map_and_model(self):
+        """#353 and #363 review: a pack-manifest.tsv that lost the catalog's row is damaged for Repair as it is for Copy.
+        Repair fetches the pack again, puts its list back whole, and keeps the separately installed map and the model."""
+        lib, mf, map_files = self.library_with_state_map()
+        (lib / 'models').mkdir()
+        (lib / 'models' / 'model.gguf').write_bytes(self.model)
+        listing = lib / 'pack-manifest.tsv'
+        shipped = listing.read_bytes()
+        catalog_prefix = install.CATALOG.as_posix() + '\t'
+        listing.write_text(''.join(l for l in shipped.decode().splitlines(True) if not l.startswith(catalog_prefix)), encoding='utf-8')
+        s = self.setup('manage', current=lib, manifest=mf)
+        s.start(repair=True)
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual([n for n, _, _ in self.files.log], ['Lastbook-Small.zip'])     # the model and the map were whole
+        new, _ = api.startup(self.settings)
+        self.assertEqual((new / 'pack-manifest.tsv').read_bytes(), shipped)
+        self.assertEqual(install.map_name(new), 'CA')
+        self.assertEqual((new / 'derived/geo/map.sqlite').read_bytes(), map_files['derived/geo/map.sqlite'])
+        self.assertEqual(sha((new / 'models' / 'model.gguf').read_bytes()), sha(self.model))
+        self.assertEqual(s._check_library({'state': '', 'bytes_done': 0}, new, Control()), [])
+
     def test_repair_fetches_a_missing_state_map_file(self):
         lib, mf, map_files = self.library_with_state_map()
         (lib / 'derived/geo/terrain.sqlite').unlink()
@@ -4903,7 +5014,7 @@ class SkipMap(unittest.TestCase):
         script = (f'const S = {json.dumps(state)};\nconst choice = {json.dumps({"pack": pack, "ai": False, "map": picked})};\n' + helpers +
                   '\nconsole.log(JSON.stringify({offered: canSkipMap(), skipped: skippedMap(), missing: mapMissing(), state: selectedState(),'
                   ' map: mapAdds() ? mapAdds().id : null, address: addressAdds() ? addressAdds().id : null}))')
-        run = subprocess.run(['node', '-e', script], text=True, capture_output=True, check=True)
+        run = subprocess.run(['node', '-e', script], text=True, encoding='utf-8', capture_output=True, check=True)
         return json.loads(run.stdout)
 
     def run_switch(self, from_pack, to_pack, picked):
@@ -4917,7 +5028,7 @@ class SkipMap(unittest.TestCase):
                   f'\nsetPack({json.dumps(to_pack)});' +
                   '\nconsole.log(JSON.stringify({kept: choice.map, offered: canSkipMap(), skipped: skippedMap(), missing: mapMissing(), state: selectedState(),'
                   ' map: mapAdds() ? mapAdds().id : null, address: addressAdds() ? addressAdds().id : null}))')
-        run = subprocess.run(['node', '-e', script], text=True, capture_output=True, check=True)
+        run = subprocess.run(['node', '-e', script], text=True, encoding='utf-8', capture_output=True, check=True)
         return json.loads(run.stdout)
 
     def test_small_without_a_map(self):
@@ -5253,12 +5364,12 @@ class SetupScreen(unittest.TestCase):
     """web/setup.js run in Node with a fake page (app/tests/setup_js_test.mjs)."""
 
     def test_screen_asks_again_while_the_list_is_empty(self):
-        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_js_test.mjs')], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_js_test.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_background_ask_keeps_keyboard_focus_in_a_real_browser(self):
         """app/tests/setup_focus_browser_test.mjs: setup.html in headless Chrome or Chromium; skipped when neither is found."""
-        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_focus_browser_test.mjs')], capture_output=True, text=True, timeout=90)
+        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_focus_browser_test.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=90)
         if r.returncode == 2:
             self.skipTest(r.stdout.strip())
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

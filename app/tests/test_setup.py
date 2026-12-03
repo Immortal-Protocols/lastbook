@@ -4994,7 +4994,7 @@ class SkipMap(unittest.TestCase):
         script = (f'const S = {json.dumps(state)};\nconst choice = {json.dumps({"pack": pack, "ai": False, "map": picked})};\n' + helpers +
                   '\nconsole.log(JSON.stringify({offered: canSkipMap(), skipped: skippedMap(), missing: mapMissing(), state: selectedState(),'
                   ' map: mapAdds() ? mapAdds().id : null, address: addressAdds() ? addressAdds().id : null}))')
-        run = subprocess.run(['node', '-e', script], text=True, capture_output=True, check=True)
+        run = subprocess.run(['node', '-e', script], text=True, encoding='utf-8', capture_output=True, check=True)
         return json.loads(run.stdout)
 
     def run_switch(self, from_pack, to_pack, picked):
@@ -5008,7 +5008,7 @@ class SkipMap(unittest.TestCase):
                   f'\nsetPack({json.dumps(to_pack)});' +
                   '\nconsole.log(JSON.stringify({kept: choice.map, offered: canSkipMap(), skipped: skippedMap(), missing: mapMissing(), state: selectedState(),'
                   ' map: mapAdds() ? mapAdds().id : null, address: addressAdds() ? addressAdds().id : null}))')
-        run = subprocess.run(['node', '-e', script], text=True, capture_output=True, check=True)
+        run = subprocess.run(['node', '-e', script], text=True, encoding='utf-8', capture_output=True, check=True)
         return json.loads(run.stdout)
 
     def test_small_without_a_map(self):
@@ -5344,12 +5344,12 @@ class SetupScreen(unittest.TestCase):
     """web/setup.js run in Node with a fake page (app/tests/setup_js_test.mjs)."""
 
     def test_screen_asks_again_while_the_list_is_empty(self):
-        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_js_test.mjs')], capture_output=True, text=True, timeout=60)
+        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_js_test.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=60)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_background_ask_keeps_keyboard_focus_in_a_real_browser(self):
         """app/tests/setup_focus_browser_test.mjs: setup.html in headless Chrome or Chromium; skipped when neither is found."""
-        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_focus_browser_test.mjs')], capture_output=True, text=True, timeout=90)
+        r = subprocess.run([shutil.which('node'), str(HERE / 'setup_focus_browser_test.mjs')], capture_output=True, text=True, encoding='utf-8', timeout=90)
         if r.returncode == 2:
             self.skipTest(r.stdout.strip())
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)

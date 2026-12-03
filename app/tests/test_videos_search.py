@@ -1,13 +1,20 @@
 """The Videos page search: the words as typed find their titles beside related ones."""
+import importlib.util
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import ux_harness  # noqa: E402
+HAVE_PDFIUM = importlib.util.find_spec('pypdfium2') is not None   # ux_harness writes its PDFs with it when imported
+if HAVE_PDFIUM:
+    import ux_harness
+    server = ux_harness.server
 
-server = ux_harness.server
+
+def setUpModule():
+    if not HAVE_PDFIUM:
+        raise unittest.SkipTest('needs pypdfium2')
 
 
 class VideosSearch(unittest.TestCase):

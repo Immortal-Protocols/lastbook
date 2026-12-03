@@ -92,13 +92,23 @@ def _fts(q, limit=80, ids=None):
     sql = ("SELECT doc_id,page,snippet(pages,6,'','',' … ',40) FROM pages WHERE pages MATCH ? " +
            ("AND doc_id IN (SELECT value FROM json_each(?)) " if only else "") +
            "ORDER BY bm25(pages,0,6,1,1,0,0,1) LIMIT ?")
-    rows = []
+    strict_rows, relaxed_rows, emergency_rows = [], [], []
     try:
-        rows = con.execute(sql, (S.fts_expr(groups),) + only + (limit,)).fetchall()
-        if len(rows) < 10 and len(groups) > 1:
-            rows += con.execute(sql, (' OR '.join('(' + S.fts_expr([g]) + ')' for g in groups),) + only + (limit,)).fetchall()
+        strict_rows = con.execute(sql, (S.fts_expr(groups),) + only + (limit,)).fetchall()
     except sqlite3.OperationalError:
         pass
+    if len(strict_rows) < 10 and len(groups) > 1:
+        try:
+            relaxed_rows = con.execute(sql, (' OR '.join('(' + S.fts_expr([g]) + ')' for g in groups),) + only + (limit,)).fetchall()
+        except sqlite3.OperationalError:
+            pass
+    emergency = S.emergency_fts_expr(q)
+    if emergency:
+        try:
+            emergency_rows = con.execute(sql, (emergency,) + only + (limit,)).fetchall()
+        except sqlite3.OperationalError:
+            pass
+    rows = S.unique_search_rows(strict_rows, relaxed_rows, emergency_rows)
     con.close()
     return rows
 
@@ -107,6 +117,68 @@ def _allowed(kind):
     cat = S.catalog()['by_id']
     ok = {'any': None, 'manual': ('pdf', 'html', 'pptx'), 'video': ('video', 'transcript')}.get(kind or 'any')
     return lambda d: d in cat and cat[d]['kind'] != 'metadata' and (ok is None or cat[d]['kind'] in ok)
+
+
+# Title variants for the same emergency, not arbitrary keyword overlap.
+# Keep this narrow: an emergency title must also identify first-aid guidance.
+EMERGENCY_TITLE_ALIASES = (
+    (r'\bdrown(?:ing|ed)?\b', r'\b(?:drown(?:ing|ed)?|submersion|near[ -]?drowning)\b'),
+    (r'\bhypothermia\b', r'\b(?:hypothermia|cold[ -]?exposure|cold[ -]?injur(?:y|ies))\b'),
+    (r'\bcarbon monoxide\b', r'\b(?:carbon monoxide|\bco[ -]?poisoning)\b'),
+)
+
+
+FIRST_AID_SOURCE = re.compile(r'first[ -]?aid|resuscitat|emergency', re.I)
+# Stricter for the passage fallback: "emergency" alone also matches titles such
+# as "Emergency Communications", whose pages may mention an emergency in passing.
+FIRST_AID_GUIDE = re.compile(r'first[ -]?aid|resuscitat|emergency (?:care|medic)', re.I)
+
+
+def promote_emergency_first_aid(out, q, k, cat, text=None):
+    """Promote at most one matching emergency guide into the top-k window.
+
+    First choice: a first-aid guide whose title names the emergency.  If the
+    library has none, fall back to a passage from a first-aid source whose
+    text names the emergency (for example the hypothermia chapter of a general
+    first-aid guideline).  text maps a result key to its passage, as built in
+    hybrid(); without it only the title rule applies.
+    """
+    if k <= 0 or not S.emergency_fts_expr(q):
+        return out
+    cleaned = re.sub(r'\bdrown(?:s|ed|ing)?\s+out\b', '', q, flags=re.I)
+    title_patterns = [title_rx for query_rx, title_rx in EMERGENCY_TITLE_ALIASES
+                      if re.search(query_rx, cleaned, re.I)]
+    if not title_patterns:
+        return out
+
+    def names_emergency(value):
+        return any(re.search(rx, value or '', re.I) for rx in title_patterns)
+
+    def source_title(item):
+        r = cat['by_id'].get(item[1][0])
+        return r['title'] if r else None
+
+    def title_candidate(item):
+        title = source_title(item)
+        return bool(title and FIRST_AID_SOURCE.search(title) and names_emergency(title))
+
+    def passage_candidate(item):
+        title = source_title(item)
+        if not title or not FIRST_AID_GUIDE.search(title):
+            return False
+        passage = (text or {}).get(item[1], {}).get('excerpt') or item[2].get('excerpt')
+        return names_emergency(passage)
+
+    for candidate_rule in (title_candidate, passage_candidate):
+        if any(candidate_rule(item) for item in out[:k]):
+            return out
+        candidate = next((item for item in out[k:] if candidate_rule(item)), None)
+        if candidate is not None:
+            out = list(out)
+            out.remove(candidate)
+            out.insert(k - 1, candidate)
+            return out
+    return out
 
 
 def hybrid(q, k=8, kind='any', doc=None):
@@ -159,6 +231,7 @@ def hybrid(q, k=8, kind='any', doc=None):
             score *= 1.3
         out.append((score, kkey, e))
     out.sort(key=lambda x: -x[0])
+    out = promote_emergency_first_aid(out, q, k, cat, text)
     res, per_doc = [], {}
     for score, kkey, e in out:
         d, p, _ = kkey

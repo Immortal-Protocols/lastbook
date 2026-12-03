@@ -18,10 +18,10 @@ The README explains the layout and how to build the apps.
 ## Test
 
 ```bash
-python3 -B -m unittest app.tests.test_readable app.tests.test_bridge app.tests.test_setup app.tests.test_data_folder app.tests.test_what_ships app.tests.test_update app.tests.test_address_search app.tests.test_topic_search app.tests.test_chat_steps app.tests.test_validate_topics app.tests.test_libq app.tests.test_video_transcripts app.tests.test_video_moments app.tests.test_library_extract app.tests.test_shell_macos app.tests.test_run_source_linux app.tests.test_i18n_catalogs app.tests.test_page_tables
+python3 -B -m unittest app.tests.test_readable app.tests.test_bridge app.tests.test_setup app.tests.test_data_folder app.tests.test_what_ships app.tests.test_update app.tests.test_address_search app.tests.test_topic_search app.tests.test_chat_steps app.tests.test_appearance_ui app.tests.test_validate_topics app.tests.test_libq app.tests.test_video_transcripts app.tests.test_video_moments app.tests.test_video_watched app.tests.test_library_extract app.tests.test_shell_macos app.tests.test_run_source_linux app.tests.test_i18n_catalogs app.tests.test_page_tables app.tests.test_battery app.tests.test_build_region_de_be app.tests.test_build_region_pt_30 app.tests.test_cancellable_body app.tests.test_chat_tables app.tests.test_download_writes app.tests.test_emergency_numbers app.tests.test_encyclopedias app.tests.test_encyclopedias_real app.tests.test_export_reading_catalog app.tests.test_guide_contrast app.tests.test_headless_setup app.tests.test_large_reading_catalog app.tests.test_llm_local app.tests.test_local_ai_first_load_copy app.tests.test_local_ai_start_timeout app.tests.test_local_ai_zero_progress app.tests.test_notes app.tests.test_reading_catalog_browse app.tests.test_retrieval app.tests.test_search_eval_stats app.tests.test_setup_stub app.tests.test_spain_maps app.tests.test_speak app.tests.test_test_list app.tests.test_topic_search_emergency app.tests.test_topic_search_prefix app.tests.test_update_macos app.tests.test_videos_search app.tests.test_videos_speed app.tests.test_wiki_routes
 ```
 
-Run these before you open a pull request (`test_topic_search` and `test_video_moments` need Node and are skipped without it; `test_shell_macos` needs a Mac with PyObjC and is skipped elsewhere; `test_run_source_linux` needs bash and is skipped on Windows). If you change the packaging, also run the build for your platform: it ends
+Run these before you open a pull request (the tests that run browser scripts, such as `test_topic_search`, `test_appearance_ui`, `test_video_moments` and `test_wiki_routes`, need Node and are skipped without it; `test_shell_macos` and part of `test_update_macos` need a Mac with PyObjC and are skipped elsewhere; `test_run_source_linux` needs bash and is skipped on Windows; `test_encyclopedias_real` needs a real ZIM file; and without the packages from [Set up](#set-up), the tests that need them are skipped: `test_retrieval` and a few in `test_readable`, `test_video_transcripts` and `test_bridge` for NumPy, `test_videos_search`, `test_videos_speed` and the PDF tests in `test_bridge` for pypdfium2 (and one in `test_library_extract` when there is no `pdftotext` either), one each in `test_libq` and `test_validate_topics` for libzim). Install those packages to run them all. Every `app/tests/test_*.py` module belongs in this command; `test_test_list` fails when one is left out. If you change the packaging, also run the build for your platform: it ends
 with a package scan, and that scan must pass. If you change a guide in `content/`, run `tools/validate_topics.py`
 against a library, so every id, page and encyclopedia path it cites still exists:
 
@@ -43,13 +43,15 @@ not installed by the requirements files, are never packaged, and are listed with
 
 ## Rules that keep Lastbook what it is
 
-**No network.** The app opens no port and makes no connection, with two exceptions, both started by the person and both
-through `engine/setup/download.py` to the hosts in `ALLOWED_HOSTS` only: setup's downloads, and the Check for updates
-button (`engine/update.py`, `downloads.lastbook.org` only).
+**No network.** The app opens no port. Setup downloads and app update checks use
+`engine/setup/download.py` and reach only the hosts in `ALLOWED_HOSTS`.
 
-- No telemetry, analytics, crash reporting, fonts or scripts from the web, or "phone home" of any kind. The one update check
-  (`engine/update.py`) runs only when the person presses its button, and only says whether a newer version exists.
-- Our own pages (`web/`) contain no web address. The build fails if they do.
+- No telemetry, analytics, crash reporting, fonts or scripts from the web. App update checks
+  (`engine/update.py`) use only `downloads.lastbook.org`. The person can check manually or opt into daily notices.
+  Notices default to off. **Open download page** opens the official download page only when the person selects it.
+  **Update now** (Mac builds with a pinned Sparkle and its public key only: `docs/UPDATE-NOW-MAC.md`) starts Sparkle on that click,
+  never before. Sparkle does not check or download in the background.
+- Our own pages (`web/`) contain no web address. The build fails if they do. The desktop **Open GitHub** action hands the fixed project repository address to the system browser after a user click. Lastbook makes no request for that action.
 - A new dependency must work fully offline, and must not open a socket or start a server. Say in the pull request what
   it is, its licence, and why it is needed, and add it to `THIRD_PARTY_NOTICES.md`.
 - The local AI runner stays socket-free: no RPC backend, no HTTP server, no download code.

@@ -66,7 +66,10 @@
   {
    "id": "latrine",
    "label": "We need an outdoor toilet for days or weeks",
-   "hint": "Yard or open ground available, trench latrine",
+   "hint": "Yard or open ground available",
+   "phrases": ["trench", "trenches", "latrine", "latrines", "trench latrine", "shallow trench", "dig a trench"],
+   "context": ["build", "building", "built", "dig", "digging", "simple", "shallow", "family", "how", "make", "making", "outdoor", "toilet", "toilets", "deep", "wide", "where", "pit", "yard", "garden", "ground", "need", "we"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "med-0e083d57bbe5021a",
@@ -202,7 +205,10 @@
   {
    "id": "floodmess",
    "label": "Sewage or flood water got into the house",
-   "hint": "Backed-up drains, flooded rooms, mud, dishes and utensils that got wet",
+   "hint": "Backed-up drains, flooded rooms, mud",
+   "phrases": ["dishes", "utensils", "wash dishes", "washing dishes", "washing utensils", "wash utensils"],
+   "context": ["wash", "washing", "washed", "how", "do", "my", "got", "wet", "sewage", "disinfect", "disinfecting", "sanitise", "sanitize", "safe", "safely", "bleach", "rinse", "plates", "cups"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "1f738924576334",

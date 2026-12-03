@@ -534,8 +534,14 @@ TOPS = sorted({*TOPS, *BULGING, *NOT_LANDSLIDE})
 # keywords of the guide but of no choice, so they opened the guide with nothing chosen, and "trench", which the
 # latrine readings use twice ("Build a simple trench latrine", "WHO: shallow trench and family latrines"), was in
 # no guide at all. Same for the flood choice's own reading, "Clean dishes and utensils after flood contact":
-# "dishes" reached the guide alone and "utensils" reached nothing. These are hint words, not phrases -- they are
-# ordinary nouns, and a hint word ranks without jumping the queue. [guide, choice] that must come first.
+# "dishes" reached the guide alone and "utensils" reached nothing. [guide, choice] that must come first.
+#
+# These are gated phrases with an "unless" list, NOT hint words. The first revision of this PR made them hint
+# words, with a comment saying a hint word "ranks without jumping the queue". That was wrong, and it is worth
+# writing down why: a hint word scores 1.5, and so does "unable to breathe" on the breathing choice, so the hint
+# word ties it and wins the tie -- and "trench latrine" scored 4, which beat it outright. As hint words these
+# took "latrine and unable to breathe", "trench latrine and unable to breathe" and "wash dishes and unable to
+# breathe" away from the breathing choice. A hint word has no off switch; a phrase does. See #591.
 SANITATION_WORDS = {
     'trench': ['sanitation', 'latrine'], 'trench latrine': ['sanitation', 'latrine'],
     'dig a trench': ['sanitation', 'latrine'], 'shallow trench': ['sanitation', 'latrine'],
@@ -548,6 +554,13 @@ SANITATION_WORDS = {
 # is untouched -- which is why "groundwater" is not a hint word here, even though the latrine readings use it:
 # "ground" starts "groundwater", so it would put a sanitation row on "high ground".
 SANITATION_UNDISTURBED = {
+    # Urgent controls, in BOTH wordings. "not breathing" scores 2.5 on the breathing choice and "unable to
+    # breathe" only 1.5, so the weak wording is the one a new word can tie and beat. These three were wrong in
+    # the first revision of this PR and are what the "unless" list exists for.
+    'latrine and not breathing': ['hurt', 'breathing'],
+    'latrine and unable to breathe': ['hurt', 'breathing'],
+    'trench latrine and unable to breathe': ['hurt', 'breathing'],
+    'wash dishes and unable to breathe': ['hurt', 'breathing'],
     'open ground': ['sanitation', 'latrine'], 'high ground': ['disaster', 'earthquake-now'],
     'mud': ['disaster', 'landslide'], 'flooded rooms': ['sanitation', 'floodmess'],
     'backed up drain': ['sanitation', 'floodmess'],

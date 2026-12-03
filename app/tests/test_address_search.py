@@ -741,7 +741,9 @@ class GermanAddressSearchTests(unittest.TestCase):
 
     def test_notfalltreffpunkt_spelling_variants_find_the_same_places(self):
         import server
-        path = self.geo / 'places.sqlite'
+        root = self.geo / 'root'
+        path = root / 'derived/geo/places.sqlite'
+        path.parent.mkdir(parents=True)
         db = sqlite3.connect(path)
         try:
             db.executescript(
@@ -758,8 +760,7 @@ class GermanAddressSearchTests(unittest.TestCase):
         finally:
             db.close()
         names = ['Notfall Treffpunkt', 'Notfall-Treffpunkt', 'Notfalltreffpunkt']
-        with patch.object(server, 'geo_dir', return_value=self.geo), \
-                patch.object(server, 'home_area', return_value=None), patch.object(server, 'national_mapdb', return_value=None):
+        with patch.object(server.lastbook_paths, 'DATA', root), patch.object(server, 'home_area', return_value=None):
             self.assertEqual([row['name'] for row in server.places('Sampleville')], ['Sampleville'])
             for spelling in ('Notfalltreffpunkt', 'Notfall Treffpunkt', 'Notfall-Treffpunkt', 'NOTFALL‑TREFFPUNKT'):
                 with self.subTest(spelling=spelling):

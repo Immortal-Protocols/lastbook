@@ -168,11 +168,15 @@ def vtt_windows(path, span=45):
             if t and not (cur[1].endswith(t) and (cur[1] == t or cur[1][-len(t) - 1].isspace())):
                 cur[1] = (cur[1] + ' ' + t).strip()
         cues.append(cur)
-    out, start, buf, last = [], None, [], ''
+    out, start, buf, last, previous = [], None, [], '', ''
     for t, txt in cues:
-        if last and txt.startswith(last) and not txt[len(last):len(last) + 1].strip():  # a repeat ends at a word: "So" is not the start of "Some people"
-            txt = txt[len(last):].strip()
-        last = txt or last
+        full = txt
+        # Growing cues repeat the full previous cue; sliding lines repeat only its new words.
+        for repeat in (previous, last):
+            if repeat and txt.startswith(repeat) and not txt[len(repeat):len(repeat) + 1].strip():  # a repeat ends at a word: "So" is not the start of "Some people"
+                txt = txt[len(repeat):].strip()
+                break
+        previous, last = full or previous, txt or last
         if not txt:
             continue
         if start is None:
@@ -302,7 +306,7 @@ class Index:
                 vtts = ([tx['vtt_path']] if tx and tx.get('vtt_path') else []) + [c for c in r.get('captions', []) if c.endswith('.vtt')]
                 vtt = next((v for v in vtts if (LIB / v).is_file()), None)
                 if vtt:
-                    out.append((r['id'], 'vtt:payload-2:' + vtt, -self.trust_fn(r)[1], ('vtt', vtt)))
+                    out.append((r['id'], 'vtt:payload-3:' + vtt, -self.trust_fn(r)[1], ('vtt', vtt)))
                 elif tx and (LIB / tx['path']).is_file():
                     out.append((r['id'], 'tx:' + tx['sha256'], -self.trust_fn(r)[1], ('tx', tx)))
         out.sort(key=lambda x: x[2])

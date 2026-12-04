@@ -1,6 +1,6 @@
 """Meaning-based search (retrieval.Index.semantic): per-document filtering. Small made-up index, no real library, no model.
 Never packaged."""
-import io, os, sys, tempfile, unittest
+import importlib.util, io, os, sys, tempfile, unittest
 from pathlib import Path
 from unittest import mock
 
@@ -10,10 +10,17 @@ import fixture  # noqa: E402
 os.environ.setdefault('LASTBOOK_DATA', str(fixture.ensure()))
 os.environ.setdefault('SURVIVAL_MODEL_BASE', 'http://127.0.0.1:9')
 os.environ.setdefault('SURVIVAL_DISABLE_INDEX_WATCH', '1')
-import numpy as np  # noqa: E402
+HAVE_NUMPY = importlib.util.find_spec('numpy') is not None
+if HAVE_NUMPY:  # installed but broken still fails here
+    import numpy as np
 import retrieval  # noqa: E402
 
 TEXT = 'Boil water for one full minute before drinking it, then let it cool and store it in a clean covered container.'
+
+
+def setUpModule():
+    if not HAVE_NUMPY:
+        raise unittest.SkipTest('needs NumPy')
 
 
 def vec(*xs):

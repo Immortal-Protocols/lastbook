@@ -1,11 +1,11 @@
 {
  "generator": 2,
  "locale": "en",
- "vocab_sha256": "0989f4e28341eaf2a69b9cd0311dfb5e922efea7b1387c643ae52fcb4e0b36ca",
+ "vocab_sha256": "145ac4e9c6d55a0cada259f830ed59bebb37e775e81703a16bd59b13ec3cd43d",
  "built_from": {
-  "version": "1.1.19",
-  "describe": "v1.1.19-5-g70a0acc",
-  "commit": "70a0acca7313726ae626b3cfee4dbe36f229f582",
+  "version": "1.1.25",
+  "describe": "v1.1.25-5-g265d6d0",
+  "commit": "265d6d0cf7629f9d2e59d2a0d1423d03a1c336fa",
   "dirty": false
  },
  "pairs": {
@@ -140,10 +140,11 @@
    ]
   },
   "air|airway": {
-   "decision": "coincidence",
+   "decision": "same",
    "in": [
     "comms/signal",
     "hurt",
+    "hurt/bone",
     "hurt/breathing",
     "hurt/check"
    ]
@@ -672,8 +673,10 @@
   "breath|breathe": {
    "decision": "same",
    "in": [
+    "comms/signal",
     "disaster/smoke",
     "hurt/allergy",
+    "hurt/bone",
     "hurt/breathing"
    ]
   },
@@ -1937,6 +1940,8 @@
   "gas|gasping": {
    "decision": "coincidence",
    "in": [
+    "comms/signal",
+    "hurt/bone",
     "hurt/breathing"
    ]
   },
@@ -4352,6 +4357,12 @@
    "in": [
     "sanitation",
     "sanitation/garbage"
+   ]
+  },
+  "rub|rubble": {
+   "decision": "coincidence",
+   "in": [
+    "comms/signal"
    ]
   },
   "run|runaway": {

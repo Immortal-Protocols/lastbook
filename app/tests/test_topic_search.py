@@ -393,20 +393,39 @@ CANT_BREATHE_UNDISTURBED = {
     'smoke and cant breathe': ['disaster', 'smoke'], 'stinger throat swelling': ['hurt', 'breathing'],
     'bee sting unconscious': ['hurt', 'breathing'], 'wasp sting unconscious': ['hurt', 'breathing'],
 }
-# This DOES change, and I would rather pin it than leave it unsaid. A hazard named with "cant breathe" now opens the
-# breathing choice instead of the hazard's own page. #605 says the first PR may leave these as they were; gating them
-# would mean naming every hazard word in "unless", which I did not want to guess at. Say the word and I will.
+# A hazard named with "cant breathe" now opens the breathing choice instead of the hazard's own page. The hazard's
+# own choices must all stay VISIBLE, which is the part the first revision got wrong: the urgent row was prepended and
+# the list then truncated to three, so "generator and cant breathe" lost the Carbon monoxide choice that the same
+# search shows without those two words. The urgent guide is ADDED to the list now, not substituted for one of its
+# rows, so the whole list for a hazard plus "cant breathe" is exactly the breathing choice followed by everything that
+# hazard shows on its own. This also closes the same gap on the strong wording: "generator and not breathing" lost
+# Carbon monoxide on 1.1.24 too.
+#
+# Only across guides. Within one guide there is one row, so "burn and cant breathe" is the breathing choice instead of
+# the burn choice, not as well as it.
+CANT_BREATHE_KEEPS_THE_HAZARD = ['generator', 'stove', 'elevator', 'n95', 'fire']
 CANT_BREATHE_CROSS_GUIDE = {
     'generator and cant breathe': ['hurt', 'breathing'], 'stove and cant breathe': ['hurt', 'breathing'],
     'elevator and cant breathe': ['hurt', 'breathing'], 'n95 and cant breathe': ['hurt', 'breathing'],
     'fire and cant breathe': ['hurt', 'breathing'],
+}
+# Whole visible lists, so a row that quietly falls off the end fails here.
+CANT_BREATHE_WHOLE_LIST = {
+    'generator and cant breathe': [['hurt', 'breathing'], ['power', 'generator'], ['repair', 'engine'], ['shelter', 'co']],
+    'generator and not breathing': [['hurt', 'breathing'], ['power', 'generator'], ['repair', 'engine'], ['shelter', 'co']],
+    'stove and cant breathe': [['hurt', 'breathing'], ['food', 'cook'], ['shelter', 'co'], ['water', 'boil']],
+    'elevator and cant breathe': [['hurt', 'breathing'], ['disaster', 'highrise-fire'], ['power', 'apartment']],
+    'n95 and cant breathe': [['hurt', 'breathing'], ['disaster', 'smoke']],
+    'fire and cant breathe': [['hurt', 'breathing'], ['disaster', 'earthquake-after'], ['shelter', 'damaged'], ['food', 'cook']],
+    'burn and cant breathe': [['hurt', 'breathing']],
 }
 TOPS = sorted({*TOPS, *LABOR, *NOT_LABOR, *NOT_LABOR_NOWHERE, *NOT_LABOR_FIRST, *LABOR_BLEEDING, *LABOR_ALONE,
                *LABOR_EVERYDAY, *PHRASES_ALONE,
                *PHRASE_THREATS,
                *(f'{w} and cant breathe' for w in CANT_BREATHE_LIKE_NOT_BREATHING),
                *(f'{w} and not breathing' for w in CANT_BREATHE_LIKE_NOT_BREATHING),
-               *CANT_BREATHE_SPELLINGS, *CANT_BREATHE_UNDISTURBED, *CANT_BREATHE_CROSS_GUIDE})
+               *CANT_BREATHE_SPELLINGS, *CANT_BREATHE_UNDISTURBED, *CANT_BREATHE_CROSS_GUIDE,
+               *CANT_BREATHE_WHOLE_LIST, *CANT_BREATHE_KEEPS_THE_HAZARD})
 
 # A guide whose urgent phrase the search names comes first, even when the other words pull another guide ahead or
 # below the cut; that guide is still offered: query -> (first row, a row that must still be shown).
@@ -817,6 +836,12 @@ class TopicSearch(unittest.TestCase):
             for q, first in {**CANT_BREATHE_UNDISTURBED, **CANT_BREATHE_CROSS_GUIDE}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])
+            for q, rows in CANT_BREATHE_WHOLE_LIST.items():   # the whole visible list, not just the first row
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], rows)
+            for w in CANT_BREATHE_KEEPS_THE_HAZARD:
+                with self.subTest(q=w, segmenter=r['segmenter']):
+                    self.assertEqual(top[f'{w} and cant breathe'], [['hurt', 'breathing'], *top[w]])
 
     def test_breathing_after_a_sting(self):
         for r in self.modes:
@@ -834,7 +859,12 @@ class TopicSearch(unittest.TestCase):
                     self.assertEqual(top[q][:1], [first])
                     if offered:
                         self.assertIn(offered, top[q])
-                    self.assertLessEqual(len(top[q]), 3)
+                    # Four, not three, and only here: an urgent guide is ADDED to the list rather than
+                    # substituted for one of its rows. Prepending it and then cutting to three cost the other
+                    # guide its last choice -- "generator and cant breathe" lost Carbon monoxide, which the same
+                    # search shows without those two words, and "generator and not breathing" lost it on 1.1.24
+                    # too. Ordinary searches are still three. See #605 and #609.
+                    self.assertLessEqual(len(top[q]), 4)
             for q, first in GUIDE_ORDINARY.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])

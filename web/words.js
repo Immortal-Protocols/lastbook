@@ -214,7 +214,14 @@
     // A guide whose urgent phrase the search names comes first, even below the cut ("unconscious in the flood water").
     // Without one, the list is exactly as before.
     const urgent = out.filter(o => o.u);
-    return [...urgent, ...shown.filter(o => !o.u)].slice(0, 3).map(({ t, c, s }) => ({ t, c, s }));
+    // The urgent guide is ADDED to the list, not substituted for one of its rows. Without this it was prepended
+    // and the list then cut to three, so naming a breathing emergency beside a hazard cost that hazard its last
+    // choice: "generator and cant breathe" lost Carbon monoxide, which the same search shows without those two
+    // words. Three guides tie at 2.5 there and the tie is broken by the order the topic files load in, so the
+    // row that fell off was whichever guide happens to sort last. One extra row, and only when a search names
+    // an urgent sign.
+    const rest = shown.filter(o => !o.u);
+    return [...urgent, ...rest].slice(0, Math.min(3 + urgent.length, 4)).map(({ t, c, s }) => ({ t, c, s }));
   }
 
   root.SearchWords = Object.freeze({ fold, splitWords, queryWords, matcher, rankTopics, hasSegmenter: () => !!segmenter() });

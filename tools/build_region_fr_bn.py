@@ -277,12 +277,34 @@ def companions(data=None):
     (data / 'map-set.json').write_text(json.dumps({'name': INDEX, 'files': files, 'bytes': sum(files.values())}, indent=1) + '\n')
 
 
-def build():
-    """Builds into data.next and checks it there. The previous map set in data/ and its receipt in build.json stay as
-    they are until the new one passes every check; only then does it take their place."""
-    previous = BASE / 'data.previous'
+def as_built(folder, outputs):
+    return bool(outputs) and all((folder / rel).is_file() and (folder / rel).stat().st_size == info['bytes']
+                                 and sha256(folder / rel) == info['sha256'] for rel, info in outputs.items())
+
+
+def recover():
+    """Puts the previous map set back in data/ if a build stopped before build.json named the new one: until then the
+    previous map set and its receipt are the ones in force. Whether data/ already holds the new map set is read from
+    its files, against the outputs build.json records, not from which folders are there."""
+    previous, staging, pending = BASE / 'data.previous', BASE / 'data.next', BUILD_JSON.with_name('build.json.next')
+    if not pending.exists():
+        return
+    if DATA.exists() and not staging.exists() and not as_built(DATA, read_build().get('outputs')):
+        DATA.replace(staging)      # the new map set had already moved in: it goes back to data.next
     if previous.exists() and not DATA.exists():
-        previous.replace(DATA)   # an earlier build stopped between the two renames at the end; build.json still matches it
+        previous.replace(DATA)
+    pending.unlink()
+
+
+def build():
+    """Builds into data.next and checks it there. The previous map set in data/ and its receipt in build.json stay in
+    force until the new one passes every check and build.json names it: the new receipt is written beside it as
+    build.json.next, and renaming that over build.json is the last step. A build that fails or stops before it puts
+    the previous map set back, at once or at the start of the next build."""
+    recover()
+    previous = BASE / 'data.previous'
+    if previous.exists():
+        shutil.rmtree(previous)    # a copy the last build could not delete; no receipt names it
     fetched = read_build().get('sources', {})
     missing = [s['file'] for s in sources() if s['file'] not in fetched or not (SOURCE / s['file']).exists()]
     if missing:
@@ -333,17 +355,22 @@ def build():
     if check(staging, outputs):
         raise SystemExit(f'The new build failed the checks above. It is left in {staging.name}, beside data/; data/ and '
                          'build.json still hold the previous build.')
-    shutil.rmtree(previous, ignore_errors=True)
-    if DATA.exists():
-        DATA.replace(previous)
+    receipt = read_build()
+    receipt.update({'data_as_of': as_of, 'built': datetime.datetime.now().isoformat(timespec='seconds'),
+                    'bounds': list(BOUNDS), 'outputs': outputs})
+    pending = BUILD_JSON.with_name('build.json.next')
     try:
+        pending.write_text(json.dumps(receipt, indent=1, ensure_ascii=False) + '\n', encoding='utf-8')
+        if DATA.exists():
+            DATA.replace(previous)
         staging.replace(DATA)
-    except OSError:
-        if previous.exists():
-            previous.replace(DATA)   # back as it was, with the receipt that matches it
+        pending.replace(BUILD_JSON)   # from here on, the new map set and its receipt are the ones in force
+    except BaseException:
+        try:
+            recover()   # back as it was, with the receipt that matches it
+        except OSError as error:
+            log('could not put the previous map set back yet; the next build will:', error)
         raise
-    write_build({'data_as_of': as_of, 'built': datetime.datetime.now().isoformat(timespec='seconds'),
-                 'bounds': list(BOUNDS), 'outputs': outputs})
     shutil.rmtree(previous, ignore_errors=True)
     log('built', len(outputs), 'files,', sum(o['bytes'] for o in outputs.values()), 'bytes, in', round(time.time() - started), 's')
 

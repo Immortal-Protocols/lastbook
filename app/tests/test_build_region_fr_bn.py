@@ -12,6 +12,7 @@ import gzip
 import io
 import json
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -470,9 +471,10 @@ class CropColourTests(unittest.TestCase):
 
 class RebuildTests(unittest.TestCase):
     """build() on stand-in sources and tools: an archive replaced under the same name is unpacked again, a build reads
-    only what fetch recorded, and a failed rebuild leaves the previous map set and its receipt as they were. The map
-    tools are replaced by one that writes, in each output, the OpenStreetMap GeoPackage it was given, so the map set
-    shows which archive it came from; the .7z archives, which need py7zr or a 7z program, are not unpacked here."""
+    only what fetch recorded, and a rebuild that fails or stops before build.json names the new map set leaves the
+    previous map set and its receipt as they were. The map tools are replaced by one that writes, in each output, the
+    OpenStreetMap GeoPackage it was given, so the map set shows which archive it came from; the .7z archives, which
+    need py7zr or a 7z program, are not unpacked here."""
 
     OSM_ZIP = 'basse-normandie-latest-free.gpkg.zip'
 
@@ -604,15 +606,138 @@ class RebuildTests(unittest.TestCase):
         self.fetch()
         builder.build()
         receipt = builder.read_build()['outputs']
-        builder.DATA.replace(self.base / 'data.previous')   # stopped after the first rename, before the second
         self.write_osm(b'edition 2')
         self.fetch()
+        replace = Path.replace
+
+        def stopped(path, target):
+            if path.name == 'data.next':
+                raise KeyboardInterrupt   # after the first rename, before the second; nothing is put back yet
+            return replace(path, target)
+
+        with mock.patch.object(Path, 'replace', stopped), mock.patch.object(builder, 'recover'), \
+                self.assertRaises(KeyboardInterrupt):
+            builder.build()
+        self.assertFalse(builder.DATA.exists())
         self.check_result = 1
         with self.assertRaises(SystemExit):
             builder.build()   # fails its checks: the previous map set is back in data/ all the same
         self.assertEqual(self.built(), b'edition 1')
         self.assertEqual(builder.read_build()['outputs'], receipt)
         self.assertFalse((self.base / 'data.previous').exists())
+
+
+    def test_a_refused_receipt_puts_the_previous_one_back_with_it(self):
+        self.fetch()
+        builder.build()
+        receipt = builder.read_build()['outputs']
+        self.write_osm(b'edition 2')
+        self.fetch()
+        replace = Path.replace
+
+        def refused(path, target):
+            if path.name == 'build.json.next':
+                raise PermissionError('in use')   # only the last step: both map sets have already moved
+            return replace(path, target)
+
+        with mock.patch.object(Path, 'replace', refused), self.assertRaises(PermissionError):
+            builder.build()
+        self.assertEqual(self.built(), b'edition 1')   # the map in data/ is the one build.json names
+        self.assertEqual(builder.read_build()['outputs'], receipt)
+        self.assertFalse((self.base / 'data.previous').exists())
+        self.assertFalse((self.base / 'build.json.next').exists())
+
+        self.check_result = 1
+        with self.assertRaises(SystemExit):
+            builder.build()   # a retry that fails its checks
+        self.assertEqual(self.built(), b'edition 1')
+        self.check_result = 0
+        builder.build()
+        self.assertEqual(self.built(), b'edition 2')
+        self.assertFalse((self.base / 'data.previous').exists())
+
+    def test_a_build_stopped_after_the_renames_is_put_back_first(self):
+        self.fetch()
+        builder.build()
+        receipt = builder.read_build()['outputs']
+        self.write_osm(b'edition 2')
+        self.fetch()
+        replace = Path.replace
+
+        def stopped(path, target):
+            if path.name == 'build.json.next':
+                raise KeyboardInterrupt   # the process ends here, before it can put anything back
+            return replace(path, target)
+
+        with mock.patch.object(Path, 'replace', stopped), mock.patch.object(builder, 'recover'), \
+                self.assertRaises(KeyboardInterrupt):
+            builder.build()
+        self.assertEqual((builder.DATA / 'derived' / 'geo' / 'national.sqlite').read_bytes(), b'edition 2')
+        self.assertTrue((self.base / 'build.json.next').exists())   # the receipt that was not yet in force
+
+        self.check_result = 1
+        with self.assertRaises(SystemExit):
+            builder.build()   # fails its checks: the previous map set and its receipt are back all the same
+        self.assertEqual(self.built(), b'edition 1')
+        self.assertEqual(builder.read_build()['outputs'], receipt)
+        self.assertFalse((self.base / 'data.previous').exists())
+        self.assertFalse((self.base / 'build.json.next').exists())
+
+
+    def test_a_first_build_whose_receipt_is_refused_leaves_no_map_without_one(self):
+        self.fetch()
+        replace = Path.replace
+
+        def refused(path, target):
+            if path.name == 'build.json.next':
+                raise PermissionError('in use')
+            return replace(path, target)
+
+        with mock.patch.object(Path, 'replace', refused), self.assertRaises(PermissionError):
+            builder.build()
+        self.assertFalse(builder.DATA.exists())   # no map set that build.json does not name
+        self.assertNotIn('outputs', builder.read_build())
+        self.assertEqual((self.base / 'data.next' / 'derived' / 'geo' / 'national.sqlite').read_bytes(), b'edition 1')
+        builder.build()
+        self.assertEqual(self.built(), b'edition 1')
+
+    def test_a_copy_left_from_an_earlier_build_is_never_put_back(self):
+        self.fetch()
+        builder.build()
+        stale = self.base / 'data.previous'
+        shutil.copytree(builder.DATA, stale)      # an old copy the last build could not delete
+        (stale / 'derived' / 'geo' / 'national.sqlite').write_bytes(b'edition 0')
+        shutil.rmtree(builder.DATA)               # and data/ removed by hand
+        self.check_result = 1
+        with self.assertRaises(SystemExit):
+            builder.build()
+        self.assertFalse(builder.DATA.exists())
+        self.assertFalse(stale.exists())
+
+    def test_a_receipt_left_before_the_renames_never_moves_the_map_in_force(self):
+        self.fetch()
+        builder.build()
+        receipt = builder.read_build()['outputs']
+        self.write_osm(b'edition 2')
+        self.fetch()
+        replace = Path.replace
+
+        def stopped(path, target):
+            if path == builder.DATA:
+                raise KeyboardInterrupt   # the new receipt is written, nothing has moved yet
+            return replace(path, target)
+
+        with mock.patch.object(Path, 'replace', stopped), mock.patch.object(builder, 'recover'), \
+                self.assertRaises(KeyboardInterrupt):
+            builder.build()
+        self.assertTrue((self.base / 'build.json.next').exists())
+        shutil.rmtree(self.base / 'data.next')   # removed by hand, to free the space
+        self.check_result = 1
+        with self.assertRaises(SystemExit):
+            builder.build()
+        self.assertEqual(self.built(), b'edition 1')
+        self.assertEqual(builder.read_build()['outputs'], receipt)
+        self.assertFalse((self.base / 'build.json.next').exists())
 
 
 if __name__ == '__main__':

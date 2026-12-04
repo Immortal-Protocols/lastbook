@@ -33,8 +33,10 @@ records every source (URL, licence, size, SHA-256) and every output (size, SHA-2
 `build` reads exactly the sources `build.json` records: it stops if one has changed since `fetch`, and an archive
 replaced under the same name is unpacked again rather than read from the old folder. It builds into `data.next/` and
 runs every check of `check` there; only a build that passes them all takes the place of `data/` and its receipt in
-`build.json`. A failed build leaves both as they were, and itself in `data.next/` to look at. If a build stops
-between moving `data/` aside (to `data.previous/`) and moving the new one in, the next `build` first puts it back.
+`build.json`. A failed build leaves both as they were, and itself in `data.next/` to look at. The new receipt is
+written beside the old one as `build.json.next`, and renaming it over `build.json` is the last step: until then the
+previous map set, moved aside to `data.previous/`, and its receipt are the ones in force. A build that fails or stops
+before that step puts the previous map set back in `data/`, at once or at the start of the next `build`.
 
 The IGN archives are dated editions: `fetch` and `build` refuse one whose SHA-256 is not the one written in the tool.
 The Geofabrik, BAN and ROE files are the publishers' latest, so a later build holds newer data and slightly different

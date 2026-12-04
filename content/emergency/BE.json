@@ -22,8 +22,8 @@
         "landline"
       ],
       "works_from_source": "https://www.vlaanderen.be/gezondheid-en-welzijn/gezondheid/noodhulp/openbare-hulpdiensten-en-infolijnen",
-      "free": true,
-      "free_source": "https://112.be/nl/andere-noodnummers",
+      "free": false,
+      "free_source": "https://www.vlaanderen.be/gezondheid-en-welzijn/gezondheid/noodhulp/openbare-hulpdiensten-en-infolijnen",
       "keywords": {
         "nl": [
           "noodnummer",
@@ -54,7 +54,7 @@
           "fire"
         ]
       },
-      "when": "An ambulance or the fire service, 24 hours a day. A menu answers first: press 1 for an ambulance or the fire service, 2 for the police; without a choice, the call is put through to the emergency centre for the area. From a mobile phone a SIM card is needed, but not an active subscription or registration. For urgent police help, 101 is the direct number. Deaf, hard-of-hearing and speech-impaired people can reach the emergency centres with the 112 BE app (its chat is switched on only if they say so when registering) or by SMS to numbers they request in advance by SMS or e-mail; the SMS service needs a Belgian SIM card, and both work only in Belgium. Anyone who can make a voice call should call.",
+      "when": "An ambulance or the fire service, 24 hours a day. The call is free, but for every urgent ambulance call-out the patient pays an amount fixed by law, even if they decide not to go along; the fire service is always free for fires, explosions and rescuing people. A menu answers first: press 1 for an ambulance or the fire service, 2 for the police; without a choice, the call is put through to the emergency centre for the area. From a mobile phone a SIM card is needed, but not an active subscription or registration. For urgent police help, 101 is the direct number. Deaf, hard-of-hearing and speech-impaired people can reach the emergency centres with the 112 BE app (its chat is switched on only if they say so when registering) or by SMS to numbers they request in advance by SMS or e-mail; the SMS service needs a Belgian SIM card, and both work only in Belgium. Anyone who can make a voice call should call.",
       "source": [
         "https://112.be/nl",
         "https://112.be/nl/how-call/hoe-bel-ik-naar-112",
@@ -78,8 +78,7 @@
         "landline"
       ],
       "works_from_source": "https://www.vlaanderen.be/gezondheid-en-welzijn/gezondheid/noodhulp/openbare-hulpdiensten-en-infolijnen",
-      "free": true,
-      "free_source": "https://112.be/nl/andere-noodnummers",
+      "free": null,
       "keywords": {
         "nl": [
           "politie",
@@ -100,7 +99,7 @@
           "emergency"
         ]
       },
-      "when": "Urgent police help in Belgium, 24 hours a day. The same menu as for 112 answers first: press 2 for the police.",
+      "when": "Urgent police help in Belgium, 24 hours a day; the call is free. The same menu as for 112 answers first: press 2 for the police.",
       "source": [
         "https://112.be/nl",
         "https://112.be/nl/andere-noodnummers",

@@ -198,7 +198,13 @@ def _rank(near):
         distance = 0
         if near:
             distance = (row[5] - near[0]) ** 2 + ((row[6] - near[1]) * math.cos(math.radians(near[0]))) ** 2
-        return len(row[7]), distance, row[3], row[2], row[1]
+        german = len(row) > 8
+        name = f'{row[1]} {row[0]}' if german else f'{row[0]} {row[1]}'
+        place = f'{row[2]}-{row[8]}' if german and row[8] else row[2]
+        detail = (' '.join(p for p in (row[4], place) if p) if german else
+                  ', '.join(p for p in (row[2], row[3], row[4]) if p))
+        return (len(row[7]), distance, row[3], row[2], row[1],
+                name, row[5], row[6], row[9] if german else 'Overture Maps', detail)
     return rank
 
 
@@ -279,8 +285,9 @@ def _find_de(parts, geo_directory, limit, near, whole_street=False):
     if postcode:
         conditions.append('zip = ?')
         parameters.append(postcode)
-    sql = ('SELECT num,street,city,state,zip,lat,lon,norm,district FROM addr WHERE '
-           + ' AND '.join(conditions) + ' ORDER BY length(norm),norm LIMIT 500')
+    if qualifier:
+        conditions.append('address_place(city,district)')
+    sql = _display_sql(conditions,near,german=True) + ' LIMIT 500'
     rows = []
     for path in paths:
         source = _index_info(path)[1] or 'Overture Maps'
@@ -289,6 +296,7 @@ def _find_de(parts, geo_directory, limit, near, whole_street=False):
         except sqlite3.Error:
             continue
         try:
+            connection.create_function('address_place',2,lambda city,district: _place_matches(qualifier,city,district),deterministic=True)
             found = connection.execute(sql, parameters).fetchall()
         except sqlite3.Error:
             continue
@@ -312,6 +320,33 @@ def _find_de(parts, geo_directory, limit, near, whole_street=False):
     return results
 
 
+def _display_sql(conditions, near, german=False):
+    # Qualifiers are WHERE predicates and representatives precede the cap.
+    # Each slot is a distinct final display key, ordered exactly as _rank.
+    fields = 'num,street,city,state,zip,lat,lon,norm' + (',district' if german else '')
+    order = _sql_rank(near,german)
+    return ('WITH ranked AS (SELECT ' + fields + ',row_number() OVER ('
+            'PARTITION BY num,norm,lat,lon ORDER BY ' + order + ') AS display_row '
+            'FROM addr WHERE ' + ' AND '.join(conditions) + ') SELECT ' + fields +
+            ' FROM ranked WHERE display_row=1 ORDER BY ' + order)
+
+
+def _sql_rank(near, german=False):
+    # Match _rank before a local candidate cap, including representative ties.
+    distance = '(0+0)'
+    if near:
+        y, x, scale = float(near[0]), float(near[1]), math.cos(math.radians(near[0]))
+        dy, dx = f'(lat-({y!r}))', f'((lon-({x!r}))*({scale!r}))'
+        distance = f'({dy}*{dy}+{dx}*{dx})'
+    name = "street||' '||num" if german else "num||' '||street"
+    parts = ("zip,CASE WHEN district IS NULL OR district='' THEN city ELSE city||'-'||district END"
+             if german else 'city,state,zip')
+    separator = ' ' if german else ', '
+    detail = (f"(SELECT group_concat(value,'{separator}') FROM json_each(json_array({parts})) "
+              "WHERE value IS NOT NULL AND value!='')")
+    return f"length(norm),{distance},state,city,street,{name},lat,lon,COALESCE({detail},'')"
+
+
 def _find_us(query, geo_directory, limit, near):
     for reading in _readings(query):
         found = _lookup(*reading, geo_directory, limit, near)
@@ -333,7 +368,8 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
     try:
         for path in paths:
             try:
-                connections.append(sqlite3.connect(ro_uri(path), uri=True))
+                connection = sqlite3.connect(ro_uri(path), uri=True)
+                connections.append(connection)
             except sqlite3.Error:
                 continue
         for count in range(len(words), 0 if town else len(words) - 1, -1):
@@ -356,26 +392,30 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                     # punctuation, so this cheap SQL prefilter never drops a row the Python city check would keep.
                     conditions.append('lower(substr(city,1,1)) = ?')
                     parameters.append(city[0])
-                # The city is compared in Python, after normalize() on both sides: the query's "north", "saint" and
-                # punctuation must meet the stored "North Hollywood", "Saint Paul" and "St. Louis" in the same form.
-                sql = ('SELECT num,street,city,state,zip,lat,lon,norm FROM addr WHERE '
-                       + ' AND '.join(conditions) + ' ORDER BY length(norm),norm')
+                # City normalization is a Python operation. Where it cannot
+                # precede SQL display grouping, continue until N distinct
+                # qualifying keys pass, never N raw rows. DISTINCT also avoids
+                # transferring repeated identical imports through the cursor.
+                sql = (('SELECT DISTINCT num,street,city,state,zip,lat,lon,norm FROM addr WHERE '
+                        + ' AND '.join(conditions) + ' ORDER BY ' + _sql_rank(near))
+                       if city else _display_sql(conditions,near) + ' LIMIT ?')
                 if not city:
-                    sql += ' LIMIT ?'
                     parameters.append(limit * 3)
                 plain_city = ' '.join(plain[count:])   # normalize() maps word for word, so the split lines up
                 match = str.__eq__ if town == 'whole' else str.startswith   # 'whole': a state's name read as a town of just that name
                 for connection in connections:
-                    # Rows the city check drops must not use up the limit, so read on until enough pass it.
-                    kept = 0
+                    seen = set()
                     try:
-                        for row in connection.execute(sql, parameters):
+                        for row in connection.execute(sql,parameters):
                             stored = row[2] or ''
-                            if city and not (match(normalize(stored), city) or match(stored.lower(), plain_city)):
+                            if city and not (match(normalize(stored),city) or match(stored.lower(),plain_city)):
                                 continue
+                            key = row[0],row[7],row[5],row[6]
+                            if key in seen:
+                                continue
+                            seen.add(key)
                             rows.append(row)
-                            kept += 1
-                            if kept == limit * 3:
+                            if len(seen) == limit * 3:
                                 break
                     except sqlite3.Error:
                         continue

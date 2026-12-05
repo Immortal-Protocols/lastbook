@@ -12,9 +12,14 @@ the original archive is only read. Output tables:
   meta(key, value)
 """
 import math, sqlite3, struct, sys, time
+from argparse import ArgumentParser
 from array import array
 
 Q = 1e6
+
+# --bbox=W,S,E,N on the command line: keep only features whose box meets it, so one region can be cut from a
+# country-sized extract (docs/REGIONS-UK.md). None keeps everything, which is what the Southern California build does.
+BOX = None
 
 ROAD_Z = {'motorway': 5, 'trunk': 6, 'motorway_link': 10, 'trunk_link': 10, 'primary': 8, 'primary_link': 12,
           'secondary': 10, 'secondary_link': 13, 'tertiary': 11, 'tertiary_link': 13, 'residential': 13,
@@ -141,12 +146,22 @@ def build(src, dst, metadata):
 
     def each(table, cols='fclass,name'):
         for row in src.execute(f'SELECT geom,{cols} FROM {table}'):
-            if row[0] is None:
+            g = row[0]
+            if g is None:
                 continue
+            if BOX and (g[3] >> 1) & 7 == 1:    # the GeoPackage header's own box: skips the rest of a country-sized extract unparsed
+                minx, maxx, miny, maxy = struct.unpack_from('<4d' if g[3] & 1 else '>4d', g, 8)
+                if maxx < BOX[0] or minx > BOX[2] or maxy < BOX[1] or miny > BOX[3]:
+                    continue
             try:
-                yield gpkg_parts(row[0]), row[1:]
+                parts = gpkg_parts(g)
             except Exception:
                 continue
+            if BOX:
+                minx, maxx, miny, maxy = bbox(parts)
+                if maxx < BOX[0] or minx > BOX[2] or maxy < BOX[1] or miny > BOX[3]:
+                    continue
+            yield parts, row[1:]
 
     # Water bodies
     for parts, (cls, name) in each('gis_osm_water_a_free'):
@@ -202,11 +217,19 @@ def build(src, dst, metadata):
 
 
 if __name__ == '__main__':
-    src, dst = sys.argv[1:3]
+    parser = ArgumentParser(description='Convert a Geofabrik GeoPackage into a map database.')
+    parser.add_argument('src')
+    parser.add_argument('dst')
+    parser.add_argument('--bbox', help='W,S,E,N: keep only this box (write --bbox=-6.57,49.71,... ; a negative west value is not a flag)')
+    parser.add_argument('--source', help='the meta source line, in place of the Southern California one')
+    parser.add_argument('--as-of', help='the meta data_as_of line, in place of the Southern California one')
+    args = parser.parse_args()
+    BOX = tuple(float(v) for v in args.bbox.split(',')) if args.bbox else None
+    src, dst = args.src, args.dst
     with sqlite3.connect(src) as source, sqlite3.connect(dst) as output:
         build(source, output, {
-            'source': 'OpenStreetMap contributors, via Geofabrik socal-latest-free.gpkg.zip (ODbL 1.0)',
-            'data_as_of': '2026-10-25T21:21:21Z',
-            'bounds': '-121.36,32.50,-114.10,35.89',
+            'source': args.source or 'OpenStreetMap contributors, via Geofabrik socal-latest-free.gpkg.zip (ODbL 1.0)',
+            'data_as_of': args.as_of or '2026-10-25T21:21:21Z',
+            'bounds': args.bbox or '-121.36,32.50,-114.10,35.89',
             'built': time.strftime('%Y-%m-%dT%H:%M:%S'),
         })

@@ -29,6 +29,7 @@ from the same extract; in that case the place finder is the only thing missing.
 Reads the .pbf, never writes it.
 """
 import argparse
+from collections import Counter
 from contextlib import closing
 import re
 import sqlite3
@@ -37,14 +38,13 @@ from pathlib import Path
 
 import osmium
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from osm_help_points import classify  # noqa: E402  (the help-point rules every OSM builder shares)
+
 HERE = Path(__file__).resolve().parents[1]
 
 PLACE = {'city': 1, 'town': 2, 'village': 3, 'hamlet': 4, 'suburb': 5, 'quarter': 5, 'neighbourhood': 5,
          'locality': 4, 'isolated_dwelling': 5, 'farm': 5, 'island': 4, 'islet': 5, 'archipelago': 4}
-AMENITY = {'hospital', 'clinic', 'doctors', 'dentist', 'pharmacy', 'police', 'fire_station',
-           'shelter', 'toilets', 'fuel', 'ranger_station', 'community_centre', 'social_facility',
-           'water_point'}
-SHOP = {'supermarket', 'convenience', 'hardware', 'doityourself'}
 ZH = ('name:zh', 'name:zh-Hans', 'name:zh-Hant')
 
 
@@ -55,37 +55,6 @@ def local_name(tags):
         if v:
             return v
     return ''
-
-
-def poi_class(tags):
-    """The `cls` value the map draws, or None.
-
-    The class has to say what the thing is, not what it is nearest to: an ambulance station is not a fire
-    station, and a firefighting water tank is not drinking water. Classes the map has no layer for
-    (`water_tank`, `water_point`, `ambulance_station`) are kept in the data anyway — a layer can be added
-    later, but a wrong class cannot be taken back once somebody is looking for a drink.
-    """
-    a = tags.get('amenity')
-    if a == 'drinking_water':
-        # `drinking_water=no` on a tap or water point means exactly that: it is water, not a drink.
-        return 'water_point' if tags.get('drinking_water') == 'no' else 'drinking_water'
-    if a in AMENITY:
-        if a == 'shelter':
-            # amenity=shelter is a bus shelter in much of the world. A real refuge is either tagged as one,
-            # or carries a name; an anonymous shelter with no type is street furniture.
-            kind = tags.get('shelter_type')
-            if kind not in ('weather_shelter', 'basic_hut') and (kind or not tags.get('name')):
-                return None
-        return a
-    e = tags.get('emergency')
-    if e in ('ambulance_station', 'water_tank'):
-        return e
-    s = tags.get('shop')
-    if s in SHOP:
-        return 'supermarket' if s in ('supermarket', 'convenience') else s
-    if tags.get('tourism') in ('alpine_hut', 'wilderness_hut', 'camp_site'):
-        return 'camp_site' if tags.get('tourism') == 'camp_site' else 'shelter'
-    return None
 
 
 def ring_centroid(points):
@@ -123,6 +92,7 @@ class Extract(osmium.SimpleHandler):
         self.region = region
         self.bbox = bbox  # (west, south, east, north) or None
         self.places, self.pois = [], []
+        self.skipped = Counter()  # rule -> features a 'skip:' rule left out
 
     def inside(self, lat, lon):
         if not self.bbox:
@@ -140,7 +110,9 @@ class Extract(osmium.SimpleHandler):
         return True
 
     def add_poi(self, tags, name, lat, lon):
-        cls = poi_class(tags)
+        cls, rule = classify(tags)
+        if rule.startswith('skip: '):
+            self.skipped[rule[len('skip: '):]] += 1
         if cls:
             # Unnamed help points are kept: an unnamed water tank or clinic is still worth knowing about.
             self.pois.append((cls, name or '', lon, lat))
@@ -271,10 +243,12 @@ def main():
         ndb.executemany('INSERT OR IGNORE INTO poi(cls,name,lon,lat) VALUES (?,?,?,?)', h.pois)
         ndb.commit()
     if bbox and not (h.places or h.pois):
-        print('warning: nothing matched --bbox — it is west,south,east,north (lon first), not lat,lon',
+        print('warning: nothing matched --bbox - it is west,south,east,north (lon first), not lat,lon',
               file=sys.stderr)
     taught = '' if ndb is not None else '  (poi skipped)'
-    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  → {out / "places.sqlite"}')
+    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  -> {out / "places.sqlite"}')
+    if h.skipped and ndb is not None:
+        print('left out: ' + ', '.join(f'{n} {rule}' for rule, n in h.skipped.most_common()))
 
 
 if __name__ == '__main__':

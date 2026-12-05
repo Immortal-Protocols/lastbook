@@ -409,6 +409,43 @@ fileprivate final class MapEngine: @unchecked Sendable {
         guard cnt > 0 else { return [] }
         var a = [Int32](repeating: 0, count: cnt)
         _ = a.withUnsafeMutableBytes { blob.copyBytes(to: $0, count: cnt * 4) }
+        return unpackDeltas(a)
+    }
+
+    static func compactWater(_ blob: Data) -> [[(Double, Double)]]? {
+        var a: [Int32] = []
+        var value: UInt32 = 0
+        var shift = 0
+        for byte in blob {
+            if shift == 28 && byte >= 16 { return nil }
+            value |= UInt32(byte & 127) << shift
+            if byte & 128 != 0 {
+                shift += 7
+            } else {
+                a.append(Int32(bitPattern: (value >> 1) ^ (0 &- (value & 1))))
+                value = 0
+                shift = 0
+            }
+        }
+        guard shift == 0, let count = a.first, count >= 0, Int(count) < a.count else { return nil }
+        var offset = 1
+        for _ in 0..<Int(count) {
+            guard offset < a.count, a[offset] >= 0 else { return nil }
+            offset += 1 + 2 * Int(a[offset])
+        }
+        guard offset == a.count else { return nil }
+        return unpackDeltas(a)
+    }
+
+    static func waterEncoding(_ db: SQLiteDB) -> String? {
+        let legacy = "int32-delta-v1"
+        guard db.tables().contains("meta"),
+              let row = db.one("SELECT value FROM meta WHERE key='geometry_encoding'") else { return legacy }
+        return row["value"]?.text
+    }
+
+    private static func unpackDeltas(_ a: [Int32]) -> [[(Double, Double)]] {
+        let cnt = a.count
         var parts: [[(Double, Double)]] = []
         var i = 1
         let np = Int(a[0])
@@ -496,7 +533,7 @@ fileprivate final class MapEngine: @unchecked Sendable {
         }
         let box: [Any?] = [lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z]
         let sqlOrdered = "SELECT f.layer AS layer,f.cls AS cls,f.name AS name,f.geom AS geom FROM feat_idx i JOIN feat f ON f.id=i.id WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=? ORDER BY f.id"
-        var sources: [(SQLiteDB, String)] = [(db, sqlOrdered)]
+        var sources: [(SQLiteDB, String, Bool)] = [(db, sqlOrdered, false)]
         if let national = nationalDB {
             var covered = false   // fully covered by the detailed SoCal map
             if z >= 11 {
@@ -506,21 +543,21 @@ fileprivate final class MapEngine: @unchecked Sendable {
                     for j in pyInt((lat0 + 90) / c)...pyInt((lat1 + 90) / c) where !cells.contains(i * 100000 + j) { covered = false; break outer }
                 }
             }
-            if !covered { sources.append((national, sqlOrdered)) }
+            if !covered { sources.append((national, sqlOrdered, false)) }
         }
-        if let w = waterDB {
-            sources.append((w, "SELECT f.layer AS layer,f.cls AS cls,f.name AS name,f.geom AS geom FROM feat_idx i JOIN feat f ON f.id=i.id WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=?"))
+        if let w = waterDB, let encoding = Self.waterEncoding(w), encoding == "int32-delta-v1" || encoding == "zigzag-delta-v1" {
+            sources.append((w, "SELECT f.layer AS layer,f.cls AS cls,f.name AS name,f.geom AS geom FROM feat_idx i JOIN feat f ON f.id=i.id WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=?", encoding == "zigzag-delta-v1"))
         }
         let tol = z <= 6 ? 2.0 : z <= 9 ? 1.2 : z < 15 ? 0.7 : 0.4
         var layerOrder: [String] = []
         var layers: [String: [Feature]] = [:]
         let polyLayers: Set<String> = ["water", "wet", "land", "beach", "bldg", "ocean", "island"]
-        for (src, sql) in sources {
+        for (src, sql, compact) in sources {
             src.each(sql, box) { row in
                 let layer = row["layer"]?.text
                 if layer == "bldg" && z < 15 { return }
                 guard let geom = row["geom"]?.blob else { return }
-                let parts = Self.unpack(geom)
+                guard let parts = compact ? Self.compactWater(geom) : Self.unpack(geom) else { return }
                 let polygon = layer.map(polyLayers.contains) ?? false
                 var geo: [[Double]] = []
                 for p in parts {

@@ -356,6 +356,14 @@ class ChatTools(unittest.TestCase):
         self.assertEqual(valid, [])
         self.assertEqual(invalid, ['S1', 'S2'])
 
+    def test_view_page_of_an_unreadable_pdf_says_so(self):
+        """A damaged or password-protected PDF is a plain sentence for the model, not a lost tool turn."""
+        assistant.S.render_page.side_effect = RuntimeError('bad pdf')
+        text, summary = assistant.run_tool('view_page', {'doc_id': 'fema-water', 'page': 1}, self.sess, [])
+        self.assertEqual(summary.get('error'), 'unreadable')
+        self.assertIn('could not be shown', text)
+        self.assertEqual(self.sess.sources, {})
+
     def _patch_zim(self, **kwargs):
         """Point the Chat helpers at this test's fake archives."""
         self.assertIs(encyclopedias, assistant.encyclopedias)
@@ -409,6 +417,28 @@ class ChatTools(unittest.TestCase):
         self.assertIn('read_encyclopedia', names)
         self.assertIn('search_encyclopedia', assistant.SYSTEM)
         self.assertIn('read_encyclopedia', assistant.SYSTEM)
+
+
+class SeveralFiles(unittest.TestCase):
+    """Files are searched in name order, and appropedia sorts before mdwiki and wikipedia."""
+
+    def setUp(self):
+        many = {f'Cholera_{n}': Entry(f'Cholera {n}', CHOLERA, path=f'Cholera_{n}') for n in range(8)}
+        self.archives = [('appropedia_en_all_maxi_2025-11.zim', Archive(many, index={'cholera': list(many)})),
+                         (ZIM, mdwiki())]
+
+    def test_one_file_does_not_use_up_the_limit(self):
+        hits = encyclopedias.search('cholera', archives=self.archives, search_paths=search_paths, limit=4)
+        self.assertEqual(len(hits), 4)
+        self.assertIn(ZIM, [h['zim'] for h in hits])
+
+    def test_a_damaged_file_does_not_hide_the_others(self):
+        class Broken(Archive):
+            def get_entry_by_path(self, p):
+                raise RuntimeError('damaged')
+        archives = [('appropedia_en_all_maxi_2025-11.zim', Broken({}, index={'cholera': ['Cholera']})), (ZIM, mdwiki())]
+        hits = encyclopedias.search('cholera', archives=archives, search_paths=search_paths)
+        self.assertEqual([h['zim'] for h in hits], [ZIM])
 
 
 if __name__ == '__main__':

@@ -200,6 +200,9 @@
    "id": "bone",
    "label": "Broken bone, dislocation or sprain",
    "hint": "Fall, twisted ankle, bruise, fractured or dislocated limb, looks bent or can't be moved, sling",
+   "phrases": ["splint", "splints", "make a splint", "making a splint", "improvised splint"],
+   "context": ["make", "making", "made", "improvise", "improvised", "how", "use", "using", "arm", "leg", "wrist", "ankle", "finger", "broken", "fractured", "sprained"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "med-443ae5cfaa6ecc68",

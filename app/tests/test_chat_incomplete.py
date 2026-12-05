@@ -182,6 +182,18 @@ class Silent(unittest.TestCase):
         self.assertEqual(self.program.written[-1], {'op': 'cancel'})
         self.assert_dropped()
 
+    def test_stop_ignored_by_a_program_that_keeps_writing(self):
+        # The wait after Stop runs from the request: more of the answer must not start it again.
+        thread, result, text = self.ask(cancelled=lambda: True)
+        end = time.time() + 3
+        while thread.is_alive() and time.time() < end:
+            self.say('tok', t='a')
+            time.sleep(0.1)
+        self.assertFalse(thread.is_alive(), 'still writing long after Stop')
+        self.assertEqual(result, [{'ev': 'done', 'reason': 'cancel'}])
+        self.assertTrue(text)
+        self.assert_dropped()
+
     def test_stop_answered_keeps_the_program(self):
         thread, result, _ = self.ask(cancelled=lambda: True)
         self.say('done', reason='cancel')

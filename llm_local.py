@@ -36,7 +36,7 @@ START_WAIT = 600          # longest a question waits for a load that has stopped
 FIRST_WAIT = 600          # seconds for the first piece of the answer, plus the time to read the question at SLOWEST_READ
 SLOWEST_READ = 5          # tokens a second
 NEXT_WAIT = 300           # seconds between one piece of the answer and the next
-CANCEL_WAIT = 60          # seconds to answer a Stop
+CANCEL_WAIT = 60          # seconds from a Stop to the end of the answer, whatever is still being written
 
 STATE_FILE = paths.DATA / 'derived' / 'llm' / 'state.json'   # where the file was found, its check, the on/off setting
 
@@ -438,17 +438,20 @@ class Local:
             stopping, sent_cancel = False, False
             import queue
             limit = FIRST_WAIT + size_of(segments) / SLOWEST_READ
-            quiet, seen = 0.0, time.monotonic()    # how long the program has said nothing about this answer
+            quiet, since_stop = 0.0, 0.0     # how long the program has said nothing, and how long ago Stop was asked
+            seen = time.monotonic()
             while True:
                 now = time.monotonic()
-                quiet, seen = quiet + min(now - seen, 1.0), now     # a computer that slept did not use up the wait
-                if quiet >= (CANCEL_WAIT if stopping else limit):
-                    self._drop(proc, 'stopped answering')
+                step, seen = min(now - seen, 1.0), now              # a computer that slept did not use up the wait
+                quiet += step
+                since_stop += step if stopping else 0.0
+                if since_stop >= CANCEL_WAIT if stopping else quiet >= limit:     # more of the answer does not extend a Stop
+                    self._drop(proc, 'did not stop' if stopping else 'stopped answering')
                     if stopping:
                         return {'ev': 'done', 'reason': 'cancel'}
                     raise RuntimeError('The local AI stopped responding, so Lastbook shut it down. Ask again to restart it.')
                 if not stopping and cancelled():
-                    stopping, quiet = True, 0.0
+                    stopping = True
                 if stopping and not sent_cancel and not writer.is_alive():     # never into the middle of the question
                     sent_cancel = True
                     try:

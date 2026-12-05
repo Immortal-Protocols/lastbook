@@ -23,6 +23,117 @@ class MapSetsTest(unittest.TestCase):
         (self.lib / install.REGISTRY).write_text(
             json.dumps({'active': next(iter(maps), 'base'), 'maps': maps}), encoding='utf-8')
 
+    def test_update_releases_only_the_updated_maps_sqlite_files(self):
+        from contextlib import closing
+        from unittest import mock
+        from engine import map_sets
+        import os
+        import server
+
+        # Both the legacy flat layout and namespaced maps can be updated live.
+        for flat in (False, True):
+            with self.subTest(flat=flat):
+                lib = self.lib / ('flat' if flat else 'namespaced')
+                lib.mkdir()
+                self.addCleanup(map_sets.close_all, lib)
+                relatives = ('derived/geo/national.sqlite', 'derived/geo/buildings.sqlite',
+                             'library-data/geography/resources/atlas.sqlite', 'derived/geo/places.sqlite')
+
+                def unit(root, name, value):
+                    files = {}
+                    for rel in relatives:
+                        path = root / rel
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        with closing(sqlite3.connect(path)) as db:
+                            db.execute('CREATE TABLE item(value)')
+                            db.execute('INSERT INTO item VALUES (?)', (value,))
+                            if path.name == 'places.sqlite':
+                                db.executescript('CREATE TABLE place(id INTEGER PRIMARY KEY,name,kind,detail,lat,lon,rank,source); '
+                                                 'CREATE VIRTUAL TABLE place_fts USING fts5(name,detail);')
+                                title = f'{value} {name} Inventory'
+                                db.execute('INSERT INTO place VALUES (1,?,?,?,?,?,?,?)',
+                                           (title, 'Town', name, 41 if name == 'RI' else 39, -71, 1, 'survey'))
+                                db.execute('INSERT INTO place_fts(rowid,name,detail) VALUES (1,?,?)', (title, name))
+                            db.commit()
+                        files[rel] = path.stat().st_size
+                    (root / 'map-set.json').write_text(json.dumps({'name': name, 'files': files}), encoding='utf-8')
+                    return root
+
+                if flat:
+                    unit(lib, 'RI', 'old')
+                else:
+                    install.add_map(lib, 'RI', unit(lib.parent / 'src-ri', 'RI', 'old'),
+                                    source_files={'Lastbook-Map-RI.zip': 'a' * 64})
+                install.add_map(lib, 'DE', unit(lib.parent / ('src-de-' + str(flat)), 'DE', 'Delaware'),
+                                source_files={'Lastbook-Map-DE.zip': 'b' * 64})
+                roots = {name: install.map_unit(lib, name) for name in ('RI', 'DE')}
+
+                def search():
+                    with mock.patch.object(server.lastbook_paths, 'DATA', lib):
+                        return server.places('Inventory', near=(40, -71))
+
+                self.assertEqual({r['name'] for r in search()}, {'old RI Inventory', 'Delaware DE Inventory'})
+                handles = {name: [map_sets.connection(lib, roots[name] / rel) for rel in relatives]
+                           for name in roots}
+                for name in handles:
+                    for handle in handles[name]:
+                        handle.execute('SELECT * FROM item').fetchall()  # open real SQLite FDs, not just wrappers
+                raw = {name: [(h.path, h.db) for h in handles[name]] for name in handles}
+                de_files = {rel: (roots['DE'] / rel).read_bytes() for rel in install.map_files(roots['DE'])}
+                de_receipt = install._registry(lib)['maps']['DE'].copy()
+                replacement = unit(lib.parent / ('replacement-' + str(flat)), 'RI', 'updated')
+                real_replace, real_rename = os.replace, os.rename
+                moved = []
+
+                def live(db):
+                    try:
+                        db.execute('SELECT 1')
+                        return True
+                    except sqlite3.ProgrammingError:
+                        return False
+
+                def windows_move(move, src, dst, *args, **kwargs):
+                    paths = (Path(src).resolve(), Path(dst).resolve())
+                    for entries in raw.values():
+                        for path, db in entries:
+                            if path in paths and live(db):
+                                raise PermissionError(13, 'WinError 32: file is being used by another process', str(path))
+                    if paths[0].is_relative_to(roots['RI']):
+                        self.assertTrue(all(not live(db) for _, db in raw['RI']),
+                                        'all RI files must close before the first replacement')
+                        self.assertTrue(all(live(db) for _, db in raw['DE']))
+                        moved.append(paths[0])
+                    return move(src, dst, *args, **kwargs)
+
+                with mock.patch.object(os, 'replace', side_effect=lambda *a, **k: windows_move(real_replace, *a, **k)), \
+                        mock.patch.object(os, 'rename', side_effect=lambda *a, **k: windows_move(real_rename, *a, **k)):
+                    try:
+                        install.replace_map_in(lib, replacement, {'Lastbook-Map-RI.zip': 'c' * 64})
+                    except install.Refused as error:
+                        self.fail(error.message)
+                self.assertTrue(moved)
+                self.assertTrue(all(not live(db) for _, db in raw['RI']))
+                for handle in handles['RI']:
+                    self.assertTrue(handle.closed)
+                for index, handle in enumerate(handles['DE']):
+                    self.assertIs(map_sets.connection(lib, roots['DE'] / relatives[index]), handle)
+                    self.assertEqual(handle.execute('SELECT * FROM item').fetchall(), [('Delaware',)])
+                for rel in relatives:
+                    reopened = map_sets.connection(lib, roots['RI'] / rel)
+                    self.assertNotIn(reopened, handles['RI'])
+                    self.assertEqual(reopened.execute('SELECT * FROM item').fetchall(), [('updated',)])
+                updated = search()
+                self.assertEqual({r['name'] for r in updated}, {'updated RI Inventory', 'Delaware DE Inventory'})
+                self.assertEqual(install._registry(lib)['maps']['DE'], de_receipt)
+                self.assertEqual({rel: (roots['DE'] / rel).read_bytes() for rel in de_files}, de_files)
+
+                # Restart: discard all cached readers, then search the installed files again.
+                map_sets.close_all(lib)
+                self.assertTrue(all(handle.closed for group in handles.values() for handle in group))
+                self.assertEqual(search(), updated)
+                self.assertEqual(install._registry(lib)['maps']['DE'], de_receipt)
+                self.assertEqual({rel: (roots['DE'] / rel).read_bytes() for rel in de_files}, de_files)
+
     def test_discovery_is_sorted_and_does_not_follow_active(self):
         from engine import map_sets
         sets = map_sets.installed_geo_dirs(self.lib)

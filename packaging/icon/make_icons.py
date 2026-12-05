@@ -17,6 +17,7 @@ Then, from the masters (needs Pillow and numpy; iconutil on a Mac for the .icns)
   packaging/Lastbook.icns           Mac app (lastbook_macos.spec), 16 to 512 at @1x and @2x
   packaging/icon/Lastbook.ico       Windows: Lastbook.exe, the installer and uninstaller, shortcuts, Apps & features
   web/icon.svg, web/icon-192.png, web/icon-512.png               the app's own pages
+  web/apple-touch-icon.png, web/icon-maskable-512.png          iOS and Android Home Screen
   website/favicon.svg, favicon.ico, apple-touch-icon.png     the live chooser
   website-next/favicon.svg, favicon.ico, apple-touch-icon.png, img/icon-192.png, img/icon-512.png
 """
@@ -135,12 +136,35 @@ def write_icns(img, path):
         subprocess.run(['iconutil', '-c', 'icns', str(d), '-o', str(path)], check=True)
 
 
+def dark_book_art(art):
+    # Lighten the book ink for dark mode, keeping the gold rays and original alpha.
+    ink = Image.fromarray(np.asarray(art)[:, :, 0] < 128)
+    dark = art.copy()
+    dark.paste((248, 233, 200), mask=ink)
+    dark.putalpha(art.getchannel('A'))
+    return dark
+
+
+def write_home_screen_icons(flat):
+    # iOS may darken the tile. Start with light linework so the book stays legible.
+    with Image.open(HERE / 'art.png') as source:
+        art = dark_book_art(source.convert('RGBA'))
+    touch = Image.new('RGBA', (180, 180), (35, 35, 37))
+    touch.alpha_composite(sized(art, 164), (8, 8))
+    touch.convert('RGB').save(ROOT / 'web' / 'apple-touch-icon.png', optimize=True)
+    # Leave the art inside the central safe circle for variable Android launcher shapes.
+    maskable = Image.new('RGB', (512, 512), flat.getpixel((0, 0)))
+    maskable.paste(sized(flat, 384), (64, 64))
+    maskable.save(ROOT / 'web' / 'icon-maskable-512.png', optimize=True)
+
+
 def main():
     if '--master' in sys.argv:
         masters()
     mac = Image.open(HERE / 'lastbook-1024.png').convert('RGBA')
     flat_tile = Image.open(HERE / 'tile-1024.png').convert('RGBA')
     flat = Image.open(HERE / 'flat-1024.png').convert('RGB')
+    write_home_screen_icons(flat)
     if shutil.which('iconutil'):
         write_icns(mac, ROOT / 'packaging' / 'Lastbook.icns')
     write_ico(flat_tile, HERE / 'Lastbook.ico')

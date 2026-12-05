@@ -5,7 +5,7 @@
     "A rule starting 'skip:' is a written decision to leave the feature out; 'no rule' means no rule looks at its tags.",
     "status 'current' is what the classifier does today. status 'wanted' is a known gap: 'expect' is the class it",
     "should get and 'now' is what it gets today. When a gap is closed, change its status to 'current' and remove its",
-    "expectedFailure marker in tools/test_osm_help_points.py."
+    "expectedFailure marker in app/tests/test_osm_help_points.py."
   ],
   "cases": [
     {"id": "hospital", "tags": {"amenity": "hospital"}, "expect": "hospital", "rule": "amenity"},

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Tests for tools/osm_help_points.py against the shared tag cases in tools/fixtures/osm_help_points.json.
+"""Tests for tools/osm_help_points.py against the shared tag cases in
+app/tests/fixtures/osm_help_points.json.
 
-  python3 -B -m unittest tools.test_osm_help_points
+  python3 -B -m unittest app.tests.test_osm_help_points
 
 Needs nothing but Python: the classifier reads a plain mapping of tags.
 """
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parents[1] / 'tools'))
 
 import osm_help_points as ohp  # noqa: E402
 

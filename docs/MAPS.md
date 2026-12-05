@@ -254,13 +254,13 @@ built with it. `classify(tags)` returns the class and the rule that decided it. 
 written decision to leave the feature out, and `no rule` means no rule reads its tags. `poi_class(tags)` returns
 the class alone. `build_places_region.py` is the first builder to use it. Discussion: #31.
 
-`tools/fixtures/osm_help_points.json` has one case per rule. `tools/test_osm_help_points.py` checks the class
+`app/tests/fixtures/osm_help_points.json` has one case per rule. `app/tests/test_osm_help_points.py` checks the class
 and the rule for each case. Known gaps are `wanted` cases: each records the class the feature should get and
 what it gets today, and is marked as an expected failure until the rule exists. Today there are two:
 `healthcare=clinic` with no `amenity`, and `emergency=assembly_point`.
 
 ```bash
-python3 -B -m unittest tools.test_osm_help_points tools.test_build_places_region
+python3 -B -m unittest app.tests.test_osm_help_points tools.test_build_places_region
 ```
 
 Some rules read tags beyond the feature's main key. A Geofabrik GeoPackage keeps only `fclass` and `name`, so

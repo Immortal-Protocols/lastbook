@@ -1,8 +1,8 @@
 """Which OpenStreetMap features become help points, and of which class: one set of rules for every builder.
 
 A builder that reads raw OpenStreetMap tags (from a .osm.pbf) imports this module instead of keeping its own
-copy, so a fix or a new class lands in every map at once. The cases in tools/fixtures/osm_help_points.json
-pin the rules down; tools/test_osm_help_points.py checks them.
+copy, so a fix or a new class lands in every map at once. The cases in app/tests/fixtures/osm_help_points.json
+pin the rules down; app/tests/test_osm_help_points.py checks them.
 
 The class has to say what the thing is, not what it is nearest to: an ambulance station is not a fire
 station, and a firefighting water tank is not drinking water. Classes the map has no layer for

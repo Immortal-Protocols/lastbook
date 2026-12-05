@@ -14,6 +14,7 @@ import sys
 import time
 import zipfile
 from collections import defaultdict
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,53 @@ def sha_file(path):
         for chunk in iter(lambda: stream.read(4 * 1024 * 1024), b''):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def compact_index(source, target, records):
+    """Keep the existing address columns while storing repeated strings once per state."""
+    with closing(sqlite3.connect(target, uri=True)) as db:
+        db.executescript('PRAGMA page_size=8192; PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; '
+                         'PRAGMA cache_size=-1024; PRAGMA temp_store=FILE;')
+        db.execute('ATTACH DATABASE ? AS original', (source.resolve().as_uri() + '?mode=ro',))
+        db.executescript('''
+            CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+            INSERT INTO meta SELECT key,value FROM original.meta;
+
+            CREATE TABLE street(id INTEGER PRIMARY KEY, street TEXT, norm TEXT);
+            INSERT INTO street(street,norm)
+                SELECT street,norm FROM original.addr GROUP BY street,norm ORDER BY min(rowid);
+            CREATE INDEX street_pair ON street(street,norm);
+
+            CREATE TABLE locality(id INTEGER PRIMARY KEY, city TEXT, state TEXT, zip TEXT);
+            INSERT INTO locality(city,state,zip)
+                SELECT city,state,zip FROM original.addr GROUP BY city,state,zip ORDER BY min(rowid);
+            CREATE INDEX locality_tuple ON locality(city,state,zip);
+
+            CREATE TABLE house(id INTEGER PRIMARY KEY, num TEXT, street_id INTEGER, locality_id INTEGER,
+                               lat REAL, lon REAL);
+            INSERT INTO house(id,num,street_id,locality_id,lat,lon)
+                SELECT a.rowid,a.num,s.id,l.id,a.lat,a.lon FROM original.addr AS a
+                JOIN street AS s ON s.street IS a.street AND s.norm IS a.norm
+                JOIN locality AS l ON l.city IS a.city AND l.state IS a.state AND l.zip IS a.zip
+                ORDER BY a.rowid;
+
+            DROP INDEX street_pair;
+            DROP INDEX locality_tuple;
+            CREATE INDEX street_norm ON street(norm);
+            CREATE INDEX locality_zip ON locality(zip);
+            CREATE INDEX house_street ON house(street_id,num);
+            CREATE INDEX house_locality ON house(locality_id);
+            CREATE VIEW addr AS
+                SELECT h.id AS rowid,h.num,s.street,s.norm,l.city,l.state,l.zip,h.lat,h.lon
+                FROM house AS h JOIN street AS s ON s.id=h.street_id JOIN locality AS l ON l.id=h.locality_id;
+        ''')
+        if db.execute('SELECT count(*) FROM house').fetchone()[0] != records:
+            raise RuntimeError(f'{target.name}: compact index has the wrong address count')
+        db.execute('DETACH DATABASE original')
+        db.executescript('VACUUM; ANALYZE;')
+        check = db.execute('PRAGMA quick_check').fetchone()[0]
+        if check != 'ok':
+            raise RuntimeError(f'{target.name}: SQLite check failed: {check}')
 
 
 def build():
@@ -75,17 +123,21 @@ def build():
     source.close()
     for state, db in connections.items():
         db.commit()
-        log(state, 'indexing', f'{counts[state]:,}')
-        db.executescript('CREATE INDEX addr_norm ON addr(norm,num); CREATE INDEX addr_num_norm ON addr(num,norm);')
         db.executemany('INSERT INTO meta VALUES (?,?)', [('state', state), ('count', str(counts[state])),
                         ('source', source_meta.get('source', 'Overture Maps addresses')),
                         ('source_built', source_meta.get('built', '')), ('release', RELEASE)])
         db.commit()
-        check = db.execute('PRAGMA quick_check').fetchone()[0]
-        if check != 'ok':
-            raise RuntimeError(f'{state}: SQLite check failed: {check}')
         db.close()
-        os.replace(OUT / f'{state}.partial.sqlite', OUT / f'{state}.sqlite')
+        log(state, 'indexing', f'{counts[state]:,}')
+        split = OUT / f'{state}.partial.sqlite'
+        compact = OUT / f'{state}.compact.sqlite'
+        compact.unlink(missing_ok=True)
+        try:
+            compact_index(split, compact, counts[state])
+            os.replace(compact, OUT / f'{state}.sqlite')
+        finally:
+            compact.unlink(missing_ok=True)
+        split.unlink()
     (OUT / 'build.json').write_text(json.dumps({'counts': dict(counts), 'skipped': dict(skipped),
                                               'rows': processed, 'seconds': round(time.monotonic() - started)}, indent=2) + '\n')
     log('build complete', dict(counts), 'skipped', dict(skipped))

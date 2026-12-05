@@ -257,7 +257,10 @@ the class alone. `build_places_region.py` is the first builder to use it. Discus
 `app/tests/fixtures/osm_help_points.json` has one case per rule. `app/tests/test_osm_help_points.py` checks the class
 and the rule for each case. Known gaps are `wanted` cases: each records the class the feature should get and
 what it gets today, and is marked as an expected failure until the rule exists. Today there are two:
-`healthcare=clinic` with no `amenity`, and `emergency=assembly_point`.
+`healthcare=clinic` with no `amenity`, and `emergency=assembly_point`. The same file pins every value on the
+wiki's [Key:emergency](https://wiki.openstreetmap.org/wiki/Key:emergency) and [Emergency facilities and
+amenities](https://wiki.openstreetmap.org/wiki/Emergency_facilities_and_amenities) pages to the class and rule
+it gets today, so keeping or skipping one of them later is a visible change.
 
 ```bash
 python3 -B -m unittest app.tests.test_osm_help_points tools.test_build_places_region
@@ -275,6 +278,7 @@ rules; a region that needs them is built from a `.osm.pbf`:
 | Ambulance stations and firefighting water tanks keep their own class | `emergency` |
 | *Wanted:* a health post tagged only `healthcare=clinic` is a `clinic` | `healthcare` |
 | *Wanted:* assembly points are `assembly_point` | `emergency` |
+| *Planned (#419):* whether a hospital has an emergency department | `emergency=yes/no` on `amenity=hospital` |
 
 ## Checking a map change
 

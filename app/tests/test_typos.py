@@ -258,8 +258,11 @@ class EnglishWords(unittest.TestCase):
                         ('cheat pain', 'chest pain'), ('chest pane', 'chest pain'), ('dad having a hart attack', 'dad having a heart attack'),
                         ('gas leek', 'gas leak'), ('his face is dropping', 'his face is drooping'), ('my arm feels week', 'my arm feels weak')]:
             self.assertEqual(self.fix(q), want, q)
-        for q in ('the car is not braking properly', 'we are not breeding the dogs', 'in the past out of the way'):
+        for q in ('the car is not braking properly', 'we are not breeding the dogs', 'in the past out of the way',
+                  'my goats are breeding again', 'My goats are breeding again', 'the sheep are breeding a lot this year',
+                  'the goats are bleating so much', 'the cows are still breeding', 'they are breeding again'):
             self.assertEqual(self.fix(q), q, q)                              # a machine, an animal, the past
+        self.assertEqual(self.fix('dog bit him and he is bleding a lot'), 'dog bit him and he is bleeding a lot')
 
     def test_letters_typed_again_and_again(self):
         self.assertEqual(self.fix('sooo much bloooood'), 'so much blood')
@@ -329,6 +332,8 @@ class FromDatabase(unittest.TestCase):
             con.execute("INSERT INTO pages VALUES ('x','x','','','',1,'more words here')")
             con.commit()
             con.close()
+            st = os.stat(db)     # a fast machine can write within the same clock tick and the same file size
+            os.utime(db, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
             typos.words_for(db)
             self.assertNotEqual(typos._state['key'], before)
 

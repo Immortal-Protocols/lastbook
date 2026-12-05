@@ -102,7 +102,11 @@ _MACHINE = re.compile(r"\b(car|cars|bike|bicycle|brakes?|truck|lorry|van|vehicle
 PHRASE_SLIPS = [(re.compile(rx, re.I), new, machine) for rx, new, machine in (
     (r"\b" + _NOT + r"\s+(breeding|breading|braking|breaking|breething)" + _END, r"\1 breathing", True),
     (r"\b" + _NOT + r"\s+(breed|bread|brake|break|breth)" + _END, r"\1 breathe", True),
-    (r"\b(breeding|bleating|bleding)(?=\s+(a lot|alot|heavily|badly|everywhere|from|out of|loads|lots|so much|"
+    # "breeding" and "bleating" are real words, said of animals ("my goats are breeding again", "the goats are bleating
+    # so much"): only when no animal is named, and not before "again" or "still", which follow breeding just as well.
+    (r"\b(breeding|bleating)(?=\s+(a lot|alot|heavily|badly|everywhere|from|out of|loads|lots|so much|"
+     r"profusely|non ?stop|all over)\b)", 'bleeding', True),
+    (r"\bbleding(?=\s+(a lot|alot|heavily|badly|everywhere|from|out of|loads|lots|so much|"
      r"profusely|non ?stop|again|still|all over)\b)", 'bleeding', False),
     (r"\b(sea|see|sie) ?sure(s)?\b", r"seizure\2", False),
     (r"(?<!\bthe )(?<!\bin the )\bpast out\b", 'passed out', False),

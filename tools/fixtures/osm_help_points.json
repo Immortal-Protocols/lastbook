@@ -68,6 +68,8 @@
      "expect": "drinking_water", "rule": "amenity=drinking_water"},
     {"id": "amenity_before_emergency", "tags": {"amenity": "hospital", "emergency": "water_tank"},
      "expect": "hospital", "rule": "amenity"},
+    {"id": "emergency_before_shop", "tags": {"emergency": "ambulance_station", "shop": "supermarket"},
+     "expect": "ambulance_station", "rule": "emergency"},
     {"id": "unknown_amenity_falls_through", "tags": {"amenity": "bench", "emergency": "water_tank"},
      "expect": "water_tank", "rule": "emergency"},
     {"id": "skipped_shelter_does_not_fall_through", "tags": {"amenity": "shelter", "tourism": "wilderness_hut"},

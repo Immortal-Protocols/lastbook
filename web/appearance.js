@@ -7,13 +7,18 @@ const Appearance = (() => {
   const listeners = new Set();
   let onSaveError = null;
   function labelOf(choice) {
-    return 'Appearance: ' + LABELS[valid(choice) ? choice : 'system'];
+    const id = valid(choice) ? choice : 'system';
+    const i18n = globalThis.LastbookI18n;
+    const label = i18n?.t?.('appearance.' + id) || LABELS[id];
+    return i18n?.t?.('appearance.summary', { mode: label }) || 'Appearance: ' + label;
   }
   function controls(root = document) {
     const choice = document.documentElement.dataset.appearance || 'system';
     const full = labelOf(choice);
     root.querySelectorAll('[data-appearance]').forEach(el => {
       el.value = choice;
+      const group = el.querySelector?.('optgroup');
+      if (group) group.label = globalThis.LastbookI18n?.t?.('appearance.label') || 'Appearance';
       const wrap = typeof el.closest === 'function' ? el.closest('.top-appearance') : null;
       if (wrap) {
         wrap.title = full;
@@ -59,6 +64,7 @@ const Appearance = (() => {
   });
   if (typeof document.addEventListener === 'function') {
     document.addEventListener('DOMContentLoaded', () => controls());
+    document.addEventListener('lastbook:languagechange', () => controls());
     document.addEventListener('change', e => {
       if (!e.target || typeof e.target.matches !== 'function' || !e.target.matches('[data-appearance]')) return;
       set(e.target.value);

@@ -70,6 +70,7 @@ function run(saved, dark, blocked = false, withFrame = false, withAppController 
     $: selector => selector === '#wframe' ? frame : null,
     $$: () => controls,
     toast: text => notices.push(text),
+    tr: (key, params, fallback) => fallback,
   };
   vm.createContext(context);
   vm.runInContext(bootstrap, context);
@@ -221,6 +222,6 @@ const sw = fs.readFileSync(new URL('../../web/sw.js', import.meta.url), 'utf8');
 assert.match(sw, /FILES = \[[^\n]*'\/ui\/appearance.js'/, 'offline shell caches initializer');
 
 // Phone compact icon+chevron control lives in the shared banner with all three state icons and optgroup.
-assert.match(html, /<header[\s\S]*class="top-appearance"[\s\S]*app-ico-system[\s\S]*app-ico-light[\s\S]*app-ico-dark[\s\S]*app-chev[\s\S]*<select data-appearance aria-label="Appearance: System"><optgroup label="Appearance">[\s\S]*<\/header>/);
+assert.match(html, /<header[\s\S]*class="top-appearance"[\s\S]*app-ico-system[\s\S]*app-ico-light[\s\S]*app-ico-dark[\s\S]*app-chev[\s\S]*<select data-appearance aria-label="Appearance" data-i18n-aria-label="appearance.label"><optgroup label="Appearance">[\s\S]*<\/header>/);
 
 console.log('Appearance passed (first paint, persistence, OS changes, live iframe sync, compact mobile icons/optgroup, setup control, semantic cascade, chevron, invalid/blocked storage).');

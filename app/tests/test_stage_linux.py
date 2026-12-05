@@ -119,6 +119,12 @@ class Stage(unittest.TestCase):
         self.assertFalse((self.opt / 'llm').exists())
         self.assertNotIn('app/shell_macos.py', files)
 
+    def test_the_native_catalogue_ships_beside_its_loader(self):
+        stage_linux.stage(ROOT, self.ship, self.vendor, self.plugin, self.opt, '9.9.9')
+        catalogue = Path('app/i18n_native.json')
+        self.assertTrue((self.opt / 'app' / 'i18n_native.py').is_file())
+        self.assertEqual((self.opt / catalogue).read_bytes(), (ROOT / catalogue).read_bytes())
+
     def test_the_runner_when_there_is_one(self):
         llm = self.tmp / 'llm'
         runner = self.write(llm / 'lastbook-llm')

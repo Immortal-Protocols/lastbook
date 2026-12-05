@@ -403,6 +403,32 @@ CANT_BREATHE_UNDISTURBED = {
 # The rule now is narrow: the breathing choice gains a slot ONLY when it would not otherwise have been visible. If
 # it was already among the three it just moves to the front and the list stays three. So every row after it is one
 # the hazard shows on its own -- nothing unrelated is pulled in -- and no hazard row is lost to make space.
+# A condition that IS the emergency keeps its own choice. Found on review: this PR sent "heat stroke and cant
+# breathe" and "stroke and cant breathe" to the breathing choice, where 1.1.26 opens heat stroke and stroke.
+#
+# The ordering fix suggested on review -- let a strong phrase match win before the weak tier is tried -- does not
+# reach this case, and it is worth writing down why I did not ship it. Neither choice has any "phrases" at all:
+# "heat stroke" matches the heat choice's own label and "stroke" matches the stroke choice's, both as ordinary
+# words. I tried adding them as phrases and measured no change, because a phrase only counts when every other
+# word of the search fits the choice too, and "cant breathe" does not fit a heat-stroke choice. So the gate that
+# already exists does the job: these words join the breathing choice's "unless" list, beside the sting and smoke
+# words that are there for the same reason. Only the weak tier is gated, so "heat stroke and not breathing" still
+# opens the breathing choice.
+STRONG_MATCH_WINS = {
+    'heat stroke and cant breathe': ['hurt', 'heatcold'],
+    'stroke and cant breathe': ['hurt', 'sudden'],
+    # The strong wording is not gated and still reaches the breathing choice.
+    'heat stroke and not breathing': ['hurt', 'breathing'],
+    'stroke and not breathing': ['hurt', 'breathing'],
+    # Unchanged from 1.1.26, which answers these with the breathing choice already.
+    'heatstroke and cant breathe': ['hurt', 'breathing'],
+    'sunstroke and cant breathe': ['hurt', 'breathing'],
+    # The injury searches this PR exists for, in the same run as the two above.
+    'burn and cant breathe': ['hurt', 'breathing'], 'cut and cant breathe': ['hurt', 'breathing'],
+    'fracture and cant breathe': ['hurt', 'breathing'], 'stitches and cant breathe': ['hurt', 'breathing'],
+    # The cross-guide controls, in the same run, so the earlier improvement cannot quietly go away.
+    'generator and cant breathe': ['hurt', 'breathing'], 'stove and cant breathe': ['hurt', 'breathing'],
+}
 CANT_BREATHE_ROWS_COME_FROM_THE_HAZARD = ['generator', 'stove', 'elevator', 'n95', 'fire', 'earthquake', 'flood',
                                           'wildfire']
 CANT_BREATHE_CROSS_GUIDE = {
@@ -439,7 +465,7 @@ TOPS = sorted({*TOPS, *LABOR, *NOT_LABOR, *NOT_LABOR_NOWHERE, *NOT_LABOR_FIRST, 
                *(f'{w} and not breathing' for w in CANT_BREATHE_LIKE_NOT_BREATHING),
                *CANT_BREATHE_SPELLINGS, *CANT_BREATHE_UNDISTURBED, *CANT_BREATHE_CROSS_GUIDE,
                *CANT_BREATHE_WHOLE_LIST, *URGENT_BELOW_THE_CUT,
-               *CANT_BREATHE_ROWS_COME_FROM_THE_HAZARD,
+               *CANT_BREATHE_ROWS_COME_FROM_THE_HAZARD, *STRONG_MATCH_WINS,
                *(f'{w} and cant breathe' for w in CANT_BREATHE_ROWS_COME_FROM_THE_HAZARD)})
 
 # A guide whose urgent phrase the search names comes first, even when the other words pull another guide ahead or
@@ -848,7 +874,8 @@ class TopicSearch(unittest.TestCase):
             for q in CANT_BREATHE_SPELLINGS:      # apostrophe, no apostrophe, and "cannot"
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q], top['burn and not breathing'])
-            for q, first in {**CANT_BREATHE_UNDISTURBED, **CANT_BREATHE_CROSS_GUIDE}.items():
+            for q, first in {**CANT_BREATHE_UNDISTURBED, **CANT_BREATHE_CROSS_GUIDE,
+                             **STRONG_MATCH_WINS}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])
             for q, rows in {**CANT_BREATHE_WHOLE_LIST, **URGENT_BELOW_THE_CUT}.items():

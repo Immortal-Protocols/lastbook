@@ -93,6 +93,29 @@
      "expect": "assembly_point", "now": null,
      "why": "#607 shows assembly points in Emergency help; only #594's builder keeps them today."}
   ],
+  "details": {
+    "about": [
+      "Facts a help point carries beside its class, from details(tags): {field: value}, a field the tags don't",
+      "settle is absent. er is a hospital's emergency department (#262, #419): 'yes', 'no', or absent = unknown.",
+      "Unknown is never read as yes or as no."
+    ],
+    "cases": [
+      {"id": "er_yes", "tags": {"amenity": "hospital", "emergency": "yes"}, "expect": {"er": "yes"}},
+      {"id": "er_no", "tags": {"amenity": "hospital", "emergency": "no"}, "expect": {"er": "no"}},
+      {"id": "er_absent", "tags": {"amenity": "hospital"}, "expect": {},
+       "why": "Most hospitals are not tagged: unknown, not no."},
+      {"id": "er_other_value", "tags": {"amenity": "hospital", "emergency": "unsure"}, "expect": {},
+       "why": "Only yes and no count; any other value is unknown."},
+      {"id": "er_written_differently", "tags": {"amenity": "hospital", "emergency": " Yes "}, "expect": {"er": "yes"}},
+      {"id": "er_ward_entrance_value", "tags": {"amenity": "hospital", "emergency": "emergency_ward_entrance"}, "expect": {},
+       "why": "That value belongs on the entrance node, not the hospital; on the hospital it says nothing certain."},
+      {"id": "er_not_a_hospital", "tags": {"amenity": "pharmacy", "emergency": "yes"}, "expect": {},
+       "why": "Only hospitals carry the detail."},
+      {"id": "er_healthcare_hospital_only", "tags": {"healthcare": "hospital", "emergency": "yes"}, "expect": {},
+       "why": "Not a help point today (no amenity=hospital), so no detail either."},
+      {"id": "er_no_tags", "tags": {}, "expect": {}}
+    ]
+  },
   "wiki_values": {
     "about": [
       "Every value on the two OpenStreetMap wiki pages below, with the class and rule it gets today. Most get",

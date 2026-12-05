@@ -10,10 +10,11 @@ station, and a firefighting water tank is not drinking water. Classes the map ha
 later, but a wrong class cannot be taken back once somebody is looking for a drink.
 
 `classify` says why a feature was kept or left out. A rule starting `skip:` is a written decision to leave a
-feature out; `NO_RULE` means no rule looks at its tags. `poi_class` gives only the class.
+feature out; `NO_RULE` means no rule looks at its tags. `poi_class` gives only the class. `details` gives the
+facts a help point carries beside its class: today only a hospital's emergency department (`er`, #419).
 
 Raw tags these rules read, beyond the main key: `drinking_water` (on `amenity=drinking_water`), `shelter_type`
-and `name` (on `amenity=shelter`). A Geofabrik GeoPackage carries only `fclass` and `name`, so builders that
+and `name` (on `amenity=shelter`), `emergency` (on `amenity=hospital`, for `er`). A Geofabrik GeoPackage carries only `fclass` and `name`, so builders that
 start from one (tools/build_map.py, tools/build_places_gpkg.py) cannot apply them.
 """
 from typing import NamedTuple, Optional
@@ -69,3 +70,20 @@ def classify(tags):
 def poi_class(tags):
     """The `cls` value the map draws, or None."""
     return classify(tags).cls
+
+
+ER = ('yes', 'no')  # a hospital's emergency department: confirmed, or explicitly none. Absent = unknown.
+
+
+def details(tags):
+    """The facts a help point carries beside its class, as {field: value}; a field the tags don't settle is absent.
+
+    `er`: whether a hospital has an emergency department. Only an explicit `emergency=yes` or `emergency=no` on
+    `amenity=hospital` counts. A missing tag, or any other value, is unknown, never no: most hospitals are not
+    tagged, and a hospital pin alone does not confirm an emergency department. tools/build_places_civic.py writes
+    the same values from HIFLD, which can confirm one but never says none.
+    """
+    if tags.get('amenity') != 'hospital':
+        return {}
+    er = (tags.get('emergency') or '').strip().lower()
+    return {'er': er} if er in ER else {}

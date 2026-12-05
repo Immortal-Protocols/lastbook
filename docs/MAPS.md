@@ -252,7 +252,11 @@ The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution
 raw OpenStreetMap tags imports it instead of keeping its own copy, so a fix or a new class reaches every map
 built with it. `classify(tags)` returns the class and the rule that decided it. A rule starting `skip:` is a
 written decision to leave the feature out, and `no rule` means no rule reads its tags. `poi_class(tags)` returns
-the class alone. `build_places_region.py` is the first builder to use it. Discussion: #31.
+the class alone. `details(tags)` returns the facts a help point carries beside its class: today only `er`, a
+hospital's emergency department (`yes`, `no`, or absent for unknown; #262, #419), which `build_places_region.py`
+writes to `poi.er`. `tools/build_places_civic.py` writes the same values from HIFLD for US hospitals: it can
+confirm an emergency department (a trauma level, or critical access) but never says none.
+`build_places_region.py` is the first builder to use the module. Discussion: #31.
 
 `app/tests/fixtures/osm_help_points.json` has one case per rule. `app/tests/test_osm_help_points.py` checks the class
 and the rule for each case. Known gaps are `wanted` cases: each records the class the feature should get and
@@ -260,7 +264,8 @@ what it gets today, and is marked as an expected failure until the rule exists. 
 `healthcare=clinic` with no `amenity`, and `emergency=assembly_point`. The same file pins every value on the
 wiki's [Key:emergency](https://wiki.openstreetmap.org/wiki/Key:emergency) and [Emergency facilities and
 amenities](https://wiki.openstreetmap.org/wiki/Emergency_facilities_and_amenities) pages to the class and rule
-it gets today, so keeping or skipping one of them later is a visible change.
+it gets today, so keeping or skipping one of them later is a visible change. Its `details` cases pin `er`:
+`emergency=yes` and `=no` on a hospital, no tag, another value, and the tag on something that is not a hospital.
 
 ```bash
 python3 -B -m unittest app.tests.test_osm_help_points tools.test_build_places_region
@@ -278,7 +283,7 @@ rules; a region that needs them is built from a `.osm.pbf`:
 | Ambulance stations and firefighting water tanks keep their own class | `emergency` |
 | *Wanted:* a health post tagged only `healthcare=clinic` is a `clinic` | `healthcare` |
 | *Wanted:* assembly points are `assembly_point` | `emergency` |
-| *Planned (#419):* whether a hospital has an emergency department | `emergency=yes/no` on `amenity=hospital` |
+| A hospital's emergency department (`er`: yes, no, or unknown) | `emergency=yes/no` on `amenity=hospital` |
 
 ## Checking a map change
 

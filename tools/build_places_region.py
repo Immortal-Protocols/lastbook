@@ -5,7 +5,9 @@ The map set shipped with Lastbook is Southern California, built from the US gove
 Geofabrik extract. This tool does the same job from a single .osm.pbf for any region: towns, villages,
 islands and named places go into `places.sqlite` (with the FTS index the place finder reads), and hospitals,
 clinics, pharmacies, police, fire stations, drinking water, shelters, camp sites, fuel and supermarkets go
-into the `poi` table of `national.sqlite`, which the map draws and the assistant can cite.
+into the `poi` table of `national.sqlite`, which the map draws and the assistant can cite. A hospital keeps its
+emergency-department status in `poi.er`: `yes` (OSM `emergency=yes`), `no` (`emergency=no`) or NULL (no tag, so
+unknown). Unknown is never read as yes or as no. Classes and details come from tools/osm_help_points.py.
 
 Every region writes into its own directory (`derived/geo/regions/<region>/` by default), holding one
 `places.sqlite` and one `national.sqlite`. Nothing outside that directory is read or written, so a regional
@@ -39,7 +41,7 @@ from pathlib import Path
 import osmium
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from osm_help_points import classify  # noqa: E402  (the help-point rules every OSM builder shares)
+from osm_help_points import classify, details  # noqa: E402  (the help-point rules every OSM builder shares)
 
 HERE = Path(__file__).resolve().parents[1]
 
@@ -115,7 +117,7 @@ class Extract(osmium.SimpleHandler):
             self.skipped[rule[len('skip: '):]] += 1
         if cls:
             # Unnamed help points are kept: an unnamed water tank or clinic is still worth knowing about.
-            self.pois.append((cls, name or '', lon, lat))
+            self.pois.append((cls, name or '', lon, lat, details(tags).get('er')))
         return bool(cls)
 
     def node(self, n):
@@ -189,6 +191,8 @@ def open_dbs(out, fresh, region, want_poi=True):
         return pdb, None
     ndb = sqlite3.connect(national)
     ndb.executescript('CREATE TABLE IF NOT EXISTS poi(id INTEGER PRIMARY KEY, cls TEXT, name TEXT, lon REAL, lat REAL);')
+    if 'er' not in [c[1] for c in ndb.execute('PRAGMA table_info(poi)')]:
+        ndb.execute('ALTER TABLE poi ADD COLUMN er TEXT')  # 'yes' / 'no' / NULL = unknown (hospitals only)
     unique(ndb, 'poi', 'cls,name,lon,lat')
     for db in (pdb, ndb):
         db.executescript('CREATE TABLE IF NOT EXISTS build_meta(key TEXT PRIMARY KEY, value TEXT);')
@@ -240,7 +244,8 @@ def main():
     pdb.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
     pdb.commit()
     if ndb is not None:
-        ndb.executemany('INSERT OR IGNORE INTO poi(cls,name,lon,lat) VALUES (?,?,?,?)', h.pois)
+        ndb.executemany('INSERT INTO poi(cls,name,lon,lat,er) VALUES (?,?,?,?,?) '
+                        'ON CONFLICT(cls,name,lon,lat) DO UPDATE SET er=excluded.er', h.pois)
         ndb.commit()
     if bbox and not (h.places or h.pois):
         print('warning: nothing matched --bbox - it is west,south,east,north (lon first), not lat,lon',

@@ -19,6 +19,7 @@ import osm_help_points as ohp  # noqa: E402
 FIXTURE = json.loads((HERE / 'fixtures' / 'osm_help_points.json').read_text(encoding='utf-8'))
 CASES = FIXTURE['cases']
 WIKI = FIXTURE['wiki_values']['values']
+DETAILS = FIXTURE['details']['cases']
 
 
 class OnlyGet:
@@ -91,6 +92,29 @@ class HelpPointRulesTest(unittest.TestCase):
     def test_wiki_values_are_listed_once(self):
         seen = [json.dumps(v['tags'], sort_keys=True) for v in WIKI]
         self.assertEqual(len(seen), len(set(seen)))
+
+    def test_details(self):
+        ids = [c['id'] for c in DETAILS]
+        self.assertEqual(len(ids), len(set(ids)), 'duplicate detail case ids')
+        for c in DETAILS:
+            with self.subTest(case=c['id']):
+                self.assertEqual(ohp.details(c['tags']), c['expect'])
+                self.assertEqual(ohp.details(OnlyGet(c['tags'])), c['expect'])
+
+    def test_er_is_yes_no_or_absent(self):
+        # unknown is never written as a value of its own, and emergency=no never reads as an emergency department
+        for c in CASES + WIKI + DETAILS:
+            with self.subTest(tags=c['tags']):
+                er = ohp.details(c['tags']).get('er')
+                self.assertIn(er, ohp.ER + (None,))
+                if c['tags'].get('emergency') == 'no':
+                    self.assertNotEqual(er, 'yes')
+
+    def test_details_only_on_hospitals(self):
+        for c in CASES + WIKI + DETAILS:
+            with self.subTest(tags=c['tags']):
+                if ohp.details(c['tags']):
+                    self.assertEqual(ohp.poi_class(c['tags']), 'hospital')
 
     @unittest.expectedFailure
     def test_wanted_healthcare_clinic_only(self):

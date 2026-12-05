@@ -387,6 +387,12 @@ def open_log(data):
     return logs
 
 
+def log_switch_note(note):
+    """startup() ran before the log was open: what it said about the staged switch is written here."""
+    if note and note.get('error'):
+        print('setup: the staged switch:', note['error'], flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description='Lastbook')
     ap.add_argument('--data', help='data folder holding library-data/ and derived/ (or set LASTBOOK_DATA)')
@@ -419,20 +425,22 @@ def main():
     os.environ.setdefault('LASTBOOK_LOCAL_AI', '1')   # the optional local AI (llm_local.py), used when its model file is found
     open_log(data)
     print(f'{time.strftime("%Y-%m-%d %H:%M:%S")} start pid={os.getpid()} args={sys.argv[1:]} data={data}', flush=True)
-    if note and note.get('error'):      # startup ran before the log was open: what it said went nowhere
-        print('setup: the staged switch:', note['error'], flush=True)
     if sys.platform == 'win32':
         import ctypes
         ctypes.windll.kernel32.SetErrorMode(0x0003)     # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX: a crash here goes to nobody, and processes started from here inherit that
         import shell_windows
         problem = shell_windows.preflight()
         if problem:
+            log_switch_note(note)
             show_error(problem)
             return 3
     import server
-    server.init()
-    if not given or note:
-        setup_api.opened(app_folders()[0], data, note)
+    try:
+        server.init()
+        if not given or note:
+            setup_api.opened(app_folders()[0], data, note)
+    finally:
+        log_switch_note(note)     # after opened(), which may set the unpack aside and rewrite where the files are (#354)
     setup_api.configure(mode='manage', current=data, **setup_options())
     import assistant
     setup_api.follow_model_server(assistant.use_server)   # a model server chosen in Setup (#78)

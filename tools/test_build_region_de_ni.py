@@ -159,13 +159,11 @@ class NiedersachsenMapTests(unittest.TestCase):
         self.assertEqual({p.relative_to(self.out).as_posix():sha256(p)
                           for p in self.out.rglob('*') if p.is_file()},before)
         # Also prove preservation if the smoke fails after copying inputs.
-        with closing(sqlite3.connect(self.out/'derived'/'geo'/'places.sqlite')) as db:
-            db.execute('DELETE FROM place')
-            db.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
+        with closing(sqlite3.connect(address)) as db:
+            db.execute('DELETE FROM addr')
             db.commit()
-        places=self.out/'derived'/'geo'/'places.sqlite'
-        manifest['outputs'][places.relative_to(self.out).as_posix()] = {
-            'bytes':places.stat().st_size,'sha256':sha256(places)}
+        manifest['outputs'][address.relative_to(self.out).as_posix()] = {
+            'bytes':address.stat().st_size,'sha256':sha256(address)}
         path.write_text(json.dumps(manifest),encoding='utf-8')
         import subprocess
         with self.assertRaises(subprocess.CalledProcessError):

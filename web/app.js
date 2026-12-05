@@ -179,7 +179,8 @@ function srcText(s, page) {
   if (!s) return 'Source not found in this library copy';
   const bits = [`<strong>${esc(s.publisher || s.collection || 'Unknown publisher')}</strong>`];
   if (s.year) bits.push(esc(s.year));
-  if (page) bits.push('page ' + page + (s.pages ? ' of ' + s.pages : ''));
+  if (page && s.kind === 'html') { if (page > 1) bits.push('section ' + page) }   // a long web page's section (engine/sections.py)
+  else if (page) bits.push('page ' + page + (s.pages ? ' of ' + s.pages : ''));
   else if (s.kind === 'pdf' && s.pages) bits.push(s.pages + ' pages');
   if (s.duration) bits.push(fmtDur(s.duration) + (s.transcript ? ' · transcript' : ''));
   return bits.join(' · ');
@@ -351,7 +352,7 @@ async function route() {
     else if (v === 'watch') await watch(parts[1], q.get('t'), q.get('from'));
     else if (v === 'read') await reader(parts[1], +q.get('p') || 0, q.get('from'), q.get('view'));
     else if (v === 'wiki') await wiki(parts.slice(1).join('/'), q.get('from'), y);
-    else if (v === 'search') await searchPage(q.get('q') || '', q.get('kind') || 'all');
+    else if (v === 'search') await searchPage(q.get('q') || '', q.get('kind') || 'all', q.get('typed') === '1');
     else if (v === 'library' || v === 'learn' || v === 'browse') await library();
     else if (v === 'prepare') await prepareHub();
     else if (v === 'encyclopedias') await encyclopedias(q.get('q') || '');
@@ -957,16 +958,28 @@ function wireMoments({ video = null, player = null, available = null, start = nu
 }
 
 /* ------------------------------------------------------------- reader -- */
+/* A whole book saved as one web page is searched in sections (engine/sections.py), and a result names its section.
+   The saved page itself runs in a sandboxed frame this page cannot reach into, and a URL text fragment (#:~:text=) is
+   not applied inside a frame, so a section opens in Text only, where Previous and Next walk the sections; Page shows
+   the whole page from its top. "Open the original file" gets a text fragment with the section's first words, which a
+   browser tab does apply. */
+async function sectionLink(id, page) {
+  let words = '';
+  try { words = ((await api(`/api/page/${encodeURIComponent(id)}/${page}`)).text || '').trim().split(/\s+/).slice(0, 8).join(' ') } catch { return }
+  const o = $('#origLink');
+  if (words && o) o.href = o.href.split('#')[0] + '#:~:text=' + encodeURIComponent(words).replace(/-/g, '%2D');
+}
 async function reader(id, page, from, view) {
   const me = routeSeq, d = await api('/api/doc/' + encodeURIComponent(id));
   if (stale(me)) return;   // the person has gone to another page
   if (d.kind === 'video') { swap('#/watch/' + encodeURIComponent(id) + (from ? '?from=' + encodeURIComponent(from) : '')); return }
   if (d.kind === 'transcript' && d.videoId) { swap('#/watch/' + encodeURIComponent(d.videoId) + (from ? '?from=' + encodeURIComponent(from) : '')); return }
   setTitle(d.title, [d.publisher, d.year, d.trust].filter(Boolean).join(' · '));
-  const isPdf = d.kind === 'pdf', total = d.pages || 1;
+  const secs = d.kind === 'html' && d.sections > 1 ? d.sections : 0;   // a long web page, searched and cited by section (engine/sections.py)
+  const isPdf = d.kind === 'pdf', total = (isPdf ? d.pages : secs) || 1;
   const isWeb = d.kind === 'html' && /\.x?html?$/i.test(d.path);   // a plain text file, such as a lecture transcript, reads as text in the page itself
   page = Math.min(Math.max(page || 1, 1), total);
-  view = isPdf ? view || 'page' : isWeb ? view || 'web' : 'text';
+  view = isPdf ? view || 'page' : isWeb ? view || (secs && page > 1 ? 'text' : 'web') : 'text';   // a section opens as its text
   const key = 'd:' + id + (isPdf ? ':' + page : '');
   const selfHref = `#/read/${encodeURIComponent(id)}?p=${page}`;
   remember({ key: 'd:' + id, title: d.title, href: selfHref, sub: (isPdf ? 'Page ' + page + ' · ' : '') + (d.publisher || '') });
@@ -976,12 +989,12 @@ async function reader(id, page, from, view) {
     <div class="rtop">${backButton(from)}</div>
     <h1 class="rtitle">${esc(d.title)}</h1>
     <div class="rsrc"><b>${esc(d.publisher || '')}</b>${d.year ? ' · ' + esc(d.year) : ''} · ${esc(d.trust)}</div>
-    <div class="rmodes">${views.length ? `<div class="seg dock" role="group" aria-label="How to show it">${views.map(([v, l]) => `<button data-view="${v}" aria-pressed="${v === view}">${l}</button>`).join('')}</div>` : ''}<span class="vactions dock">${askLink('doc:' + id + ':' + (isPdf ? page : 1), 'Ask')}<button class="btn plain" data-speak hidden title="Read aloud" aria-label="Read aloud">${ico('speak', 'i-speak')}${ico('stopsq', 'i-stop')}<span>Read aloud</span></button>${saveButton({ key, title: d.title + (isPdf ? ' — page ' + page : ''), href: selfHref, sub: d.publisher || d.kindLabel })}<button class="tb-btn insp-btn" data-insp aria-label="Show or hide the source details" title="Details">${ico('insp')}</button></span></div>
+    <div class="rmodes">${views.length ? `<div class="seg dock" role="group" aria-label="How to show it">${views.map(([v, l]) => `<button data-view="${v}" aria-pressed="${v === view}">${l}</button>`).join('')}</div>` : ''}<span class="vactions dock">${askLink('doc:' + id + ':' + (isPdf || secs ? page : 1), 'Ask')}<button class="btn plain" data-speak hidden title="Read aloud" aria-label="Read aloud">${ico('speak', 'i-speak')}${ico('stopsq', 'i-stop')}<span>Read aloud</span></button>${saveButton({ key, title: d.title + (isPdf ? ' — page ' + page : ''), href: selfHref, sub: d.publisher || d.kindLabel })}<button class="tb-btn insp-btn" data-insp aria-label="Show or hide the source details" title="Details">${ico('insp')}</button></span></div>
     <div id="docbody"></div>
     ${d.imageOnly ? '<div class="notice">This is a scanned document without searchable text, so search and the assistant can’t read it. Use the Page view.</div>' : ''}
-    ${isPdf && view !== 'pdf' ? `<div class="rbar"><a class="btn plain nav" href="${go(page - 1)}" ${page <= 1 ? 'aria-disabled="true" style="opacity:.35;pointer-events:none"' : ''} aria-label="Previous page" data-i18n-aria-label="nav.previousPage" data-i18n-lang>${ico('back')}<span data-i18n="nav.previous">Previous</span></a>
-      <span class="pnum"><label class="sr" for="pg">Page number</label>Page <input id="pg" inputmode="numeric" value="${page}"> of ${total}</span>
-      <a class="btn nav" href="${go(page + 1)}" ${page >= total ? 'aria-disabled="true" style="opacity:.35;pointer-events:none"' : ''} aria-label="Next page" data-i18n-aria-label="nav.nextPage" data-i18n-lang><span data-i18n="nav.next">Next</span>${ico('right')}</a></div>` : ''}
+    ${(isPdf && view !== 'pdf') || (secs && view === 'text') ? `<div class="rbar"><a class="btn plain nav" href="${go(page - 1)}" ${page <= 1 ? 'aria-disabled="true" style="opacity:.35;pointer-events:none"' : ''} ${isPdf ? 'aria-label="Previous page" data-i18n-aria-label="nav.previousPage" data-i18n-lang' : 'aria-label="Previous section"'}>${ico('back')}<span data-i18n="nav.previous">Previous</span></a>
+      <span class="pnum"><label class="sr" for="pg">${isPdf ? 'Page' : 'Section'} number</label>${isPdf ? 'Page' : 'Section'} <input id="pg" inputmode="numeric" value="${page}"> of ${total}</span>
+      <a class="btn nav" href="${go(page + 1)}" ${page >= total ? 'aria-disabled="true" style="opacity:.35;pointer-events:none"' : ''} ${isPdf ? 'aria-label="Next page" data-i18n-aria-label="nav.nextPage" data-i18n-lang' : 'aria-label="Next section"'}><span data-i18n="nav.next">Next</span>${ico('right')}</a></div>` : ''}
     <details class="about-src"><summary>About this source</summary><div class="in"><p class="insp-h">${esc(d.title)}</p>
       <dl><dt>Publisher</dt><dd>${esc(d.publisher || '—')}</dd><dt>Kind</dt><dd>${esc(d.trust)} · ${esc(d.kindLabel)}</dd>
       ${d.edition ? `<dt>Edition</dt><dd>${esc(d.edition)}</dd>` : ''}${d.year ? `<dt>Year</dt><dd>${esc(d.year)}</dd>` : ''}
@@ -989,7 +1002,7 @@ async function reader(id, page, from, view) {
       ${d.notes ? `<dt>Note</dt><dd>${esc(d.notes)}</dd>` : ''}
       ${d.source_url ? `<dt>Online original</dt><dd>${esc(hostOf(d.source_url))} <span class="muted">(online; not needed to read this copy)</span></dd>` : ''}</dl>
       <p class="small muted">A reference copy, not advice checked for your situation. Check the date; older material can conflict with current guidance.</p>
-      ${isPdf || isWeb || !IN_WINDOW ? `<p><a class="btn ghost" href="${fileUrl(d.path)}${isPdf ? '#page=' + page : ''}" target="_blank" rel="noopener">${ico('ext')}Open the original file</a></p>` : ''}</div></details>`;
+      ${isPdf || isWeb || !IN_WINDOW ? `<p><a class="btn ghost" id="origLink" href="${fileUrl(d.path)}${isPdf ? '#page=' + page : ''}" target="_blank" rel="noopener">${ico('ext')}Open the original file</a></p>` : ''}</div></details>`;
   $$('[data-view]', main).forEach(b => b.addEventListener('click', () => swap(go(page, b.dataset.view))));
   // Read aloud (web/speak.js): this page's text, then on to the next page by itself, so a person whose hands are busy can keep listening.
   const sb = $('[data-speak]', main);
@@ -997,12 +1010,13 @@ async function reader(id, page, from, view) {
     let hadText = false;
     leaving = Speak.attach(sb, async () => {
       let t;
-      try { t = await api(`/api/page/${encodeURIComponent(id)}/${isPdf ? page : 1}`) }
+      try { t = await api(`/api/page/${encodeURIComponent(id)}/${isPdf || secs ? page : 1}`) }
       catch { toast('This page could not be read aloud. Try again.'); return '' }   // shown, not only spoken: the sound may be off
       hadText = !!(t.text || '').trim();
       if (!hadText) toast('This page has no text that can be read aloud.');
-      return hadText ? (isPdf ? `Page ${page}. ` : '') + t.text : 'This page has no text that can be read aloud.';
-    }, isPdf && page < total ? () => { if (!hadText) return; try { sessionStorage.setItem('sg.speakOn', id) } catch { } location.hash = go(page + 1) } : null);
+      if (t.whole) { hadText = false; return t.text }   // the whole page, read once: there is no next section to go on to
+      return hadText ? (isPdf ? `Page ${page}. ` : secs ? `Section ${page}. ` : '') + t.text : 'This page has no text that can be read aloud.';
+    }, (isPdf || secs) && page < total ? () => { if (!hadText) return; try { sessionStorage.setItem('sg.speakOn', id) } catch { } location.hash = go(page + 1) } : null);
     let goingOn = null;
     try { goingOn = sessionStorage.getItem('sg.speakOn'); sessionStorage.removeItem('sg.speakOn') } catch { }
     // Reading went on to this page by itself: keyboard focus goes back to Stop when route() has finished and put it on the page's
@@ -1019,6 +1033,7 @@ async function reader(id, page, from, view) {
   if (innerWidth >= 1060 && !html.classList.contains('insp-off')) $('.about-src', main).open = true;
   const pg = $('#pg'); if (pg) pg.addEventListener('change', () => { const n = parseInt(pg.value, 10); if (n >= 1 && n <= total) location.hash = go(n) });
   const body = $('#docbody');
+  let whole = false;   // a section asked for, the whole page given (server.doc_page)
   if (view === 'page') {
     const w = Math.min(1600, Math.round(Math.min(innerWidth, 1000) * (devicePixelRatio || 1) * 1.42));   // w is the longer side of the page, and most pages stand upright (A4: 1.41 times as tall as wide)
     body.innerHTML = `<div class="pagewrap"><img class="pageimg" alt="Page ${page} of ${esc(d.title)}" src="${pageImg(id, page, w)}"></div>`;
@@ -1038,13 +1053,17 @@ async function reader(id, page, from, view) {
   } else {
     body.innerHTML = '<p class="loading">Loading text…</p>';
     try {
-      const t = await api(`/api/page/${encodeURIComponent(id)}/${isPdf ? page : 1}`);
+      const t = await api(`/api/page/${encodeURIComponent(id)}/${isPdf || secs ? page : 1}`);
       const txt = (t.text || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
-      body.innerHTML = `${isPdf || isWeb ? '<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
+      // The sections stopped answering after this page's details were read (server.doc_page): its whole page, without section arrows
+      if (secs && t.whole) { whole = true; const bar = $('.rbar', main); if (bar) bar.remove() }
+      body.innerHTML = `${whole ? `<div class="notice" data-whole>Section ${page} can’t be opened on its own right now, so the whole page is shown below, with the passage further down. You can also <a href="${go(1, 'web')}">show it as the saved web page</a>.</div>`: ''}${isPdf || isWeb ?'<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
     } catch (e) { body.innerHTML = errorBox(e, 'Couldn’t load the text.') }
     if (stale(me)) return;   // the person has gone to another page: its keys are not this page's
   }
-  if (!isPdf) return;
+  if (whole) return;   // no section to link to or walk from
+  if (secs && page > 1) sectionLink(id, page);
+  if (!(isPdf || (secs && view === 'text'))) return;  // a long web page's sections walk with the arrows in Text only
   main.onkeydown = e => {
     if (e.target.tagName === 'INPUT' || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;   // Shift+Arrow selects text
     let next = page;
@@ -1258,12 +1277,13 @@ function topicMatches(q) {
   return typeof SearchWords === 'undefined' ? [] : SearchWords.rankTopics(q, TOPICS, QSTOP);
 }
 let searchSeq = 0;
-async function searchPage(q, kind) {
+// asIs: "Search instead for ..." was chosen (#/search?...&typed=1), so the words are searched as typed (engine/typos.py)
+async function searchPage(q, kind, asIs) {
   setTitle(q ? 'Search: ' + q : 'Search');
   const kinds = [['all', 'Everything'], ['read', 'Manuals & pages'], ['video', 'Videos'], ['wiki', 'Encyclopedias']];
   main.innerHTML = `<h1>${q ? 'Results' : 'Search'}</h1>
   ${searchBox('searchQ', q, 'Describe it in everyday words')}
-  <div class="chips" role="group" aria-label="Show" style="margin-top:12px" id="kinds">${kinds.map(([k, l]) => `<a class="chip ${k === kind ? 'on' : ''}" ${k === kind ? 'aria-current="true" ' : ''}data-kind="${k}" href="#/search?q=${encodeURIComponent(q)}&kind=${k}">${l}</a>`).join('')}</div>
+  <div class="chips" role="group" aria-label="Show" style="margin-top:12px" id="kinds">${kinds.map(([k, l]) => `<a class="chip ${k === kind ? 'on' : ''}" ${k === kind ? 'aria-current="true" ' : ''}data-kind="${k}" href="#/search?q=${encodeURIComponent(q)}&kind=${k}${asIs ? '&typed=1' : ''}">${l}</a>`).join('')}</div>
   <div id="sask"></div><div id="sout"></div><p class="sr" role="status" id="sstat"></p>`;
   i18n?.apply(main);
   const input = $('#searchQ');
@@ -1279,21 +1299,28 @@ async function searchPage(q, kind) {
     const h = '#/search?q=' + encodeURIComponent(nq) + (kind !== 'all' ? '&kind=' + kind : '');
     if (nq === q) { if (commit) fresh = true; return }
     if (fresh) pushHere(h); else history.replaceState(null, '', h);
-    fresh = !!commit; q = nq; if (input.value.trim() !== nq) input.value = nq;
+    fresh = !!commit; q = nq; asIs = false; if (input.value.trim() !== nq) input.value = nq;   // new words: corrected again
     $$('#kinds a').forEach(a => a.href = `#/search?q=${encodeURIComponent(nq)}&kind=${a.dataset.kind}`);
     askOffer(nq); results(nq, kind);
   }
   searchLive = (nq, commit, typing) => { clearTimeout(tmr); if (typing) tmr = setTimeout(() => go(nq, false), 350); else go(nq, commit) };
   setTimeout(() => { $('#topQ').value = q }, 0);   // after the router clears it: on Windows the pane's field is this page's field
-  askOffer(q); results(q, kind);
+  askOffer(q); results(q, kind, asIs);
   if (!q) setTimeout(() => findBox().focus(), 50);
 }
 function askOffer(q) {
   const el = $('#sask'); if (!el) return;
   el.innerHTML = q && q.split(/\s+/).length >= 2 ? `<a class="ghit" href="#/ask?q=${encodeURIComponent(q)}" style="--tc:var(--accent)"><span class="ico">${ico('ask')}</span><span><b>Ask the library: “${esc(q)}”</b><small>Get a written answer with the exact pages it came from</small></span></a>` : '';
 }
-async function results(q, kind) {
-  const seq = ++searchSeq, out = $('#sout');
+async function results(q, kind, asIs) {
+  const seq = ++searchSeq, out = $('#sout'), asTyped = asIs ? '&as_typed=1' : '';
+  let fixed = null;   // what was searched, when engine/typos.py put a misspelling right
+  // "Results for <corrected>" and "Search instead for <as typed>", as soon as the first search says what it corrected
+  const showFixed = d => {
+    if (seq !== searchSeq || asIs || !d?.corrected || fixed || !$('#sfix')) return;
+    fixed = d.corrected;
+    $('#sfix').innerHTML = `<p class="sfix" style="margin:16px 0 4px">Results for <b>${esc(fixed)}</b><br><span class="small muted">Search instead for <a href="#/search?q=${encodeURIComponent(q)}${kind !== 'all' ? '&kind=' + kind : ''}&typed=1">${esc(q)}</a></span></p>`;
+  };
   $('#sstat').textContent = '';   // a screen reader hears the next search's outcome, even when it is the same words
   if (!q) {
     out.innerHTML = `<p class="muted" style="margin-top:18px">Use the words you’d use with a friend. For example:</p><div class="chips wrapchips">${['clean drinking water', 'broken leg', 'carbon monoxide', 'keep food cold', 'ham radio license', 'plant potatoes', 'sharpen a knife', 'diarrhea in a child'].map(x => `<a class="chip" href="#/search?q=${encodeURIComponent(x)}">${esc(x)}</a>`).join('')}</div>`;
@@ -1302,12 +1329,13 @@ async function results(q, kind) {
   const g = kind === 'all' ? topicMatches(q) : [];
   out.innerHTML = `${g.length ? `<h2>Start with a guide</h2>${g.map(({ t, c }) => `<a class="ghit" href="#/t/${t.id}${c ? '/' + c.id : ''}" ${tcStyle(t.id)}><span class="ico">${ico(t.id)}</span><span><b>${esc(SHORT[t.id] || t.title)}${c ? ' — ' + esc(c.label) : ''}</b><small>Picked pages with exact page numbers and safety limits</small></span></a>`).join('')}` : ''}
     <div id="spass"></div><div id="svid"></div><div id="sres"></div><div id="szim"></div>`;
-  const said = (any, broke) => { if (seq === searchSeq) $('#sstat').textContent = (any ? 'Results for “' : broke ? 'Search isn’t responding for “' : 'No results for “') + q + '”' };
+  out.insertAdjacentHTML('afterbegin', '<div id="sfix"></div>');
+  const said = (any, broke) => { if (seq === searchSeq) $('#sstat').textContent = (any ? 'Results for “' : broke ? 'Search isn’t responding for “' : 'No results for “') + (fixed || q) + '”' };
   if (kind === 'wiki') return said(await zimResults(q, $('#szim'), 40));
   // Each part answers whether it found anything; "nothing matched" shows once, only when none did.
-  const parts = kind === 'all' || kind === 'read' ? [passages(q, seq)] : [];
+  const parts = kind === 'all' || kind === 'read' ? [passages(q, seq, asTyped, showFixed)] : [];
   // Each part shows as soon as it answers: the video search can take much longer than the rest.
-  const find = k => api('/api/find?q=' + encodeURIComponent(q) + '&kind=' + k);
+  const find = k => api('/api/find?q=' + encodeURIComponent(q) + '&kind=' + k + asTyped).then(d => { showFixed(d); return d });
   // null: this part failed. Its message stays, and no "nothing matched" replaces it
   const failed = e => { if (seq === searchSeq) $('#sres').innerHTML = errorBox(e, 'Search isn’t responding.') + '<p class="small muted">The library may be busy rebuilding its index. Try again in a minute.</p>'; return null };
   $('#sres').innerHTML = '<p class="loading">Searching…</p>';   // until results come, or every part has answered
@@ -1323,7 +1351,7 @@ async function results(q, kind) {
   }).catch(failed));
   if (kind === 'all') parts.push(find('video').then(vd => {
     const vids = vd?.results || [];
-    if (seq === searchSeq && vids.length) { $('#svid').innerHTML = secHead('Videos', '', `<a href="#/search?q=${encodeURIComponent(q)}&kind=video">See all</a>`) + rail(vids.slice(0, 10).map(r => vcard(r)).join('')); translateRendered($('#svid')); wireRails($('#svid')) }
+    if (seq === searchSeq && vids.length) { $('#svid').innerHTML = secHead('Videos', '', `<a href="#/search?q=${encodeURIComponent(q)}&kind=video${asTyped ? '&typed=1' : ''}">See all</a>`) + rail(vids.slice(0, 10).map(r => vcard(r)).join('')); translateRendered($('#svid')); wireRails($('#svid')) }
     return vids.length > 0;
   }).catch(() => false), zimResults(q, $('#szim'), 6, 'In the encyclopedias'));
   const answers = await Promise.all(parts), any = answers.includes(true), broke = answers.includes(null);
@@ -1333,9 +1361,10 @@ async function results(q, kind) {
   else $('.loading', $('#sres'))?.remove();
 }
 // Most relevant pages from the shared keyword + meaning-based retriever (the same one the assistant uses).
-async function passages(q, seq) {
+async function passages(q, seq, asTyped = '', showFixed = () => {}) {
   try {
-    const d = await api('/api/retrieve?q=' + encodeURIComponent(q) + '&k=6&kind=manual');
+    const d = await api('/api/retrieve?q=' + encodeURIComponent(q) + '&k=6&kind=manual' + asTyped);
+    showFixed(d);
     if (seq !== searchSeq || !d.results.length || !$('#spass')) return false;
     $('#spass').innerHTML = secHead('Most relevant pages', d.semantic && !d.semantic.chunks ? 'Matched by your words' : 'Matched by meaning as well as by words') + `<div class="rcards">${d.results.map(r => rcard({ src: { id: r.doc_id, kind: r.kind, title: r.title, publisher: r.publisher, year: r.year, pages: r.pages, trust: r.trust }, page: r.page, label: r.title, note: (r.excerpt || '').slice(0, 220) + '…' })).join('')}</div>`;
     return true;
@@ -1373,7 +1402,7 @@ function resultCard(r) {
   const base = { src: r };
   return `<article class="result"><h3><a href="${hrefFor({ ...base, page: r.hits[0] && r.hits[0].page })}">${esc(r.title)}</a></h3>
     <div class="rsrc">${srcText(r)} · ${esc(r.trust)}</div>
-    ${r.hits.slice(0, 2).map(h => `<a class="hit" href="${hrefFor({ ...base, page: h.page })}">${h.page ? `<b>Page ${h.page}:</b> ` : ''}${h.snippet}</a>`).join('')}</article>`;
+    ${r.hits.slice(0, 2).map(h => `<a class="hit" href="${hrefFor({ ...base, page: h.page })}">${h.page ? `<b>${r.kind === 'html' ? 'Section' : 'Page'} ${h.page}:</b> ` : ''}${h.snippet}</a>`).join('')}</article>`;
 }
 
 /* ------------------------------------------------------------ library -- */

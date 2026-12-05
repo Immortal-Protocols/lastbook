@@ -62,6 +62,7 @@ Rule, with constants:
 | Boundary | for a piece starting at `i`: end `j = min(len, i + 5000)`. If `j < len`: take the last `". "` found between `i + 2500` and `j` and end just after the full stop (`j = k + 1`); if none, the last space between `i + 2500` and `j`; if none, cut at 5,000 exactly. Each piece is stripped and numbered 1..n; its start offset `i` is stored |
 | So | a section is 2,500 to 5,000 characters (exactly 5,000 only when no boundary exists in the second half) |
 | Storage | `derived/index/sections-<12 hex of sha256(sig)>.sqlite`, `sig = "<size>:<mtime_ns>:20000:5000:1"` of `search.sqlite` (`VERSION` = 1). Tables: `pages` (FTS5, same columns and `unicode61` tokenizer as the library's), `long` (which library rows they replace), `section` (doc, number, start offset, rowid), `meta`. The pack's checksummed `search.sqlite` is never written. A changed `search.sqlite` gives a new signature, a rebuild (a few seconds) and removal of older files |
+| Never in the way | the build runs in the background (started at startup, or by a search); no search waits for it (`sections.ready`). Until the file is ready, and whenever it cannot be built, read or searched, Library search, the Chat's keyword retrieval and the reader use the whole pages, as on `main`. A file is checked when opened (its `pages` table must answer a query); a damaged one is removed and built again once. A file that stops answering during use is dropped for that library index, and the same search is answered from the whole pages. `server.find`'s cache is keyed by a generation that changes whenever searches start or stop reading sections, so whole-page answers are not kept once sections are ready |
 
 Ranking in search (`sections.query`): the same SQL runs on the library index (rows of long pages excluded with
 `rowid NOT IN (...)`) and on the sections file; each side is `ORDER BY bm25(pages,0,6,1,1,0,0,1) LIMIT n` (column weights:
@@ -72,9 +73,28 @@ section number, so each section is an ordinary result; hybrid search fuses keywo
 fusion, `score = sum over lists 1 / (60 + rank)` (`retrieval.rrf`, k = 60), on the key (doc, page). Meaning-search passages
 embedded before the change are relabelled with their section by start offset (`sections.section_of`, no re-embedding).
 
-How the constants were chosen: not by a sweep. 20,000 and 5,000 were set once; the stored text has no headings, so the cut
-is by length. A score penalty for long pages was tried instead and dropped (the book still came in through meaning
-search). No other sizes were measured.
+How the constants were chosen: 20,000 and 5,000 were set once, before any measurement; the stored text has no headings,
+so the cut is by length. A score penalty for long pages was tried instead and dropped (the book still came in through
+meaning search).
+
+**Sensitivity to the two constants** (measured afterwards, on `main` d223056 with the published Medium pack; keyword
+search; development sets only, so this shows robustness, not a tuned optimum). Every pair of `LONG` in 10,000 / 20,000 /
+40,000 and `SECTION` in 2,500 / 5,000 / 10,000 was run with the branch's own scorer. The constants were set in the
+process before the scorer ran (no code edited), and each pair had its own sections file outside the data folder.
+
+| `LONG` → `SECTION` | Pages cut | Red, first page useful (of 131) | vs `main`: +/−, exact McNemar p | Triage, useful of 8 (mean) | *Modern Machine-Shop Practice* in top 8 (of 362) |
+|---|---|---|---|---|---|
+| `main` (no sections) | — | 58 | — | 3.86 | 25 |
+| 10,000 → 2,500 / 5,000 / 10,000 | 1,044 | 60 / 60 / 60 | +3/−1 p = 0.63; +2/−0 p = 0.5; +2/−0 p = 0.5 | 4.05 / 4.01 / 3.98 | 4 / 5 / 4 |
+| 20,000 → 2,500 / **5,000** / 10,000 | 351 | 60 / **59** / 59 | +2/−0 p = 0.5; **+1/−0 p = 1**; +1/−0 p = 1 | 4.05 / **4.01** / 3.99 | 4 / **4** / 5 |
+| 40,000 → 2,500 / 5,000 / 10,000 | 100 | 60 / 59 / 59 | +2/−0 p = 0.5; +1/−0 p = 1; +1/−0 p = 1 | 4.01 / 3.99 / 3.96 | 4 / 4 / 5 |
+
+Every pair removes the book from 20 or more of the 25 top-8 lists, and no pair differs significantly from `main` or from
+another on the primary outcome. The best-looking alternative, 20,000 → 2,500, against the chosen pair: red first page
+useful 59 → 60 (+1/−0, p = 1; clustered p = 1), mean useful of 8 on red questions +0.04 (95% CI −0.03 to +0.14). So the
+choice within this range does not matter for these measures; 20,000 → 5,000 is kept. Hybrid was measured at the chosen
+pair only (each other pair needs its own meaning index, about an hour to build on a GPU). Scripts: `tools/search_eval/sections_sweep/`; the full
+run files are on the data branch `eval-data/part2-sections` of STAirye/lastbook, with their SHA-256.
 
 Numbers (measured on the author's fork):
 
@@ -85,7 +105,19 @@ Numbers (measured on the author's fork):
 | Sections + typo correction + conversation handling | 26 → 4 (both modes); typo questions' useful pages 2.23 → 4.72 of 8 (kw) |
 | Build on the test data folder | 351 pages → 7,623 sections in 4.2 s, at most 1,890 sections in one page (read from the file's `meta` and `long` tables) |
 
-Rerun: `tools/search_eval/score.py --rows` before and after, and count the questions whose top 8 hold that book.
+Rerun: `tools/search_eval/score.py --rows` before, and `--rows --sections <scratch folder>` after, and count the questions whose
+top 8 hold that book.
+
+**Meaning index built by this part's own indexer.** The scorer opens the meaning index read-only and never starts the
+indexer, so with an index built by `main`, long pages' passages keep their whole-page label (relabelling,
+`retrieval.Index.relabel_sections`, runs only when the indexer updates). To check that this does not change the hybrid
+result, the index was also built from scratch by this branch's indexer, which embeds long pages section by section
+(340,532 passages, against 338,910 from `main`'s indexer). Red questions, first page useful (of 131), hybrid: `main` 88;
+this part on `main`'s index 90 (+3/−1 against `main`, p = 0.63); this part on its own index 92 (+4/−0, p = 0.13). Between
+the two runs of this part, no yes/no outcome in any set changes significantly; *Modern Machine-Shop Practice* is in 0
+and 4 of 362 top-8 lists (the 4 are single sections reached through meaning search). The build used the GPU (CUDA,
+onnxruntime-gpu 1.32; 1 h 07 min); for `main`'s indexer, a CPU and a GPU build gave equivalent vectors and the same
+results (`tools/search_eval/baseline-files.md`).
 The mean hybrid search time per question over the triage set was 0.67 s on the fork; a before/after time for the long
 pages alone was not stored.
 
@@ -146,6 +178,19 @@ useful words inside the first 2,000 characters for 259 of the 622 articles that 
 Code: `engine/typos.py`. Entry points `correct(q)` (memoised, 2,000 entries), `correct_with(q, words)`, `fix_word`,
 `split_word`, `body_fix`. Switches: `LASTBOOK_TYPO_FIX=0` (all), `LASTBOOK_TYPO_SPLIT=0`, `LASTBOOK_TYPO_ENGLISH=0`,
 `LASTBOOK_BODY_FIX=0`. Called first in `assistant.hybrid`, `server.query_groups` and `assistant.is_danger`.
+`/api/find` and `/api/retrieve` add `corrected` (what was searched) when it differs from the question.
+The Library's search shows it as most search engines do: "Results for **he can't breathe**", and under it "Search instead
+for *he cant breed*", which opens `#/search?...&typed=1`: the same search with `as_typed=1`, where `typos.as_typed()`
+leaves the words as typed. New words typed after that are corrected again.
+
+In pull request 3, `body_fix` and `LASTBOOK_BODY_FIX` are not there yet: they need the body words of
+`engine/confidence.py` and come with it in pull request 5. `assistant.is_danger` comes in pull request 7.
+
+**Word forms.** The corrector does not change word endings: an English word is never changed, so "tourniquets",
+"fainting" and "choked" are searched as typed. The library search's own form rule is older than this module: a word of
+5+ letters ending in -s is also searched without it (`server.query_groups`). The guide search (`web/words.js`, #287)
+has a wider rule (-s, -es, -ies, -ed, -ing, with a dropped e or a doubled letter undone), used only when a guide search
+finds nothing. The two searches are separate: the corrector runs on the server, the guide search in the page.
 
 **The library's words** (`Words.from_db`, read once per search database, kept until its size or time changes):
 
@@ -192,7 +237,7 @@ are skipped when a machine, food or animal word is in the question. Letters type
 (`unstretch`: "bloooood" → blood).
 
 **Order in `correct_with(q)`:** a question that looks foreign (non-ASCII letters, or more Spanish/Portuguese/French function words
-than English ones) is returned as typed; then `restore_im` ("im vomiting" → "i'm vomiting", unless a medicine word is beside it);
+than English ones; "a", "me" and "no" count for neither, added in pull request 3 after test list 4) is returned as typed; then `restore_im` ("im vomiting" → "i'm vomiting", unless a medicine word is beside it);
 then `phrase_slips`; then each token: not plain letters or ALL CAPS (unless most of the question is capitals) or with inner capitals
 ("ODing", "iPhone"): kept (a run with an apostrophe or hyphen inside goes to `glued`); `unstretch`; `split_word`; `fix_word`;
 `body_fix`; capitalisation restored.
@@ -523,8 +568,8 @@ bge-small-en-v1.5 in `derived/models/` and, for hybrid runs, a meaning index bui
 uses an index built by main's own indexer (338,910 passages); the measurements of sections 1-10 were made earlier on the
 author's fork, against its own index (337,016 passages). `tools/search_eval/baseline-files.md` identifies every file.
 The scorer reads the data folder and never writes it: it opens the meaning index read-only (immutable when no
-write-ahead log is pending), never truncates `vectors.f16`, refuses the sections build (from PR 2 on), and starts no
-indexer and no local model.
+write-ahead log is pending), never truncates `vectors.f16`, never builds or removes a sections file there (`--sections <folder>`,
+from PR 2 on, keeps it in another folder), and starts no indexer and no local model.
 
 **Commands** (from the repository root):
 

@@ -918,6 +918,11 @@
   },
   {
    "file": "server.py",
+   "string": "(\"notfalltreffpunkt\"* OR \"notfall treffpunkt\"*)",
+   "why": "SQLite FTS5 MATCH expression for emergency assembly points; the query syntax is never displayed."
+  },
+  {
+   "file": "server.py",
    "string": "Cookie",
    "why": "HTTP status reason phrase or header name on the wire; browsers do not display it."
   },

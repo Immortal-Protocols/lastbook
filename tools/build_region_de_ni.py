@@ -7,8 +7,8 @@ Then run:
 
   python3 tools/build_region_de_ni.py /path/to/niedersachsen-latest-free.gpkg.zip
 
-The extract includes Bremen. No district is filtered out. This is the map layer
-only, not a house-number or street-name search index, nor a Setup download.
+The extract includes Bremen. No district is filtered out. This builds the map and
+place finder, not a house-number index or a Setup download.
 The build itself is offline and requires only the Python standard library.
 """
 import argparse
@@ -24,9 +24,10 @@ from contextlib import closing
 from pathlib import Path
 
 try:
-    from . import build_map
+    from . import build_map, de_ni_places
 except ImportError:  # Running the script directly.
     import build_map
+    import de_ni_places
 
 ROOT = Path(__file__).resolve().parents[1]
 REGION = 'DE-NI'
@@ -102,8 +103,10 @@ def build(archive_path, output=DEFAULT_OUTPUT):
             with closing(sqlite3.connect(geo / 'national.sqlite')) as db:
                 build_map.build(src, db, meta)
                 counts = check_roads(db, expected)
+                counts['map_pois_by_class'] = de_ni_places.verify_map(src, db)
                 if db.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
                     raise ValueError('Map database integrity check failed')
+            counts['place_rows_by_layer'] = de_ni_places.build_places(src, geo / 'places.sqlite')
         # Same two-file map layout as DE-BE; map.sqlite carries display metadata.
         with closing(sqlite3.connect(geo / 'map.sqlite')) as db:
             db.executescript(build_map.MAP_SCHEMA)
@@ -115,7 +118,7 @@ def build(archive_path, output=DEFAULT_OUTPUT):
         outputs = {rel: {'bytes': size, 'sha256': sha256(data / rel)} for rel, size in files.items()}
         (data / 'build.json').write_text(json.dumps({'region': REGION, 'bbox': BBOX,
             'source': source, 'counts': counts, 'outputs': outputs,
-            'note': 'Geofabrik Niedersachsen extract includes Bremen; no house-number or place-search index.'},
+            'note': 'Geofabrik Niedersachsen extract includes Bremen; No house-number index. Named road segments and POIs are searchable; POI areas use approximate centres and duplicate source features may remain.'},
             ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
         data.rename(output)
     return counts

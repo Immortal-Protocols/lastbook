@@ -16,7 +16,9 @@ sys.path.insert(0, str(HERE.parents[1] / 'tools'))
 
 import osm_help_points as ohp  # noqa: E402
 
-CASES = json.loads((HERE / 'fixtures' / 'osm_help_points.json').read_text(encoding='utf-8'))['cases']
+FIXTURE = json.loads((HERE / 'fixtures' / 'osm_help_points.json').read_text(encoding='utf-8'))
+CASES = FIXTURE['cases']
+WIKI = FIXTURE['wiki_values']['values']
 
 
 def case(case_id):
@@ -62,6 +64,18 @@ class HelpPointRulesTest(unittest.TestCase):
                     self.assertTrue(verdict.rule == ohp.NO_RULE or verdict.rule.startswith('skip: '), verdict)
                 else:
                     self.assertFalse(verdict.rule.startswith('skip: '), verdict)
+
+    def test_wiki_values(self):
+        # every value on the wiki's emergency pages, pinned to what it gets today: a new keep or skip shows here
+        for v in WIKI:
+            with self.subTest(tags=v['tags']):
+                verdict = ohp.classify(v['tags'])
+                self.assertEqual(verdict.cls, v['expect'])
+                self.assertEqual(verdict.rule, v['rule'])
+
+    def test_wiki_values_are_listed_once(self):
+        seen = [json.dumps(v['tags'], sort_keys=True) for v in WIKI]
+        self.assertEqual(len(seen), len(set(seen)))
 
     @unittest.expectedFailure
     def test_wanted_healthcare_clinic_only(self):

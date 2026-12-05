@@ -19,6 +19,7 @@
 [data-theme="light"]{color-scheme:light}
 [data-theme="dark"]{
   color-scheme:dark;
+  --brand-mark-image:url("/ui/brand-dark.png");
   --bg:#1e1e1f; --paper:#28282a; --sunk:#232325; --ink:#f2f2f3; --ink2:#c2c2c7; --ink3:#98989d; --line:#3a3a3d; --line2:#313134; --desk:#151516;
   --brand:#0d2c25; --brand2:#174a3d; --accent:#3cc690; --accent-ink:#06170f; --accent-soft:#173a2d;
   --warn:#ffd48f; --warn-bg:#2e2410; --warn-line:#6e5420; --stop:#ff6b5e; --stop-bg:#3a1a18;
@@ -28,6 +29,7 @@
 /* Without appearance.js, follow a dark OS while keeping (0,1,0) specificity so .plat-mac semantic colours and html.plat-win still win, and forced data-theme="light" stays light. */
 @media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])){
   color-scheme:dark;
+  --brand-mark-image:url("/ui/brand-dark.png");
   --bg:#1e1e1f; --paper:#28282a; --sunk:#232325; --ink:#f2f2f3; --ink2:#c2c2c7; --ink3:#98989d; --line:#3a3a3d; --line2:#313134; --desk:#151516;
   --brand:#0d2c25; --brand2:#174a3d; --accent:#3cc690; --accent-ink:#06170f; --accent-soft:#173a2d;
   --warn:#ffd48f; --warn-bg:#2e2410; --warn-line:#6e5420; --stop:#ff6b5e; --stop-bg:#3a1a18;
@@ -133,7 +135,6 @@ svg{stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-lin
 .scrolled .top{border-bottom-color:var(--bar-line)}
 .top-in{display:flex;gap:10px;align-items:center;min-height:var(--top-h);padding:0 16px}
 .brand{display:flex;align-items:center;gap:8px;text-decoration:none;color:var(--ink);font:650 17px/1 var(--display);white-space:nowrap}
-.brand-mark{width:24px;height:24px;border-radius:6px;object-fit:contain;color:var(--logo);flex:none;display:block}
 .tb-btn{display:none;place-items:center;flex:none;width:34px;height:30px;padding:0;border:0;border-radius:var(--r-row);background:transparent;color:var(--ink2)}
 .tb-btn:hover:not([disabled]){background:var(--field)}
 .tb-btn:active:not([disabled]){opacity:.7}
@@ -150,7 +151,6 @@ svg{stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-lin
 .tb-acts{display:flex;align-items:center;gap:6px;flex:none}
 .tb-acts:empty{display:none}
 .top-search{flex:0 1 250px;min-width:150px;display:flex;margin-left:auto;position:relative;align-items:center}
-.tb-title+.tb-acts+.top-search,.tb-acts:not(:empty)+.top-search{margin-left:6px}
 .top-search input{width:100%;height:32px;border:1px solid var(--field-line);border-width:0 0 1px;background:var(--field);color:var(--ink);border-radius:var(--r-row);padding:4px 12px 4px 32px;font-size:15px;outline:none;text-overflow:ellipsis}
 .top-search input::placeholder{color:var(--ink3);text-overflow:ellipsis}
 .top-search input::-webkit-search-cancel-button{opacity:.6}
@@ -190,10 +190,11 @@ main>[inert]{opacity:.6;transition:opacity 0s .3s}   /* the page being left, whe
   html.plat-mac.in-app .top-in{padding-left:84px}
   html.plat-mac.in-app .brand{display:none}
 }
-@media (max-width:420px){body:not(.home) .brand span{display:none}}
+@media (max-width:420px){body:not(.home) .brand-name{display:none}}
 /* wider: toolbar with back and forward; the page's own back button goes; the sidebar is fixed on the left */
 @media (min-width:640px){
   .tabbar,.top .brand{display:none}
+  .tb-title+.tb-acts+.top-search,.tb-acts:not(:empty)+.top-search{margin-left:6px}
   .tb-btn{display:grid}
   main a.back[data-back]{display:none}
   main{padding:20px 28px 56px}
@@ -1069,15 +1070,25 @@ label.appearance{display:flex;align-items:center;justify-content:space-between;g
   }
 }
 
-/* On phones, a compact state icon + chevron opens the native Appearance picker and frees header width for search. */
+/* Equal-size phone header controls. The icon + chevron opens the native Appearance picker. */
 .top-appearance{display:none}
 @media (max-width:639px){
+  .top-in{--mobile-control-height:44px}
+  .brand-mark,.top-in .top-search input,.top-appearance{
+    height:var(--mobile-control-height);border:1px solid var(--line);
+    border-radius:10px;background-color:var(--paper)
+  }
+  .brand-mark{
+    display:block;flex:none;width:var(--mobile-control-height);
+    background-image:var(--brand-mark-image,url("/ui/brand-light.png"));
+    background-position:center;background-repeat:no-repeat;background-size:26px auto
+  }
+  .top-search{min-width:0}
+  .top-in .top-search input{min-width:0;font-size:16px}
   .top-appearance{
     display:inline-flex;align-items:center;justify-content:center;gap:4px;
-    position:relative;flex:none;margin-left:auto;
-    width:54px;min-height:44px;height:44px;padding:0 6px;
-    border:1px solid var(--line);border-radius:10px;
-    background:var(--paper);color:var(--ink)
+    position:relative;flex:none;margin-left:auto;width:54px;padding:0 6px;
+    color:var(--ink)
   }
   .top-appearance .app-ico{display:none;width:18px;height:18px;flex:none;color:var(--ink);pointer-events:none}
   html[data-appearance="light"] .top-appearance .app-ico-light,
@@ -1090,10 +1101,9 @@ label.appearance{display:flex;align-items:center;justify-content:space-between;g
   .top-appearance:has(select:focus-visible){outline:3px solid var(--focus);outline-offset:2px}
   .plat-mac .top-appearance:has(select:focus-visible){outline:auto 3px -webkit-focus-ring-color;outline-offset:1px}
   .plat-win .top-appearance:has(select:focus-visible){outline:2px solid var(--ink);outline-offset:1px;box-shadow:0 0 0 1px var(--bg)}
-  .top-search{min-width:0}
-  .top-search input{min-width:0}
 }
 @media (max-width:639px) and (forced-colors:active){
+  .brand-mark{forced-color-adjust:none;border-color:ButtonBorder}
   .top-appearance{background:ButtonFace;color:ButtonText;border-color:ButtonBorder;forced-color-adjust:none}
   .top-appearance .app-ico,.top-appearance .app-chev{color:ButtonText}
   .top-appearance:has(select:focus-visible){outline:3px solid Highlight;outline-offset:2px}

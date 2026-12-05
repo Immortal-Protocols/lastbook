@@ -198,14 +198,15 @@ class LibraryTest(unittest.TestCase):
             page.wait_for_selector(wait)
         return page
 
-    @staticmethod
-    def delay(page, pattern, seconds, when=lambda url: True):
-        """Answer requests matching `pattern` (a glob) only after `seconds`, when `when(url)` holds."""
+    def delay(self, page, pattern, seconds, when=lambda url: True):
+        """Answer requests matching `pattern` (a glob) only after `seconds`, when `when(url)` holds.
+        A request still held when the test ends is let go without an error."""
         def handle(route):
             if when(route.request.url):
                 page.wait_for_timeout(seconds * 1000)
             route.continue_()
         page.route(pattern, handle)
+        self.addCleanup(page.unroute_all, behavior='ignoreErrors')
 
 
 def main():

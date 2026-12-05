@@ -1,0 +1,322 @@
+{
+  "country": "Belgium",
+  "code": "BE",
+  "calling_code": "+32",
+  "languages": [
+    "nl",
+    "fr",
+    "de"
+  ],
+  "general": "112",
+  "services": [
+    {
+      "kind": "general",
+      "name": "Noodnummer 112",
+      "number": "112",
+      "how": [
+        "call",
+        "app"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.vlaanderen.be/noodoproepen",
+      "free": false,
+      "free_source": "https://www.vlaanderen.be/gezondheid-en-welzijn/gezondheid/noodhulp/openbare-hulpdiensten-en-infolijnen",
+      "keywords": {
+        "nl": [
+          "noodnummer",
+          "noodgeval",
+          "dringend",
+          "ambulance",
+          "ziekenwagen",
+          "brandweer",
+          "brand"
+        ],
+        "fr": [
+          "urgence",
+          "ambulance",
+          "pompiers",
+          "incendie"
+        ],
+        "de": [
+          "notruf",
+          "notfall",
+          "krankenwagen",
+          "rettungswagen",
+          "feuerwehr",
+          "brand"
+        ],
+        "en": [
+          "emergency",
+          "ambulance",
+          "fire"
+        ]
+      },
+      "when": "An ambulance or the fire service, 24 hours a day. The call is free, but for every urgent ambulance call-out the patient pays an amount fixed by law, even if they decide not to go along; the fire service is always free for fires, explosions and rescuing people. A menu answers first: press 1 for an ambulance or the fire service, 2 for the police; without a choice, the call is put through to the emergency centre for the area. From a mobile phone a SIM card is needed, but not an active subscription or registration. For urgent police help, 101 is the direct number. Deaf, hard-of-hearing and speech-impaired people can reach the emergency centres with the 112 BE app (its chat is switched on only if they say so when registering) or by SMS to numbers they request in advance by SMS or e-mail; the SMS service needs a Belgian SIM card, and both work only in Belgium. Anyone who can make a voice call should call.",
+      "source": [
+        "https://112.be/nl",
+        "https://112.be/nl/how-call/hoe-bel-ik-naar-112",
+        "https://112.be/nl/voor-doven",
+        "https://www.vlaanderen.be/gezondheid-en-welzijn/gezondheid/noodhulp/openbare-hulpdiensten-en-infolijnen",
+        "https://www.vlaanderen.be/noodoproepen"
+      ],
+      "url": "https://www.112.be/nl",
+      "checked_on": "2026-12-05",
+      "verified": "official"
+    },
+    {
+      "kind": "police",
+      "name": "Dringende politiehulp",
+      "number": "101",
+      "how": [
+        "call",
+        "app"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.vlaanderen.be/noodoproepen",
+      "free": null,
+      "keywords": {
+        "nl": [
+          "politie",
+          "dringend",
+          "inbraak",
+          "agressie"
+        ],
+        "fr": [
+          "police",
+          "urgence"
+        ],
+        "de": [
+          "polizei",
+          "notruf"
+        ],
+        "en": [
+          "police",
+          "emergency"
+        ]
+      },
+      "when": "Urgent police help in Belgium, 24 hours a day; the call is free. The same menu as for 112 answers first: press 2 for the police.",
+      "source": [
+        "https://112.be/nl",
+        "https://112.be/nl/andere-noodnummers",
+        "https://112.be/nl/how-call/hoe-bel-ik-naar-112",
+        "https://www.vlaanderen.be/noodoproepen"
+      ],
+      "url": "https://www.politie.be",
+      "checked_on": "2026-12-05",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Antigifcentrum / Centre Antipoisons",
+      "number": "070 245 245",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://112.be/nl/andere-noodnummers",
+      "keywords": {
+        "nl": [
+          "vergiftiging",
+          "gif",
+          "antigif",
+          "ingeslikt"
+        ],
+        "fr": [
+          "empoisonnement",
+          "poison",
+          "antipoison"
+        ],
+        "de": [
+          "vergiftung",
+          "gift",
+          "giftnotruf"
+        ],
+        "en": [
+          "poison",
+          "poisoning"
+        ]
+      },
+      "when": "Questions about poisoning, 24 hours a day. If the situation may be life-threatening, or carbon monoxide poisoning is suspected, call 112 at once.",
+      "source": [
+        "https://112.be/nl/andere-noodnummers",
+        "https://www.antigifcentrum.be/"
+      ],
+      "url": "https://www.antigifcentrum.be/",
+      "checked_on": "2026-12-04",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Zelfmoordlijn 1813",
+      "number": "1813",
+      "how": [
+        "call",
+        "chat"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.zelfmoord1813.be/",
+      "keywords": {
+        "nl": [
+          "zelfmoord",
+          "zelfdoding",
+          "suïcide",
+          "hulplijn"
+        ],
+        "fr": [
+          "suicide"
+        ],
+        "de": [
+          "suizid",
+          "selbstmord"
+        ],
+        "en": [
+          "suicide",
+          "crisis",
+          "helpline"
+        ]
+      },
+      "when": "For people with thoughts of suicide. Anonymous and free; by phone 24 hours a day, 7 days a week, and by chat at zelfmoord1813.be every day from 17:00 to midnight, on Wednesdays from 12:00.",
+      "source": [
+        "https://www.zelfmoord1813.be/",
+        "https://112.be/nl/andere-noodnummers"
+      ],
+      "url": "https://www.zelfmoord1813.be/",
+      "checked_on": "2026-12-04",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Ligne d'écoute du Centre de Prévention du Suicide",
+      "number": "0800 32 123",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.preventionsuicide.be/la-ligne-decoute-0800-32-123",
+      "keywords": {
+        "nl": [
+          "zelfmoord",
+          "suïcide"
+        ],
+        "fr": [
+          "suicide",
+          "prévention du suicide",
+          "écoute",
+          "crise"
+        ],
+        "de": [
+          "suizid",
+          "selbstmord"
+        ],
+        "en": [
+          "suicide",
+          "crisis",
+          "helpline"
+        ]
+      },
+      "when": "A listening line for people in suicidal crisis in French-speaking Belgium, answered by trained volunteers. Anonymous, free, 24 hours a day, 7 days a week. It is not an emergency number: if a life is in danger, call 112. If the line is busy, call again.",
+      "source": [
+        "https://www.preventionsuicide.be/la-ligne-decoute-0800-32-123",
+        "https://112.be/fr/autres-numeros-durgence"
+      ],
+      "url": "https://www.preventionsuicide.be/la-ligne-decoute-0800-32-123",
+      "checked_on": "2026-12-04",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Dokter van wacht / Médecin de garde",
+      "number": "1733",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "area_whole_country": false,
+      "free": false,
+      "free_source": "https://www.health.belgium.be/nl/themas/gezondheid/dringende-geneeskundige-hulpverlening/actoren-dringende-geneeskundige-hulpverlening/dokter-wacht",
+      "keywords": {
+        "nl": [
+          "dokter van wacht",
+          "huisarts",
+          "wachtdienst",
+          "wachtarts"
+        ],
+        "fr": [
+          "médecin de garde",
+          "médecin"
+        ],
+        "de": [
+          "bereitschaftsarzt",
+          "arzt"
+        ],
+        "en": [
+          "doctor on call",
+          "out-of-hours doctor",
+          "gp"
+        ]
+      },
+      "when": "The doctor on call, for medical problems that are not life-threatening but cannot wait until the person's own doctor is available, such as on weeknights, weekends and public holidays. 1733 works in a large part of Belgium, but some regions still use their local out-of-hours post's own number; where 1733 does not work yet, the automatic phone system says so. From a mobile subscription with a foreign operator, the service can also be reached on +32 2 524 98 89. The call is charged at the zonal rate, as an ordinary call; the consultation can cost what a visit to a GP costs. In a life-threatening situation, call 112.",
+      "source": [
+        "https://www.health.belgium.be/nl/themas/gezondheid/dringende-geneeskundige-hulpverlening/actoren-dringende-geneeskundige-hulpverlening/dokter-wacht",
+        "https://112.be/nl/andere-noodnummers"
+      ],
+      "url": "https://www.1733.be",
+      "checked_on": "2026-12-05",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "1722 (niet-dringende brandweerhulp)",
+      "number": "1722",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": false,
+      "free_source": "https://www.vlaanderen.be/gezondheid-en-welzijn/gezondheid/noodhulp/openbare-hulpdiensten-en-infolijnen",
+      "keywords": {
+        "nl": [
+          "storm",
+          "stormschade",
+          "wateroverlast",
+          "ondergelopen kelder",
+          "noodweer"
+        ],
+        "fr": [
+          "tempête",
+          "inondation",
+          "intempéries"
+        ],
+        "de": [
+          "sturm",
+          "unwetter",
+          "überschwemmung"
+        ],
+        "en": [
+          "storm",
+          "storm damage",
+          "flood"
+        ]
+      },
+      "when": "Non-urgent help from the fire service with storm damage or flooding, such as heavy damage to a roof, a flooded cellar or water on the public road. The online form at 1722.be is the first choice and is open at all times; the number 1722 is a paid number that is switched on only during storms and extreme weather. Someone who needs the fire service, cannot use the form and finds 1722 not active can call 112. If someone may be in danger, or there is a fire, always call 112 (for example people hurt, a risk of collapse, or a fallen tree blocking the road). Ordinary storm damage with no danger to life is not for 112.",
+      "source": [
+        "https://www.1722.be/nl/vragen-contact.html",
+        "https://www.vlaanderen.be/noodoproepen",
+        "https://www.vlaanderen.be/gezondheid-en-welzijn/gezondheid/noodhulp/openbare-hulpdiensten-en-infolijnen",
+        "https://112.be/nl/andere-noodnummers"
+      ],
+      "url": "https://www.1722.be",
+      "checked_on": "2026-12-05",
+      "verified": "official"
+    }
+  ]
+}

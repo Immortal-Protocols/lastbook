@@ -2085,7 +2085,8 @@ class Handler(library.Handler):
                 return self.send_json(topics_resolved())
             if path == '/api/find':
                 q = qs.get('q', '')[:200]    # 'corrected', what was searched for, when a misspelling was put right
-                return self.send_json(dict(find(q, qs.get('kind', 'all')), **typos.shown(q)))
+                with typos.as_typed(qs.get('as_typed') == '1'):   # "Search instead for ...": exactly as typed
+                    return self.send_json(dict(find(q, qs.get('kind', 'all')), **typos.shown(q)))
             if path.startswith('/api/doc/'):
                 r = catalog()['by_id'].get(path[9:])
                 if r and r['kind'] == 'html' and sections.ready(library.DB, kind_of) and sections.sectioned(r['id']):
@@ -2114,8 +2115,9 @@ class Handler(library.Handler):
                 t = transcript(path[16:])
                 return self.send_json(t if t is not None else {'error': 'unknown video'}, 200 if t is not None else 404)
             if path == '/api/retrieve':
-                return self.send_json({'q': qs.get('q', ''), 'results': assistant.hybrid(qs.get('q', '')[:200], min(20, int(qs.get('k', 8))), qs.get('kind', 'any')),
-                                       'semantic': INDEX.status if INDEX else None, **typos.shown(qs.get('q', '')[:200])})
+                with typos.as_typed(qs.get('as_typed') == '1'):
+                    return self.send_json({'q': qs.get('q', ''), 'results': assistant.hybrid(qs.get('q', '')[:200], min(20, int(qs.get('k', 8))), qs.get('kind', 'any')),
+                                           'semantic': INDEX.status if INDEX else None, **typos.shown(qs.get('q', '')[:200])})
             if path == '/api/assistant/status':
                 return self.send_json(dict(assistant.model_status(), coverage=coverage()))
             if path == '/api/tools':

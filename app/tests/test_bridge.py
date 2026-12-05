@@ -1249,6 +1249,13 @@ class TypoCorrection(unittest.TestCase):
             got = json.loads(call(b, 'GET', '/api/retrieve?q=boill%20watter').body)
             self.assertEqual(got['corrected'], 'boil water')
             self.assertNotIn('corrected', json.loads(call(b, 'GET', '/api/retrieve?q=boil%20water').body))
+            # "Search instead for ...": as_typed=1 searches the words as typed, and says nothing was corrected
+            typed = json.loads(call(b, 'GET', '/api/find?q=boill%20watter%20typo&as_typed=1').body)
+            self.assertNotIn('corrected', typed)
+            self.assertNotIn('corrected', json.loads(call(b, 'GET', '/api/retrieve?q=boill%20watter&as_typed=1').body))
+            with typos.as_typed():
+                self.assertEqual(server.query_groups('how to boill watter')[0], ['boill', 'watter'])
+            self.assertEqual(server.query_groups('how to boill watter')[0], ['boil', 'water'])   # only inside it
             os.environ['LASTBOOK_TYPO_FIX'] = '0'
             self.assertEqual(server.query_groups('boill')[0], ['boill'])
         finally:

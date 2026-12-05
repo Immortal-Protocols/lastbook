@@ -34,7 +34,7 @@ misspelled word back to a word the library uses, before the keyword search and t
   first ("bloooood" -> blood). Off with LASTBOOK_TYPO_ENGLISH=0 (the word list, the slips and the cutting).
 - Off with LASTBOOK_TYPO_FIX=0.
 """
-import math, os, re, sqlite3, threading, time, unicodedata
+import contextlib, contextvars, math, os, re, sqlite3, threading, time, unicodedata
 from pathlib import Path
 
 from engine.paths import ro_uri
@@ -614,9 +614,24 @@ def on():
     return os.environ.get('LASTBOOK_TYPO_FIX', '1') != '0'
 
 
+# "Search instead for ...": one request searched exactly as typed. A context variable, so each request's thread has its own.
+_AS_TYPED = contextvars.ContextVar('lastbook_as_typed', default=False)
+
+
+@contextlib.contextmanager
+def as_typed(on=True):
+    """Inside it, correct() leaves every question as typed (the Library's "Search instead for" link, ?as_typed=1)."""
+    token = _AS_TYPED.set(bool(on))
+    try:
+        yield
+    finally:
+        _AS_TYPED.reset(token)
+
+
 def correct(q):
-    """The question as it should be searched. Unchanged when off, when there's no library, or when nothing looks misspelled."""
-    if not q or not on():
+    """The question as it should be searched. Unchanged when off, when there's no library, when asked to search as
+    typed, or when nothing looks misspelled."""
+    if not q or not on() or _AS_TYPED.get():
         return q
     words = words_for()
     if words is None:

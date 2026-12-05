@@ -352,7 +352,7 @@ async function route() {
     else if (v === 'watch') await watch(parts[1], q.get('t'), q.get('from'));
     else if (v === 'read') await reader(parts[1], +q.get('p') || 0, q.get('from'), q.get('view'));
     else if (v === 'wiki') await wiki(parts.slice(1).join('/'), q.get('from'), y);
-    else if (v === 'search') await searchPage(q.get('q') || '', q.get('kind') || 'all');
+    else if (v === 'search') await searchPage(q.get('q') || '', q.get('kind') || 'all', q.get('typed') === '1');
     else if (v === 'library' || v === 'learn' || v === 'browse') await library();
     else if (v === 'prepare') await prepareHub();
     else if (v === 'encyclopedias') await encyclopedias(q.get('q') || '');
@@ -1277,12 +1277,13 @@ function topicMatches(q) {
   return typeof SearchWords === 'undefined' ? [] : SearchWords.rankTopics(q, TOPICS, QSTOP);
 }
 let searchSeq = 0;
-async function searchPage(q, kind) {
+// asIs: "Search instead for ..." was chosen (#/search?...&typed=1), so the words are searched as typed (engine/typos.py)
+async function searchPage(q, kind, asIs) {
   setTitle(q ? 'Search: ' + q : 'Search');
   const kinds = [['all', 'Everything'], ['read', 'Manuals & pages'], ['video', 'Videos'], ['wiki', 'Encyclopedias']];
   main.innerHTML = `<h1>${q ? 'Results' : 'Search'}</h1>
   ${searchBox('searchQ', q, 'Describe it in everyday words')}
-  <div class="chips" role="group" aria-label="Show" style="margin-top:12px" id="kinds">${kinds.map(([k, l]) => `<a class="chip ${k === kind ? 'on' : ''}" ${k === kind ? 'aria-current="true" ' : ''}data-kind="${k}" href="#/search?q=${encodeURIComponent(q)}&kind=${k}">${l}</a>`).join('')}</div>
+  <div class="chips" role="group" aria-label="Show" style="margin-top:12px" id="kinds">${kinds.map(([k, l]) => `<a class="chip ${k === kind ? 'on' : ''}" ${k === kind ? 'aria-current="true" ' : ''}data-kind="${k}" href="#/search?q=${encodeURIComponent(q)}&kind=${k}${asIs ? '&typed=1' : ''}">${l}</a>`).join('')}</div>
   <div id="sask"></div><div id="sout"></div><p class="sr" role="status" id="sstat"></p>`;
   i18n?.apply(main);
   const input = $('#searchQ');
@@ -1298,21 +1299,28 @@ async function searchPage(q, kind) {
     const h = '#/search?q=' + encodeURIComponent(nq) + (kind !== 'all' ? '&kind=' + kind : '');
     if (nq === q) { if (commit) fresh = true; return }
     if (fresh) pushHere(h); else history.replaceState(null, '', h);
-    fresh = !!commit; q = nq; if (input.value.trim() !== nq) input.value = nq;
+    fresh = !!commit; q = nq; asIs = false; if (input.value.trim() !== nq) input.value = nq;   // new words: corrected again
     $$('#kinds a').forEach(a => a.href = `#/search?q=${encodeURIComponent(nq)}&kind=${a.dataset.kind}`);
     askOffer(nq); results(nq, kind);
   }
   searchLive = (nq, commit, typing) => { clearTimeout(tmr); if (typing) tmr = setTimeout(() => go(nq, false), 350); else go(nq, commit) };
   setTimeout(() => { $('#topQ').value = q }, 0);   // after the router clears it: on Windows the pane's field is this page's field
-  askOffer(q); results(q, kind);
+  askOffer(q); results(q, kind, asIs);
   if (!q) setTimeout(() => findBox().focus(), 50);
 }
 function askOffer(q) {
   const el = $('#sask'); if (!el) return;
   el.innerHTML = q && q.split(/\s+/).length >= 2 ? `<a class="ghit" href="#/ask?q=${encodeURIComponent(q)}" style="--tc:var(--accent)"><span class="ico">${ico('ask')}</span><span><b>Ask the library: “${esc(q)}”</b><small>Get a written answer with the exact pages it came from</small></span></a>` : '';
 }
-async function results(q, kind) {
-  const seq = ++searchSeq, out = $('#sout');
+async function results(q, kind, asIs) {
+  const seq = ++searchSeq, out = $('#sout'), asTyped = asIs ? '&as_typed=1' : '';
+  let fixed = null;   // what was searched, when engine/typos.py put a misspelling right
+  // "Results for <corrected>" and "Search instead for <as typed>", as soon as the first search says what it corrected
+  const showFixed = d => {
+    if (seq !== searchSeq || asIs || !d?.corrected || fixed || !$('#sfix')) return;
+    fixed = d.corrected;
+    $('#sfix').innerHTML = `<p class="sfix" style="margin:16px 0 4px">Results for <b>${esc(fixed)}</b><br><span class="small muted">Search instead for <a href="#/search?q=${encodeURIComponent(q)}${kind !== 'all' ? '&kind=' + kind : ''}&typed=1">${esc(q)}</a></span></p>`;
+  };
   $('#sstat').textContent = '';   // a screen reader hears the next search's outcome, even when it is the same words
   if (!q) {
     out.innerHTML = `<p class="muted" style="margin-top:18px">Use the words you’d use with a friend. For example:</p><div class="chips wrapchips">${['clean drinking water', 'broken leg', 'carbon monoxide', 'keep food cold', 'ham radio license', 'plant potatoes', 'sharpen a knife', 'diarrhea in a child'].map(x => `<a class="chip" href="#/search?q=${encodeURIComponent(x)}">${esc(x)}</a>`).join('')}</div>`;
@@ -1321,12 +1329,13 @@ async function results(q, kind) {
   const g = kind === 'all' ? topicMatches(q) : [];
   out.innerHTML = `${g.length ? `<h2>Start with a guide</h2>${g.map(({ t, c }) => `<a class="ghit" href="#/t/${t.id}${c ? '/' + c.id : ''}" ${tcStyle(t.id)}><span class="ico">${ico(t.id)}</span><span><b>${esc(SHORT[t.id] || t.title)}${c ? ' — ' + esc(c.label) : ''}</b><small>Picked pages with exact page numbers and safety limits</small></span></a>`).join('')}` : ''}
     <div id="spass"></div><div id="svid"></div><div id="sres"></div><div id="szim"></div>`;
-  const said = (any, broke) => { if (seq === searchSeq) $('#sstat').textContent = (any ? 'Results for “' : broke ? 'Search isn’t responding for “' : 'No results for “') + q + '”' };
+  out.insertAdjacentHTML('afterbegin', '<div id="sfix"></div>');
+  const said = (any, broke) => { if (seq === searchSeq) $('#sstat').textContent = (any ? 'Results for “' : broke ? 'Search isn’t responding for “' : 'No results for “') + (fixed || q) + '”' };
   if (kind === 'wiki') return said(await zimResults(q, $('#szim'), 40));
   // Each part answers whether it found anything; "nothing matched" shows once, only when none did.
-  const parts = kind === 'all' || kind === 'read' ? [passages(q, seq)] : [];
+  const parts = kind === 'all' || kind === 'read' ? [passages(q, seq, asTyped, showFixed)] : [];
   // Each part shows as soon as it answers: the video search can take much longer than the rest.
-  const find = k => api('/api/find?q=' + encodeURIComponent(q) + '&kind=' + k);
+  const find = k => api('/api/find?q=' + encodeURIComponent(q) + '&kind=' + k + asTyped).then(d => { showFixed(d); return d });
   // null: this part failed. Its message stays, and no "nothing matched" replaces it
   const failed = e => { if (seq === searchSeq) $('#sres').innerHTML = errorBox(e, 'Search isn’t responding.') + '<p class="small muted">The library may be busy rebuilding its index. Try again in a minute.</p>'; return null };
   $('#sres').innerHTML = '<p class="loading">Searching…</p>';   // until results come, or every part has answered
@@ -1342,7 +1351,7 @@ async function results(q, kind) {
   }).catch(failed));
   if (kind === 'all') parts.push(find('video').then(vd => {
     const vids = vd?.results || [];
-    if (seq === searchSeq && vids.length) { $('#svid').innerHTML = secHead('Videos', '', `<a href="#/search?q=${encodeURIComponent(q)}&kind=video">See all</a>`) + rail(vids.slice(0, 10).map(r => vcard(r)).join('')); translateRendered($('#svid')); wireRails($('#svid')) }
+    if (seq === searchSeq && vids.length) { $('#svid').innerHTML = secHead('Videos', '', `<a href="#/search?q=${encodeURIComponent(q)}&kind=video${asTyped ? '&typed=1' : ''}">See all</a>`) + rail(vids.slice(0, 10).map(r => vcard(r)).join('')); translateRendered($('#svid')); wireRails($('#svid')) }
     return vids.length > 0;
   }).catch(() => false), zimResults(q, $('#szim'), 6, 'In the encyclopedias'));
   const answers = await Promise.all(parts), any = answers.includes(true), broke = answers.includes(null);
@@ -1352,9 +1361,10 @@ async function results(q, kind) {
   else $('.loading', $('#sres'))?.remove();
 }
 // Most relevant pages from the shared keyword + meaning-based retriever (the same one the assistant uses).
-async function passages(q, seq) {
+async function passages(q, seq, asTyped = '', showFixed = () => {}) {
   try {
-    const d = await api('/api/retrieve?q=' + encodeURIComponent(q) + '&k=6&kind=manual');
+    const d = await api('/api/retrieve?q=' + encodeURIComponent(q) + '&k=6&kind=manual' + asTyped);
+    showFixed(d);
     if (seq !== searchSeq || !d.results.length || !$('#spass')) return false;
     $('#spass').innerHTML = secHead('Most relevant pages', d.semantic && !d.semantic.chunks ? 'Matched by your words' : 'Matched by meaning as well as by words') + `<div class="rcards">${d.results.map(r => rcard({ src: { id: r.doc_id, kind: r.kind, title: r.title, publisher: r.publisher, year: r.year, pages: r.pages, trust: r.trust }, page: r.page, label: r.title, note: (r.excerpt || '').slice(0, 220) + '…' })).join('')}</div>`;
     return true;

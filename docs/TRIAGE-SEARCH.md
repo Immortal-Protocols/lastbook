@@ -179,6 +179,9 @@ Code: `engine/typos.py`. Entry points `correct(q)` (memoised, 2,000 entries), `c
 `split_word`, `body_fix`. Switches: `LASTBOOK_TYPO_FIX=0` (all), `LASTBOOK_TYPO_SPLIT=0`, `LASTBOOK_TYPO_ENGLISH=0`,
 `LASTBOOK_BODY_FIX=0`. Called first in `assistant.hybrid`, `server.query_groups` and `assistant.is_danger`.
 `/api/find` and `/api/retrieve` add `corrected` (what was searched) when it differs from the question.
+The Library's search shows it as most search engines do: "Results for **he can't breathe**", and under it "Search instead
+for *he cant breed*", which opens `#/search?...&typed=1`: the same search with `as_typed=1`, where `typos.as_typed()`
+leaves the words as typed. New words typed after that are corrected again.
 
 In pull request 3, `body_fix` and `LASTBOOK_BODY_FIX` are not there yet: they need the body words of
 `engine/confidence.py` and come with it in pull request 5. `assistant.is_danger` comes in pull request 7.

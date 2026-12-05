@@ -105,7 +105,8 @@
       const hay = [t.title, t.short, ...(t.keywords || [])].join(' '), text = c => c.label + ' ' + (c.hint || '');
       m = { hay: matcher(hay), hayForm: formMatcher(hay),
             choices: shown.map(c => ({ c, has: matcher(text(c)), hasForm: formMatcher(text(c)) })),
-            urgent: shown.filter(c => c.urgent).map(c => ({ c, phrases: c.urgent.map(splitWords).filter(p => p.length) })),
+            urgent: shown.filter(c => c.urgent || c.urgentWeak).map(c => ({ c, phrases: wordLists(c.urgent),
+                                                              weak: wordLists(c.urgentWeak), unless: wordLists(c.unless) })),
             phrases: shown.filter(c => c.phrases || c.weak).map(c => ({ c,
               phrases: wordLists(c.phrases), weak: wordLists(c.weak), who: wordLists(c.who),
               own: new Set(splitWords(text(c))),
@@ -194,7 +195,11 @@
           if (f.length > bs || (ws.length && f.length === bs)) { bs = f.length; best = c; bf = f }
         }
         found.set(t, bf);
-        const u = m.urgent.find(x => x.phrases.some(p => names(all, p)));
+        // "urgent" is decisive and nothing switches it off. "urgentWeak" is a sign another choice may own as
+        // fairly ("cant breathe" after a bee sting is the allergy choice), so the choice's own "unless" list
+        // switches it off, exactly as that list switches the choice's phrases off.
+        const u = m.urgent.find(x => x.phrases.some(p => names(all, p)) ||
+          (x.weak.some(p => names(all, p)) && !x.unless.some(p => names(all, p))));
         if (u) best = u.c;
         if (s || bs) out.push({ t, c: best, s: s + bs * 1.5, u: !!u });
       }
@@ -209,7 +214,15 @@
     // A guide whose urgent phrase the search names comes first, even below the cut ("unconscious in the flood water").
     // Without one, the list is exactly as before.
     const urgent = out.filter(o => o.u);
-    return [...urgent, ...shown.filter(o => !o.u)].slice(0, 3).map(({ t, c, s }) => ({ t, c, s }));
+    // The urgent guide gains a slot ONLY when it would not otherwise have been visible. If it was already among
+    // the three it just moves to the front and the list is three, as before. So a hazard never loses a row to
+    // make space for it -- "generator and cant breathe" keeps Carbon monoxide, which the same search shows
+    // without those two words -- and no row the search does not already show is pulled in, so "stove and cant
+    // breathe" does not gain Boil water and "not breathing want to die" does not gain a generator.
+    const base = shown.slice(0, 3);
+    const gained = urgent.filter(u => !base.includes(u)).length;
+    const rest = shown.filter(o => !o.u);
+    return [...urgent, ...rest].slice(0, 3 + gained).map(({ t, c, s }) => ({ t, c, s }));
   }
 
   root.SearchWords = Object.freeze({ fold, splitWords, queryWords, matcher, rankTopics, hasSegmenter: () => !!segmenter() });

@@ -248,8 +248,9 @@ class EnglishWords(unittest.TestCase):
 
     def test_typos_are_still_fixed(self):
         for q, want in [('strock', 'stroke'), ('poisend', 'poisoned'), ('hemmorage', 'hemorrhage'), ('unconshus man', 'unconscious man'),
-                        ('hlep', 'help'), ('brething', 'breathing'), ('chocking', 'choking'), ('brunt', 'burnt')]:
-            self.assertEqual(self.fix(q), want, q)
+                        ('hlep', 'help'), ('brething', 'breathing'), ('chocking', 'choking'), ('brunt', 'burnt'),
+                        ('my arm hurts alot', 'my arm hurts a lot'), ('bleding alot from arm', 'bleeding a lot from arm')]:
+            self.assertEqual(self.fix(q), want, q)                           # "alot" is two words, not "lot"
 
     def test_real_word_slips(self):
         for q, want in [('he cant breed', 'he can\'t breathe'), ("hes not braking", "he's not breathing"),

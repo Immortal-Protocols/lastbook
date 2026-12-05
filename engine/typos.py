@@ -88,6 +88,9 @@ KNOWN = {'asma': 'asthma', 'azma': 'asthma', 'asthama': 'asthma', 'nemonia': 'pn
          'siezure': 'seizure', 'seasure': 'seizure', 'seazure': 'seizure', 'siezures': 'seizures', 'strock': 'stroke',
          'stroak': 'stroke', 'poisend': 'poisoned', 'poisned': 'poisoned', 'posioned': 'poisoned', 'posion': 'poison',
          'poisen': 'poison', 'brest': 'breast', 'bluding': 'bleeding', 'concusion': 'concussion', 'dady': 'daddy'}
+# Misspellings put right even when some library pages have them too. "alot" is on a few pages, and it is one deletion
+# from "lot", so the edits alone made "it hurts alot" "it hurts lot".
+ALWAYS = {'alot': 'a lot'}
 # Real words that are, in a question here, nearly always a slip for an emergency word. Kept small and explicit:
 # every other ordinary English word stays as typed (english_words). Used only when the right word is in the library.
 # "wile" -> while is not an emergency word, but the triage sets' typo questions relied on it.
@@ -344,6 +347,8 @@ def fix_word(w, words):
     if w in APOSTROPHES:
         return APOSTROPHES[w]
     V, E = words.V, words.E
+    if w in ALWAYS:
+        return ALWAYS[w]
     if w in KNOWN and V.get(w, 0) < 3 and KNOWN[w] in V:
         return KNOWN[w]
     if english_on() and w in SLIPS and SLIPS[w] in V and V.get(w, 0) < RARE:   # a real word, slip for an emergency one

@@ -2554,6 +2554,11 @@
   },
   {
    "file": "server.py",
+   "string": "(\"notfalltreffpunkt\"* OR \"notfall treffpunkt\"*)",
+   "why": "SQLite FTS5 MATCH expression for emergency assembly points; the query syntax is never displayed."
+  },
+  {
+   "file": "server.py",
    "string": " features (buildings come from Microsoft, below)",
    "pending": "#388 or #389",
    "why": "Visible text this PR does not wire yet; #388 or #389 of this stack wires it, and --check fails on this row once the literal is gone."

@@ -219,11 +219,13 @@ python3 tools/build_places_region.py oceania.osm.pbf --region 'New South Wales' 
   the finder sorts by (city 1, town 2, village 3, hamlet 4, suburb 5). A `name:zh` (or `name:en/ru/es/fr/ar`)
   goes in front of `detail`, which `place_fts` indexes, so the finder matches other-language queries:
   `悉尼` finds Sydney, `悉尼唐人街` finds Chinatown.
-- **Help points** are `amenity=hospital/clinic/doctors/dentist/pharmacy/police/fire_station/drinking_water/
-  shelter/toilets/fuel/water_point`, `emergency=ambulance_station/water_tank`,
+- **Help points** follow the shared rules in `tools/osm_help_points.py` (see
+  [Help-point rules](#help-point-rules-shared-by-openstreetmap-builders) below): `amenity=hospital/clinic/
+  doctors/dentist/pharmacy/police/fire_station/drinking_water/shelter/toilets/fuel/ranger_station/
+  community_centre/social_facility/water_point`, `emergency=ambulance_station/water_tank`,
   `shop=supermarket/convenience/hardware/doityourself` and `tourism=camp_site/alpine_hut/wilderness_hut`.
   Closed ways and multipolygons are read as areas (a hospital drawn as a building is not dropped), and
-  unnamed help points are kept.
+  unnamed help points are kept. The summary line counts the features a `skip:` rule left out.
 - The class says what the thing is: `drinking_water=no` is `water_point`, a firefighting `emergency=water_tank`
   stays `water_tank`, an `emergency=ambulance_station` stays `ambulance_station` instead of being relabelled as
   a fire station. `amenity=shelter` is a bus shelter in much of the world: a shelter is kept when it is
@@ -243,6 +245,36 @@ of shared or other-region databases on normal/fresh builds and rejected input. I
 only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no data folder.
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
+
+### Help-point rules shared by OpenStreetMap builders
+
+`tools/osm_help_points.py` decides which features become help points and of which class. A builder that reads
+raw OpenStreetMap tags imports it instead of keeping its own copy, so a fix or a new class reaches every map
+built with it. `classify(tags)` returns the class and the rule that decided it. A rule starting `skip:` is a
+written decision to leave the feature out, and `no rule` means no rule reads its tags. `poi_class(tags)` returns
+the class alone. `build_places_region.py` is the first builder to use it. Discussion: #31.
+
+`tools/fixtures/osm_help_points.json` has one case per rule. `tools/test_osm_help_points.py` checks the class
+and the rule for each case. Known gaps are `wanted` cases: each records the class the feature should get and
+what it gets today, and is marked as an expected failure until the rule exists. Today there are two:
+`healthcare=clinic` with no `amenity`, and `emergency=assembly_point`.
+
+```bash
+python3 -B -m unittest tools.test_osm_help_points tools.test_build_places_region
+```
+
+Some rules read tags beyond the feature's main key. A Geofabrik GeoPackage keeps only `fclass` and `name`, so
+the builders that start from one (`tools/build_map.py`, `tools/build_places_gpkg.py`) cannot apply these
+rules; a region that needs them is built from a `.osm.pbf`:
+
+| Rule | Raw tag it reads |
+|---|---|
+| A tap marked not drinkable is `water_point`, not `drinking_water` | `drinking_water` on `amenity=drinking_water` |
+| A shelter is kept only when it is tagged as a refuge (`weather_shelter`, `basic_hut`) | `shelter_type` on `amenity=shelter` |
+| An untyped shelter is kept only if it has a name | `shelter_type` absent, `name` present |
+| Ambulance stations and firefighting water tanks keep their own class | `emergency` |
+| *Wanted:* a health post tagged only `healthcare=clinic` is a `clinic` | `healthcare` |
+| *Wanted:* assembly points are `assembly_point` | `emergency` |
 
 ## Checking a map change
 

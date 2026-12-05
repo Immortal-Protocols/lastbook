@@ -349,35 +349,34 @@ class QuebecAddressTests(unittest.TestCase):
         self.assertFinds('3-1250 rue des Érables', '1250 rue des Érables')
 
 
+CA_FIXTURE = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'ca_on_addresses.json').read_text(encoding='utf-8'))
+
+
 class OntarioAddressTests(unittest.TestCase):
     """Invented Ontario addresses, as written by people in Ontario.
 
-    Every street name and house number is made up, and so is the postal code. Exampleton is an invented town; Sault
-    Ste. Marie and St. Catharines are real cities, used only for how their names are written, with invented streets.
+    The streets, numbers and coordinates come from app/tests/fixtures/ca_on_addresses.json. Exampleton, Westline and
+    Eastline are invented towns. Sault Ste. Marie and St. Catharines are real cities, used only for how their names
+    are written, with invented streets. The postal code is the specimen form K1A 0B1, stored as six characters.
 
-    The index follows the layout proposed in #143: its own `CA-ON.sqlite`, `CA-ON` as the region and postal codes
-    stored without the space. Main has no Ontario index yet, so the format is a guess; the cases are the point. A US
-    index with the same street is installed too, so a case that finds the Ohio row instead is caught.
+    Each region is its own index, addresses/<code>.sqlite, which is the filename #516 uses. The rows are written here,
+    not by tools/build_addresses.py. #174 does not cover postal addresses, so nothing in that map build is involved.
+    A US index with the same street is installed too, so a case that finds the Ohio row instead is caught.
 
     Cases marked `expectedFailure` are wanted but fail today by finding nothing, not by an error. Remove the marker
     when a change makes one pass.
     """
 
-    POSTAL = 'M0M 0M0'      # made up
-
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.geo = Path(self.temp.name)
         (self.geo / 'addresses').mkdir()
-        self.write_index('CA-ON', [
-            ('120', 'Exemplar Street East', 'Exampleton', 'CA-ON', self.POSTAL.replace(' ', ''), 44.10, -79.10),
-            ('4410', 'Highway 7', 'Exampleton', 'CA-ON', '', 44.11, -79.11),
-            ('5521', '10th Line', 'Exampleton', 'CA-ON', '', 44.12, -79.12),
-            ('3100', 'Concession Road 6', 'Exampleton', 'CA-ON', '', 44.13, -79.13),
-            ('2210', 'County Road 2', 'Exampleton', 'CA-ON', '', 44.14, -79.14),
-            ('45', 'Exemplar Road', 'Sault Ste. Marie', 'CA-ON', '', 46.50, -84.30),
-            ('46', 'Exemplar Road', 'St. Catharines', 'CA-ON', '', 43.15, -79.24),
-        ])
+        grouped = {}
+        for row in CA_FIXTURE['address_rows']:
+            grouped.setdefault(row['state'], []).append(
+                (row['num'], row['street'], row['city'], row['state'], row['zip'], row['lat'], row['lon']))
+        for region, rows in grouped.items():
+            self.write_index(region, rows)
         self.write_index('OH', [
             ('120', 'Exemplar Street East', 'Exampleton', 'OH', '44000', 40.00, -82.00),
         ])
@@ -403,36 +402,52 @@ class OntarioAddressTests(unittest.TestCase):
         self.assertEqual(result[0]['name'], name)
         self.assertEqual(result[0]['lat'], lat)
 
+    def row(self, row_id):
+        return next(row for row in CA_FIXTURE['address_rows'] if row['id'] == row_id)
+
     def assertOntarioOnly(self, query):
         result = find_addresses(query, self.geo)
-        self.assertEqual([r['lat'] for r in result], [44.10], f'{query!r}: {result}')
+        postal = CA_FIXTURE['postcode_expectations']['stored']
+        self.assertEqual([r['lat'] for r in result], [self.row('exemplar-120')['lat']], f'{query!r}: {result}')
+        self.assertTrue(result[0]['detail'].endswith(postal), result[0]['detail'])
+        self.assertEqual(len(postal), 6)
 
     # Pass today: regression guards.
 
     def test_direction_after_the_street(self):
-        """Ontario writes the direction after the street ("King St E"), not before it as in "W Nine Mile Road"."""
+        """Ontario writes the direction after the street ("King St E"), not before it as in "W Nine Mile Road".
+
+        '120 Exemplar St E' already finds the fixture row. Its result keeps the full six-character postcode."""
+        row = self.row('exemplar-120')
+        postal = row['zip']
         for query in ('120 Exemplar Street East', '120 Exemplar St E', '120 exemplar st. e.', '120 Exemplar St E Exampleton'):
             with self.subTest(query=query):
-                self.assertFinds(query, '120 Exemplar Street East', 44.10)
+                result = find_addresses(query, self.geo)
+                self.assertTrue(result, f'{query!r} found nothing')
+                self.assertEqual(result[0]['name'], '120 Exemplar Street East')
+                self.assertEqual(result[0]['lat'], row['lat'])
+                if query == '120 Exemplar St E':
+                    self.assertIn(postal, result[0]['detail'])
+                    self.assertEqual(len(postal), 6)
 
     def test_highway_and_county_road(self):
         for query in ('4410 Highway 7', '4410 Hwy 7', '4410 Hwy. 7'):
             with self.subTest(query=query):
-                self.assertFinds(query, '4410 Highway 7', 44.11)
+                self.assertFinds(query, '4410 Highway 7', self.row('highway-4410')['lat'])
         for query in ('2210 County Road 2', '2210 County Rd 2'):
             with self.subTest(query=query):
-                self.assertFinds(query, '2210 County Road 2', 44.14)
+                self.assertFinds(query, '2210 County Road 2', self.row('county-2210')['lat'])
 
     def test_numbered_line(self):
         """Rural townships number their roads: "10th Line", also written "Tenth Line"."""
         for query in ('5521 10th Line', '5521 Tenth Line'):
             with self.subTest(query=query):
-                self.assertFinds(query, '5521 10th Line', 44.12)
+                self.assertFinds(query, '5521 10th Line', self.row('line-5521')['lat'])
 
     def test_concession_road(self):
         for query in ('3100 Concession Road 6', '3100 Concession Rd 6'):
             with self.subTest(query=query):
-                self.assertFinds(query, '3100 Concession Road 6', 44.13)
+                self.assertFinds(query, '3100 Concession Road 6', self.row('concession-3100')['lat'])
 
     # Wanted: fail today.
 
@@ -445,16 +460,69 @@ class OntarioAddressTests(unittest.TestCase):
     def test_province_name(self):
         self.assertOntarioOnly('120 Exemplar St E Exampleton Ontario')
 
+    def test_source_receipt_and_six_character_postcode(self):
+        """The fixture records the source, the licence and the attribution, and says the rows are synthetic.
+
+        The index this test writes keeps K1A 0B1 as K1A0B1. A five-character cut, which is what the US builder does,
+        is not the stored code. The only regions in the fixture are Ontario and Manitoba."""
+        receipt = CA_FIXTURE['source_receipt']
+        self.assertTrue(receipt['synthetic'])
+        self.assertTrue(receipt['source'])
+        self.assertTrue(receipt['licence'])
+        attribution = receipt['attribution']
+        self.assertTrue(attribution['kept_separate'])
+        self.assertTrue(attribution['overture_published'])
+        self.assertTrue(attribution['openaddresses_configuration'])
+        self.assertTrue(attribution['statistics_canada_edition'])
+        regions = {row['state'] for row in CA_FIXTURE['address_rows']}
+        self.assertEqual(regions, {'CA-ON', 'CA-MB'})
+        self.assertEqual({case['province'] for case in CA_FIXTURE['province_boundary_cases']}, {'CA-ON', 'CA-MB'})
+        expectation = CA_FIXTURE['postcode_expectations']
+        self.assertEqual((expectation['spaced'], expectation['unspaced'], expectation['stored']), ('K1A 0B1', 'K1A0B1', 'K1A0B1'))
+        self.assertEqual(len(expectation['stored']), 6)
+        self.assertEqual(expectation['spaced'].replace(' ', ''), expectation['unspaced'])
+        for truncated in expectation['not_stored']:
+            self.assertEqual(len(truncated), 5)
+            self.assertNotEqual(expectation['stored'], truncated)
+        for row in CA_FIXTURE['address_rows']:
+            self.assertEqual(normalize(row['street']), row['norm'], row['id'])
+            if row['zip']:
+                self.assertEqual(len(row['zip']), 6, row['id'])
+                self.assertNotIn(' ', row['zip'], row['id'])
+                self.assertNotIn(row['zip'], expectation['not_stored'], row['id'])
+        row = self.row(expectation['address_id'])
+        self.assertEqual(row['zip'], expectation['stored'])
+        db = sqlite3.connect(self.geo / 'addresses' / f"{row['state']}.sqlite")
+        try:
+            stored, = db.execute('SELECT zip FROM addr WHERE num = ? AND street = ?', (row['num'], row['street'])).fetchone()
+        finally:
+            db.close()
+        self.assertEqual(stored, expectation['stored'])
+
+    def test_near_border_rows_are_found_by_search(self):
+        """The two near-border rows are lookup examples: search returns the fixture row, and nothing here assigns a province."""
+        rows = {row['id']: row for row in CA_FIXTURE['address_rows']}
+        for case in CA_FIXTURE['province_boundary_cases']:
+            row = rows[case['address_id']]
+            with self.subTest(query=case['query']):
+                result = find_addresses(case['query'], self.geo)
+                self.assertEqual(len(result), 1, result)
+                self.assertEqual(result[0]['name'], f"{row['num']} {row['street']}")
+                self.assertEqual((result[0]['lat'], result[0]['lon']), (row['lat'], row['lon']))
+
     @unittest.expectedFailure
     def test_postal_code_with_space(self):
-        """A postal code is letter-digit-letter digit-letter-digit; only a five-digit ZIP is read as a code today."""
-        self.assertOntarioOnly(f'120 Exemplar St E, Exampleton, ON {self.POSTAL}')
+        """A postal code is letter-digit-letter, a space, digit-letter-digit. Only a five-digit ZIP is read as a code today."""
+        for query in CA_FIXTURE['postcode_expectations']['spaced_queries']:
+            with self.subTest(query=query):
+                self.assertOntarioOnly(query)
 
     @unittest.expectedFailure
     def test_postal_code_without_space_or_capitals(self):
-        for code in (self.POSTAL.replace(' ', ''), self.POSTAL.lower()):
-            with self.subTest(code=code):
-                self.assertOntarioOnly(f'120 Exemplar St E {code}')
+        """The same six characters without the space, K1A0B1, name that house. The code is not cut to five."""
+        for query in CA_FIXTURE['postcode_expectations']['unspaced_queries']:
+            with self.subTest(query=query):
+                self.assertOntarioOnly(query)
 
     @unittest.expectedFailure
     def test_unit_before_the_house_number(self):
@@ -465,12 +533,12 @@ class OntarioAddressTests(unittest.TestCase):
         """The query's city is normalized ("ste marie"), the stored one is not ("ste. marie"): both are compared normalized."""
         for query in ('45 Exemplar Rd Sault Ste Marie', '45 Exemplar Rd Sault Ste. Marie'):
             with self.subTest(query=query):
-                self.assertFinds(query, '45 Exemplar Road', 46.50)
+                self.assertFinds(query, '45 Exemplar Road', self.row('sault-45')['lat'])
 
     def test_city_with_st(self):
         for query in ('46 Exemplar Rd St Catharines', '46 Exemplar Rd St. Catharines', '46 Exemplar Rd Saint Catharines'):
             with self.subTest(query=query):
-                self.assertFinds(query, '46 Exemplar Road', 43.15)
+                self.assertFinds(query, '46 Exemplar Road', self.row('catharines-46')['lat'])
 
 
 FIXTURE = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'de_be_queries.json').read_text(encoding='utf-8'))
@@ -541,6 +609,22 @@ class GermanAddressSearchTests(unittest.TestCase):
                         self.assertEqual(hit['name'], case['expected_name'])
                     if 'expected_detail' in case:
                         self.assertEqual(hit['detail'], case['expected_detail'])
+
+    def test_german_town_and_district_are_checked_before_the_candidate_limit(self):
+        # A large state can have more than 500 matches for the same street and house number.
+        common = dict(BERLIN[0], street='Hauptstraße', norm='hauptstr', num='1',
+                      zip='11111', district='', city='Beispielort')
+        rows = [dict(common, city=f'Beispielort {i}', lat=48 + i / 1000) for i in range(501)]
+        rows.append(dict(common, city='Prüfstadt', district='Südviertel', zip='22222',
+                         lat=51.2, lon=9.4))
+        self.write_berlin(self.geo / 'addresses' / 'DE-Test.sqlite', rows)
+        for query in ('Hauptstraße 1, Prüfstadt', 'Hauptstraße 1, Südviertel',
+                      'Hauptstraße 1, Pruefstadt Suedviertel', '1 Hauptstraße Prüfstadt',
+                      'Hauptstr. 1, 22222 Prüfstadt'):
+            with self.subTest(query=query):
+                result = self.one(query)
+                self.assertEqual((result['lat'], result['lon']), (51.2, 9.4))
+        self.assertEqual(find_addresses('Hauptstraße 1, 11111 Prüfstadt', self.geo), [])
 
     def test_normalize_de_scheme(self):
         """Indexes store normalize_de(street) in their norm column. The builder keeps its own copy so the data half needs
@@ -655,6 +739,34 @@ class GermanAddressSearchTests(unittest.TestCase):
             self.assertEqual(server.places('18003 nine mile'), [])
             hit, = server.places('Unter den Linden 77')
             self.assertEqual((hit['name'], hit['kind']), ('Unter den Linden 77', 'Street address'))
+
+    def test_notfalltreffpunkt_spelling_variants_find_the_same_places(self):
+        import server
+        path = self.geo / 'places.sqlite'
+        db = sqlite3.connect(path)
+        try:
+            db.executescript(
+                "CREATE TABLE place(id INTEGER PRIMARY KEY, name TEXT, kind TEXT, detail TEXT, lat REAL, lon REAL, rank INTEGER, source TEXT);"
+                "CREATE VIRTUAL TABLE place_fts USING fts5(name, detail, content='place', content_rowid='id', tokenize='unicode61');"
+                "INSERT INTO place(name,kind,detail,lat,lon,rank,source) VALUES "
+                "('Notfall Treffpunkt','assembly point','Berlin',52.5,13.4,4,'test'),"
+                "('Notfall-Treffpunkt','assembly point','Hamburg',53.5,10,4,'test'),"
+                "('Notfalltreffpunkt','assembly point','Bremen',53.1,8.8,4,'test'),"
+                "('Sampleville','town','Germany',51.5,9,2,'test'),"
+                "('Notfall und Treffpunkt','place','Other',52,8,4,'test');"
+                "INSERT INTO place_fts(place_fts) VALUES('rebuild');")
+            db.commit()
+        finally:
+            db.close()
+        names = ['Notfall Treffpunkt', 'Notfall-Treffpunkt', 'Notfalltreffpunkt']
+        with patch.object(server, 'PLACEDB', path), patch.object(server, 'WATERDB', self.geo / 'no-water.sqlite'), \
+                patch.object(server, 'home_area', return_value=None), patch.object(server, 'national_mapdb', return_value=None):
+            self.assertEqual([row['name'] for row in server.places('Sampleville')], ['Sampleville'])
+            for spelling in ('Notfalltreffpunkt', 'Notfall Treffpunkt', 'Notfall-Treffpunkt', 'NOTFALL‑TREFFPUNKT'):
+                with self.subTest(spelling=spelling):
+                    self.assertCountEqual([row['name'] for row in server.places(spelling)], names)
+                    self.assertEqual([row['name'] for row in server.places(f'{spelling} Hamburg')], ['Notfall-Treffpunkt'])
+                    self.assertEqual(server.places(f'{spelling} Sampleville'), [])
 
 
 if __name__ == '__main__':

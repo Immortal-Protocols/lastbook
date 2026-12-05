@@ -1009,6 +1009,7 @@ const sandbox = {
   },
   fetch: (url, opts) => {
     if (url === '/api/map/info') return Promise.resolve({ ok: true, json: () => Promise.resolve(mockInfo) });
+    if (url === '/ui/geographic-context.json' || url === '/ui/world-context.json') return Promise.resolve({ ok: true, json: () => Promise.resolve({ features: [] }) });
     if (url.startsWith('/api/map/pins')) return Promise.resolve({ ok: true, json: () => Promise.resolve({ points: [] }) });
     if (url.startsWith('/api/places')) return Promise.resolve({ ok: true, json: () => Promise.resolve(placeResults) });
     if (url.startsWith('/api/map/near')) {

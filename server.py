@@ -569,8 +569,10 @@ def videos_list(row, q='', length='', sort='', offset=0, limit=48):
     else:
         rs = [r for r in catalog()['by_id'].values() if r['kind'] == 'video' and (row in ('', 'all') or vrow_of(r) == row)]
     if q:
-        words = q.lower().split()
-        rs = [r for r in rs if all(w in (r['title'] + ' ' + r.get('publisher', '')).lower() for w in words)]
+        # the words as typed, or as the search reads them: no stop words, a plural finds its singular, a few other words
+        words, (_, groups) = q.lower().split(), query_groups(q)
+        text = lambda r: (r['title'] + ' ' + r.get('publisher', '')).lower()
+        rs = [r for r in rs if all(w in text(r) for w in words) or all(any(w in text(r) for w in g) for g in groups)]
     d = lambda r: r.get('duration') or 0
     if length == 'short':
         rs = [r for r in rs if d(r) and d(r) < 600]
@@ -1435,7 +1437,8 @@ def _place_candidates(db, words, near):
     US clinics. Preserve national text/rank candidates as well as geographic ones.
     SQLite scans matching FTS rows (not the whole gazetteer) using bounded top-K.
     """
-    match = ' '.join('"%s"*' % w.replace('"', '') for w in words)
+    match = ' AND '.join('("notfalltreffpunkt"* OR "notfall treffpunkt"*)' if w == 'notfalltreffpunkt'
+                         else f'"{w}"*' for w in words)
     select = ('SELECT p.name,p.kind,p.detail,p.lat,p.lon,p.rank,p.source '
               'FROM place_fts f JOIN place p ON p.id=f.rowid WHERE place_fts MATCH ? ')
     rows = db.execute(select + 'ORDER BY p.rank, bm25(place_fts), p.id LIMIT 200', (match,)).fetchall()
@@ -1456,6 +1459,7 @@ def haversine(la1, lo1, la2, lo2):
 
 
 WATER_WORDS = {'lake', 'lakes', 'reservoir', 'res', 'dam', 'pond', 'ponds'}
+NOTFALLTREFFPUNKT = re.compile(r'\bnotfall[\s\u2010-\u2015-]*treffpunkt\b', re.IGNORECASE)
 
 
 def near_bonus(near, lat, lon):
@@ -1542,15 +1546,18 @@ def places(q, limit=20, near=None):
             return found
     if not PLACEDB.exists():
         return []
-    words = re.findall(r'\w+', q)
+    words = re.findall(r'\w+', NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', q))
     if not words:
         return []
+    assembly_lookup = 'notfalltreffpunkt' in words
+    # Keep both the assembly term and any qualifier. A partial match can pan to the wrong place.
+    word_groups = (words,) if assembly_lookup else word_sets(words)
     rows = []
     full = False
     home = near or home_area()
     db = sqlite3.connect(ro_uri(PLACEDB), uri=True)
     try:  # closed here, so the file can be removed or replaced afterwards (Windows refuses while it is open)
-        for ws in word_sets(words):
+        for ws in word_groups:
             if full and len(ws) < len(words):
                 break  # every word matched somewhere: no need to loosen
             if not ws:
@@ -1562,6 +1569,7 @@ def places(q, limit=20, near=None):
         db.close()
     rows = list(dict.fromkeys(rows))
     def norm(t):
+        t = NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', t)
         return ' '.join(re.sub(r'\bsaint\b', 'st', re.sub(r'[^\w ]+', ' ', _fold_text(t))).split())
     ql = norm(q)
     nat = national_mapdb()
@@ -1591,7 +1599,7 @@ def places(q, limit=20, near=None):
                     'onMap': (src == 'OpenStreetMap Canada' and CANADADB.exists()) or bool(pack_info()) or 32.5 < lat < 35.9 and -121.4 < lon < -114.1})
         if len(out) >= limit:
             break
-    water = water_places(q, near=near)
+    water = [] if assembly_lookup else water_places(q, near=near)
     if water:  # a query that names a water word puts lakes and dams first; otherwise towns lead
         out = (water + out) if set(w.lower() for w in words) & WATER_WORDS else (out[:8] + water + out[8:])
     # Preserve exact Canadian water names ahead of loosely matched US resource names, breaking exact ties by proximity.

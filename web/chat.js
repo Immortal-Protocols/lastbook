@@ -88,22 +88,27 @@ const Chat = (() => {
         </form>
         <div class="ask-more" id="askMore" hidden></div>
       </section></div>`;
-    renderSide(); renderCtx(); renderLog();
+    renderSide(); renderCtx(); renderLog(); setBusy(!!busy());   // back on a chat whose answer is still being written: its Stop button
     const ta = $('#chatIn');
     ta.addEventListener('input', autosize);
     ta.addEventListener('keydown', e => {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit() }
       if (e.key === 'Escape') stop();
     });
-    $('#composer').addEventListener('submit', e => { e.preventDefault(); if (busy()) return stop(); send(ta.value) });
-    $('#openSide').onclick = () => $('#chatSide').classList.add('open');
-    $('#closeSide').onclick = () => $('#chatSide').classList.remove('open');
+    $('#composer').addEventListener('submit', e => { e.preventDefault(); if (busy()) { if (e.submitter) stop(); return } send(ta.value) });   // Enter while an answer is written leaves it be: only the Stop button stops it
+    $('#openSide').onclick = () => side(true);
+    $('#closeSide').onclick = () => side(false);
     $('#keepChats').onchange = e => {
       try { localStorage.setItem('sg.chatKeep', e.target.checked ? 'yes' : 'no') } catch { }
       if (!e.target.checked) { try { localStorage.removeItem('sg.chats') } catch { } toast('Chats will be forgotten when you close this page') } else { persist(); toast('Chats will be kept on this device') }
     };
     $('#clearChats').onclick = () => { if (!confirm('Delete all chats on this device?')) return; Object.values(live).forEach(l => l.abort && l.abort()); chats = []; try { localStorage.removeItem('sg.chats') } catch { } location.hash = '#/ask' };
-    leaving = () => { document.removeEventListener('keydown', escStop) };
+    // A link in the chats list (New chat on the new-chat screen, the chat already open) may not change the page: close the list
+    $('#chatSide').addEventListener('click', e => { if (e.target.closest('a[href]') && $('#chatSide.open')) side(false, '#chatIn') });
+    // Widened past the chats column's breakpoint: the list is a column there, not a cover over the chat
+    const wide = matchMedia('(min-width: 1000px)'), widened = () => { if (wide.matches && $('#chatSide.open')) side(false, '#chatIn') };
+    wide.addEventListener('change', widened);
+    leaving = () => { document.removeEventListener('keydown', escStop); wide.removeEventListener('change', widened) };
     document.addEventListener('keydown', escStop);
     statusLine();
     const initial = q.get('q');
@@ -112,7 +117,13 @@ const Chat = (() => {
     const y = scrolls[here()];
     if (y != null) requestAnimationFrame(() => scrollTo(0, y)); else if (cur && cur.messages.length) scrollEnd(true); else scrollTo(0, 0);   // a new chat opens at its top
   }
-  const escStop = e => { if (e.key === 'Escape' && busy()) stop() };
+  const escStop = e => { if (e.key !== 'Escape') return; if ($('#chatSide.open')) side(false); else if (busy()) stop() };
+  // The chats list over the whole window (narrow windows): the chat behind it is out of reach until it closes.
+  function side(open, to) {
+    $('#chatSide').classList.toggle('open', open);
+    $('.chat-main').inert = open;
+    $(to || (open ? '#closeSide' : '#openSide')).focus();
+  }
   function autosize() { const ta = $('#chatIn'); if (!ta) return; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 180) + 'px' }
   const busy = () => cur && live[cur.id] && live[cur.id].running;
   // The optional local AI (desktop app): [ready?, the line to show]. The server version has no s.local.
@@ -550,7 +561,27 @@ const Chat = (() => {
     renderSide(); renderCtx(); renderLog(); setBusy(true); scrollEnd(true);
     const idx = c.messages.length - 1, ctl = new AbortController();
     live[c.id] = { running: true, abort: () => ctl.abort() };
-    const redraw = throttle(() => { if (cur === c) { updateBot(idx); scrollEnd() } }, 80);
+    // The view follows the end of the answer (see follow) until the reader moves it. Each redraw first reads where the
+    // page is now: moved up from where it was left, the reader went back to read; moved down, it keeps following only
+    // while the answer's end is still in view. A wheel or a key upward stops it at once, before the page has moved.
+    let stick = true, left = null;
+    const sc = document.scrollingElement;
+    sc.style.overflowAnchor = 'none';   // so the browser does not move the page itself as the answer grows
+    const up = e => { if (e.type === 'wheel' ? e.deltaY < 0 : /^(ArrowUp|PageUp|Home)$/.test(e.key) && !(e.target.closest && e.target.closest('textarea,input,select,[contenteditable]'))) stick = false };
+    const seen = ['wheel', 'keydown'];
+    seen.forEach(t => addEventListener(t, up, { passive: true }));
+    const look = () => {
+      const y = scrollY, shorter = y < left && y >= sc.scrollHeight - innerHeight - 1;   // the page got shorter, not the reader
+      if (left != null && y !== left && !shorter) stick = y > left && following(idx);
+      left = y;
+      return stick ? answerEnd(idx) : null;
+    };
+    // what is above the answer can get shorter (the progress goes away when it is done): the answer's end stays where it was
+    const keep = was => {
+      if (stick) { const b = answerEnd(idx); if (was != null && b != null && b < was) scrollBy(0, b - was); follow(idx) }
+      left = scrollY;
+    };
+    const redraw = throttle(() => { if (cur === c) { const was = look(); updateBot(idx); keep(was) } }, 80);
     try {
       const st = await getStatus();
       if (!st.online) throw Object.assign(new Error('offline'), { offline: true, why: st.local ? localLine(st.local)[1] : st.server && `The model server at ${st.server.address} is not answering. Check that it is running.` });
@@ -572,21 +603,22 @@ const Chat = (() => {
         }
       }
       if (m.running && !m.content && !m.error) m.error = 'The answer stopped unexpectedly.';
+      if (m.offline && !m.fallback) await fallback(m, text);   // the model went away: the matching pages, before the answer is saved and drawn
     } catch (e) {
       if (e.name === 'AbortError') { m.stopped = true; if (!m.content) m.error = 'Stopped.' }
       else if (e.offline || /model_unavailable/.test(e.message)) { m.offline = true; m.error = e.why || 'The local assistant model isn’t running right now.'; await fallback(m, text) }
-      else m.error = e.message || 'Something went wrong.';
+      else m.error = e instanceof TypeError ? 'The connection was lost before the answer finished.' : e.message || 'Something went wrong.';   // the browser's own words ("network error") say nothing to the person
     }
+    seen.forEach(t => removeEventListener(t, up, { passive: true }));
     m.running = false; delete m.state;
-    if (m.stopped && m.content) {
-      m.content += '\n\n(Stopped.)';
-      // The `done` event never arrives, so `cited` would be empty and the finished view
-      // would say the answer is unverified. Keep the sources already received.
-      if (m.cited == null && (m.sources || []).length) m.cited = m.sources;
-    }
+    if (m.stopped && m.content) m.content += '\n\n(Stopped.)';
+    // Stopped or cut off by an error, the `done` event never arrives, so `cited` would be empty and the finished view
+    // would say the answer is unverified. Keep the sources already received.
+    if (m.content && m.cited == null && (m.sources || []).length) m.cited = m.sources;
     live[c.id].running = false;
+    if (!Object.values(live).some(l => l.running)) sc.style.overflowAnchor = '';   // another chat's answer may still be written
     c.updated = Date.now(); persist();
-    if (cur === c) { updateBot(idx); setBusy(false); scrollEnd(); const t = $('#chatIn'); if (t && matchMedia('(hover:hover)').matches) t.focus({ preventScroll: true }) }
+    if (cur === c) { const was = look(); updateBot(idx); setBusy(false); keep(was); const t = $('#chatIn'); if (t && matchMedia('(hover:hover)').matches) t.focus({ preventScroll: true }) }
   }
   function onEvent(m, ev) {
     if (ev.type === 'state') { m.state = ev.state; m.pct = ev.pct }
@@ -597,14 +629,15 @@ const Chat = (() => {
     else if (ev.type === 'reset') m.content = '';
     else if (ev.type === 'done') { m.content = ev.answer; m.cited = ev.sources; m.consulted = ev.consulted; m.invalid = ev.invalid; m.latency = ev.latency; m.content = m.content.replace(/\[([SM]\d+)\]/g, (x, k) => (ev.invalid || []).includes(k) ? '' : x) }
     else if (ev.type === 'error') {
-      if (ev.error === 'model_unavailable') { m.offline = true; m.error = ev.text; fallback(m, (cur.messages[cur.messages.length - 2] || {}).content || '') }
+      if (ev.error === 'model_unavailable') { m.offline = true; m.error = ev.text }
       else { m.error = ev.text; if (ev.sources) m.fallback = ev.sources.slice(0, 8) }
     }
     else if (ev.type === 'stopped') m.stopped = true;
   }
   async function fallback(m, q) {
-    try { const d = await api('/api/retrieve?q=' + encodeURIComponent(q) + '&k=8'); m.fallback = d.results.map((r, i) => ({ ...r, key: '' })); if (!m.fallback.length) m.error += ' The library search also found nothing for this question.' }
-    catch { m.fallback = [] }
+    // the server reads the first 200 characters only, and a whole long question would make the address too long to send
+    try { const d = await api('/api/retrieve?q=' + encodeURIComponent([...q].slice(0, 200).join('')) + '&k=8'); m.fallback = d.results.map((r, i) => ({ ...r, key: '' })); if (!m.fallback.length) m.error += ' The library search also found nothing for this question.' }
+    catch { m.fallback = []; m.error += ' The library search did not work either.' }
   }
   function stop() { if (cur && live[cur.id]) live[cur.id].abort() }
   function setBusy(on) {
@@ -613,6 +646,13 @@ const Chat = (() => {
     b.setAttribute('aria-label', on ? 'Stop the answer' : 'Send');
     b.classList.toggle('stop', on);
   }
+  // While an answer is written, the view follows the end of the answer, not the end of the page: the sources come after
+  // the answer, and following the page's end scrolled the answer out of view once they were drawn.
+  function viewBottom() { const c = $('.composer'), t = c ? c.getBoundingClientRect().top : innerHeight; return t > 0 && t < innerHeight ? t : innerHeight }
+  function answerEnd(i) { const el = $('#m' + i); if (!el) return null; return ($('.answer', el) || $('.working', el) || el).getBoundingClientRect().bottom }
+  // the answer's end is in view, or just below the question box
+  function following(i) { const b = answerEnd(i); return b != null && b > 0 && b < viewBottom() + 40 }
+  function follow(i) { const b = answerEnd(i), v = viewBottom(); if (b != null && b > v) scrollTo(0, scrollY + b - v + 8) }
   function scrollEnd(force) {
     const near = innerHeight + scrollY > document.body.scrollHeight - 260;
     if (force || near) requestAnimationFrame(() => scrollTo(0, document.body.scrollHeight));

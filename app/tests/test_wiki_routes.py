@@ -1,6 +1,6 @@
 """Actual Chat card -> parse -> wiki -> load -> saved/revisited route; layout only is stubbed.
 Also: a slow earlier route never renders over the page opened after it (the real route() and views)."""
-import html.parser,json,shutil,subprocess,unittest
+import html.parser,json,shutil,subprocess,tempfile,unittest
 from pathlib import Path
 from urllib.parse import unquote
 ROOT=Path(__file__).resolve().parents[2]
@@ -47,7 +47,7 @@ class Tags(html.parser.HTMLParser):
 @unittest.skipUnless(NODE,'needs Node')
 class WikiRoutes(unittest.TestCase):
  def test_encoded_card_reader_and_revisit(self):
-  articles=['Why?','100%_Juice','X"onmouseover="review','Literal%2FName','Folder/Why?','A&B#C']
+  articles=['Why?','100%_Juice','X"onmouseover="review','Literal%2FName','Folder/Why?','A&B#C','Café']   # non-ASCII: Node's UTF-8 must be read as UTF-8
   r=subprocess.run([NODE,'-e',HARNESS,str(ROOT/'web/app.js'),str(ROOT/'web/chat.js'),json.dumps(articles)],capture_output=True,text=True,encoding='utf-8',check=True)
   for row in json.loads(r.stdout):
    with self.subTest(article=row['article']):
@@ -124,4 +124,19 @@ class StaleRoutes(unittest.TestCase):
     self.assertNotIn('error',row,row)
     self.assertEqual(row['main'],'NEW',row);self.assertEqual(row['body'],'v-prepare',row);self.assertEqual(row['writes'],[],row)
     self.assertIsNone(row['aboutCtx'],row)   # Codex on #444: a stale chat must not hand its document to the chat now open
+ def test_a_crlf_checkout_does_not_hang(self):
+  """Git for Windows with core.autocrlf=true checks web/*.js out with CRLF. The harness splits those files into lines,
+  so with a split on '\n' the closing '}' stayed '}\r', grab() never matched it and looped forever; on the LF form git
+  stores, that never shows. Give the harness CRLF copies and it must finish and read every view."""
+  with tempfile.TemporaryDirectory() as d:
+   files=[]
+   for f in ('app.js','chat.js','map.js'):
+    p=Path(d)/f
+    p.write_bytes((ROOT/'web'/f).read_bytes().replace(b'\r\n',b'\n').replace(b'\n',b'\r\n'))
+    files.append(str(p))
+   r=subprocess.run([NODE,'-e',STALE_HARNESS,*files],capture_output=True,text=True,encoding='utf-8',check=True,timeout=60)
+  rows=json.loads(r.stdout)
+  self.assertEqual(len(rows),16,rows)
+  for row in rows:
+   self.assertNotIn('error',row,row)
 if __name__=='__main__':unittest.main()

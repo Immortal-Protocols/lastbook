@@ -77,6 +77,31 @@ class Map(ux_harness.LibraryTest):
         expect(page.locator('#mdata')).to_contain_text('Main roads')
         return page
 
+    def test_switching_between_canada_and_the_us_updates_coverage(self):
+        mixed = {**BASE_ONLY, 'layers': ['hospital'], 'bounds': [-124, 32, -114, 42],
+                 'canada': {'overview_bounds': [-95, 42, -74, 57], 'data_as_of': '2026-11-01',
+                            'regions': [{'id': 'CA-ON', 'label': 'Ontario', 'bounds': [-95, 42, -74, 57]}]}}
+        for width in (390, 1280):
+            with self.subTest(width=width):
+                page = self.base_only('#/map?lat=45&lon=-80&z=8', mixed)
+                page.set_viewport_size({'width': width, 'height': 844})
+                area = page.get_by_role('combobox', name='Show map area')
+                expect(area.locator('option[value="canada"]')).to_have_text('Canada — installed')
+                expect(page.locator('#map-date')).to_contain_text('Installed Canada OSM data: 2026-11-01')
+                expect(page.locator('#mstatus')).not_to_contain_text(OUTSIDE)
+
+                area.select_option('us')
+                expect(area).to_have_value('us')
+                self.assertLess(view(page)[0], 42)
+                expect(page.locator('#map-date')).to_contain_text('See layer source dates.')
+                expect(page.locator('#mstatus')).not_to_contain_text(OUTSIDE)
+
+                area.select_option('canada')
+                expect(area).to_have_value('canada')
+                self.assertGreaterEqual(view(page)[0], 42)
+                expect(page.locator('#map-date')).to_contain_text('Installed Canada OSM data: 2026-11-01')
+                expect(page.locator('#mstatus')).not_to_contain_text(OUTSIDE)
+
     def test_outside_the_us_a_base_map_says_it_has_nothing_there(self):
         page = self.base_only('#/map?lat=55.68&lon=12.57&z=8')   # Copenhagen
         expect(page.locator('#mstatus')).to_contain_text(OUTSIDE)

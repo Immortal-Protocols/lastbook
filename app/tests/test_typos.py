@@ -252,6 +252,21 @@ class EnglishWords(unittest.TestCase):
                         ('my arm hurts alot', 'my arm hurts a lot'), ('bleding alot from arm', 'bleeding a lot from arm')]:
             self.assertEqual(self.fix(q), want, q)                           # "alot" is two words, not "lot"
 
+    def test_spelling_slips_reach_rarer_english_words(self):
+        """Page counts rounded from the real library. A word misspelled the way people misspell a word they know (two
+        letters swapped, a vowel for a vowel) may become an English word on fewer than MIN_PAGES pages; a dropped letter
+        may not, and an English word wins over another language's word the library also has."""
+        words = typos.Words(dict(self.EV, deceive=8, decide=2000, adultery=4, minutes=3000, mints=5, guarantee=600,
+                                 gerente=50, five=6000, over=20000),
+                            dict(self.WORDS.E, decide=54, minutes=900))
+        fix = lambda q: typos.correct_with(q, words)
+        self.assertEqual(fix('decieve'), 'deceive')          # not "decide", two edits away but on 250 times the pages
+        self.assertEqual(fix('adultary'), 'adultery')        # a vowel for a vowel
+        self.assertEqual(fix('over five minits'), 'over five minutes')   # not "mints": a dropped letter
+        self.assertEqual(fix('garentee'), 'guarantee')       # not "gerente" (Spanish)
+        self.assertTrue(typos._spelling_slip('decieve', 'deceive') and typos._spelling_slip('adultary', 'adultery'))
+        self.assertFalse(typos._spelling_slip('minits', 'mints') or typos._spelling_slip('bleding', 'blending'))
+
     def test_real_word_slips(self):
         for q, want in [('he cant breed', 'he can\'t breathe'), ("hes not braking", "he's not breathing"),
                         ('she is not breaking', 'she is not breathing'), ('she is breeding a lot from the leg', 'she is bleeding a lot from the leg'),

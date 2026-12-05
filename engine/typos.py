@@ -43,6 +43,7 @@ RARE = 20           # a word on this many pages or more is never changed
 GAIN = 50           # the replacement must be on this many times as many pages as the word
 GAIN_INDEXED = 20   # for a word the index holds: less, since the emergency books must also use the replacement and not the word
 MIN_PAGES = 10      # a word the index has never seen: the replacement must still be on this many pages
+ENGLISH_MIN_PAGES = 3  # ... unless the replacement is an English word (english_words): then on as few as this
 EMERGENCY_MIN = 5   # a real (indexed) word is changed only to a word the emergency books use at least this often
 MIN_VOCAB = 5000    # fewer terms than this (a test library, a first install): no correction at all
 LETTERS = 'abcdefghijklmnopqrstuvwxyz'
@@ -291,6 +292,17 @@ def _double(x, y):
     return x == y or {x, y} == {'c', 'k'}
 
 
+def _spelling_slip(w, x):
+    """x is w with two letters next to each other swapped ("decieve", "athiest"), or with one vowel for another
+    ("adultary"): how people misspell a word they know, rather than how fingers slip."""
+    if len(w) != len(x) or w == x:
+        return False
+    diff = [i for i in range(len(w)) if w[i] != x[i]]
+    if len(diff) == 1:
+        return w[diff[0]] in VOWELS and x[diff[0]] in VOWELS
+    return len(diff) == 2 and diff[1] == diff[0] + 1 and w[diff[0]] == x[diff[1]] and w[diff[1]] == x[diff[0]]
+
+
 def _better(old, new):
     return new if old is None or new > old else old
 
@@ -364,14 +376,22 @@ def fix_word(w, words):
     need = max(MIN_PAGES, own * (GAIN_INDEXED if indexed else GAIN))
 
     def ok(x, how):
-        if V.get(x, 0) < need or len(x) < 3 or x in STOP:
+        # an English word one spelling slip away may be rarer in the library ("decieve" -> deceive, on 8 pages); a
+        # dropped or added letter may not ("minits" is minutes, not "mints")
+        rare_ok = is_english(x) and _spelling_slip(w, x)
+        if V.get(x, 0) < (min(need, ENGLISH_MIN_PAGES) if rare_ok else need) or len(x) < 3 or x in STOP:
             return False
         # a real word is changed only by a plausible slip, and only to a word of the emergency books
         return not indexed or (how[0] and E.get(x, 0) >= EMERGENCY_MIN)
 
-    found = {x: how for x, how in _edits1(w).items() if ok(x, how)}
+    def english_first(found):
+        # an English word over a word of another language the library also has ("garentee" is not "gerente")
+        en = {x: how for x, how in found.items() if is_english(x)}
+        return en or found
+
+    found = english_first({x: how for x, how in _edits1(w).items() if ok(x, how)})
     if not found and len(w) >= 5 and not indexed:
-        found = {x: how for x, how in _edits2(w, words).items() if ok(x, how)}
+        found = english_first({x: how for x, how in _edits2(w, words).items() if ok(x, how)})
     if not found:
         return w
     # Most slips keep the first letter; then plausible slips; then the library's use, with a doubled letter counting extra.

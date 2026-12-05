@@ -21,6 +21,16 @@ CASES = FIXTURE['cases']
 WIKI = FIXTURE['wiki_values']['values']
 
 
+class OnlyGet:
+    """Tags offering only .get, the one method a rule may rely on (pyosmium's TagList is not a dict)."""
+
+    def __init__(self, tags):
+        self._tags = tags
+
+    def get(self, key, default=None):
+        return self._tags.get(key, default)
+
+
 def case(case_id):
     return next(c for c in CASES if c['id'] == case_id)
 
@@ -72,6 +82,11 @@ class HelpPointRulesTest(unittest.TestCase):
                 verdict = ohp.classify(v['tags'])
                 self.assertEqual(verdict.cls, v['expect'])
                 self.assertEqual(verdict.rule, v['rule'])
+
+    def test_rules_need_only_get(self):
+        for c in CASES + WIKI:
+            with self.subTest(tags=c['tags']):
+                self.assertEqual(ohp.classify(OnlyGet(c['tags'])), ohp.classify(c['tags']))
 
     def test_wiki_values_are_listed_once(self):
         seen = [json.dumps(v['tags'], sort_keys=True) for v in WIKI]

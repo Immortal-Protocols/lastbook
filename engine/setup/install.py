@@ -706,6 +706,14 @@ def _restore_map_files(source, target, files):
 
 
 def add_map(lib, name, src, label=None, source_files=None):
+    """Release this map's readers before a live install or update, just as for removal."""
+    from engine import map_sets
+    with map_sets.releasing(lib, str(name)):
+        with _remove_registry_lock:
+            return _add_map(lib, name, src, label, source_files)
+
+
+def _add_map(lib, name, src, label=None, source_files=None):
     """Install one map's files (from an unpacked map unit `src`) into the library. It adds; it never removes a different map.
     A new map becomes the active one; re-adding the same name upgrades it in place."""
     lib = Path(lib)

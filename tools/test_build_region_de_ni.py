@@ -120,6 +120,59 @@ class NiedersachsenMapTests(unittest.TestCase):
             builder.build(self.archive, self.out)
         self.assertFalse(self.out.exists())
 
+    def test_runtime_smoke_preserves_existing_library(self):
+        from tools.smoke_de_ni_runtime import smoke, sha256
+        from tools.de_ni_enrich import norm
+        centers = [('Hannover',9.7386,52.3759),('Göttingen',9.9356,51.5345)]
+        self.fixture([(line(lon,lat),'residential','Teststraße',None)
+                      for _,lon,lat in centers],
+                     [('places',point(lon,lat),'city',city)
+                      for city,lon,lat in centers])
+        builder.build(self.archive,self.out)
+        address = self.out/'derived'/'geo'/'addresses'/'DE-NI.sqlite'
+        address.parent.mkdir()
+        with closing(sqlite3.connect(address)) as db:
+            db.executescript('CREATE TABLE addr(num TEXT,street TEXT,norm TEXT,city TEXT,state TEXT,zip TEXT,lat REAL,lon REAL,district TEXT); CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT);')
+            db.execute("INSERT INTO meta VALUES ('norm','de-1')")
+            for city,lon,lat in centers:
+                db.executemany('INSERT INTO addr VALUES (?,?,?,?,?,?,?,?,?)',[
+                    ('12',street,norm(street),city,'DE-NI','',lat,lon,'')
+                    for street in ('Ahornweg','Birkenweg','Müllerstraße')])
+            db.commit()
+        path=self.out/'build.json'
+        manifest=json.loads(path.read_text(encoding='utf-8'))
+        manifest['outputs'][address.relative_to(self.out).as_posix()] = {
+            'bytes':address.stat().st_size,'sha256':sha256(address)}
+        path.write_text(json.dumps(manifest),encoding='utf-8')
+        catalog=self.out/'library-data'/'catalog.json'
+        catalog.parent.mkdir()
+        original='[ { "id": "invented", "title": "Übungsbibliothek" } ]\r\n'.encode('utf-8')
+        catalog.write_bytes(original)
+        marker=catalog.parent/'keep.bin'
+        marker.write_bytes(b'\x00original\xff')
+        before={p.relative_to(self.out).as_posix():sha256(p)
+                for p in self.out.rglob('*') if p.is_file()}
+        report=smoke(self.out)
+        self.assertEqual(report['checks']['address_search']['Hannover']['samples_passed'],3)
+        self.assertEqual(report['checks']['address_search']['Göttingen']['samples_passed'],3)
+        self.assertEqual(catalog.read_bytes(),original)
+        self.assertEqual({p.relative_to(self.out).as_posix():sha256(p)
+                          for p in self.out.rglob('*') if p.is_file()},before)
+        # Also prove preservation if the smoke fails after copying inputs.
+        with closing(sqlite3.connect(self.out/'derived'/'geo'/'places.sqlite')) as db:
+            db.execute('DELETE FROM place')
+            db.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
+            db.commit()
+        places=self.out/'derived'/'geo'/'places.sqlite'
+        manifest['outputs'][places.relative_to(self.out).as_posix()] = {
+            'bytes':places.stat().st_size,'sha256':sha256(places)}
+        path.write_text(json.dumps(manifest),encoding='utf-8')
+        import subprocess
+        with self.assertRaises(subprocess.CalledProcessError):
+            smoke(self.out)
+        self.assertEqual(catalog.read_bytes(),original)
+        self.assertEqual(marker.read_bytes(),b'\x00original\xff')
+
     def test_existing_output_is_not_overwritten(self):
         self.out.mkdir()
         marker = self.out / 'existing'

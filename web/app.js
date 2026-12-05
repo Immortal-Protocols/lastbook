@@ -1510,6 +1510,27 @@ function blind(c) {
   const t = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0];
   return t[0].toUpperCase() + t.slice(1) + '. ';
 }
+// Desktop catalogue lookup for a sentence built in script. English stays here so a missing script still reads.
+function catalogueText(key, english, params) {
+  const text = globalThis.LastbookI18n?.t?.(key, params);
+  if (typeof text === 'string' && text) return text;
+  return String(english).replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {
+    const value = params && params[name];
+    return value == null ? '' : String(value);
+  });
+}
+function bindCatalogue(root) {
+  if (!i18n || !root) return;
+  i18n.apply(root, element => {
+    const raw = element.getAttribute('data-i18n-params');
+    if (!raw) return undefined;
+    try { return JSON.parse(raw); } catch { return undefined; }
+  });
+}
+function catalogueSentence(key, english, params) {
+  const encoded = ` data-i18n-params="${esc(JSON.stringify(params || {}))}"`;
+  return `<span id="aboutLocalNotice" data-i18n="${key}"${encoded} data-i18n-lang>${esc(catalogueText(key, english, params))}</span>`;
+}
 // The optional local AI in the desktop app: what it is, where it runs, and its controls. '' in the server version.
 function localAbout(st) {
   const l = st.local; if (!l) return '';
@@ -1517,7 +1538,10 @@ function localAbout(st) {
   const where = (l.placement || []).filter(p => p.bytes > 2e8).map(p => `${gb(p.bytes)} on ${esc(p.device)}`).join(', ');
   const line = { ready: 'running now', stopped: 'available; your first question loads it and may take a while; it stops after 15 minutes unused', loading: 'starting' }[l.state];
   const btn = (a, t) => `<button class="btn plain" onclick="localAI('${a}')">${t}</button>`;
-  return line ? `Local AI: ${esc(l.name)}, ${line}.${where ? ` It uses ${where}.` : ''} It reads text only.
+  const processor = l.cpu_fallback && l.state === 'ready' ? catalogueSentence('about.local.runningProcessor', 'Local AI: {name}, running now on the processor.', { name: l.name })
+    : l.cpu_fallback && l.state === 'loading' ? catalogueSentence('about.local.startingProcessor', 'Local AI: {name}, starting on the processor.', { name: l.name })
+    : '';
+  return line ? `${processor || `Local AI: ${esc(l.name)}, ${line}.`}${where ? ` It uses ${where}.` : ''} It reads text only.
       <span class="row">${l.state === 'ready' ? btn('stop', 'Stop it now') : ''}${btn('off', 'Turn off')}</span>`
     : l.state === 'off' ? `The local AI is turned off. ${btn('on', 'Turn on')}`
     : `Local AI: ${esc(l.message || { absent: 'not added. Add it in Library and local AI (about 17 GB).', checking: 'checking the file…', measuring: 'checking this computer’s memory…' }[l.state] || l.state)} ${l.state === 'absent' ? '<a class="btn plain" href="/ui/setup.html#manage">Add the local AI</a>' : ''}${btn('rescan', 'Look again')}`;
@@ -1609,6 +1633,8 @@ async function about(showUpdate) {
   ${s.sources ? `<h2>Sources and credits</h2><p><a href="#/read/${encodeURIComponent(s.sources)}?${fromQ()}">Sources and permissions</a>: every publisher in this library, where it came from, and how to ask for something to be removed.</p>` : ''}
   ${IN_WINDOW ? '' : '<h2>Using it on a phone</h2><p>Phones on the same Wi-Fi (no internet needed) can use the guide when this computer starts it with <code>server.py --lan</code>. Phones need the access link shown in the terminal the first time.</p>'}
   ${oldServer ? '<h2>Other ways in</h2><p><a href="/reports/gap-closure-status.html" target="_blank">Gap closure report</a> · <a href="/reports/learning-pathways.html" target="_blank">Learning pathways report</a> · <a href="/reports/survival-tools-cart.html" target="_blank">Supplies planning</a></p>' : ''}`;
+  const notice = $('#aboutLocalNotice');
+  if (notice) bindCatalogue(notice);
   if (updateCard) LBUpdate.mount(main);
 }
 

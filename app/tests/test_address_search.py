@@ -1,9 +1,13 @@
 """Offline address lookup must preserve house numbers and geographic qualifiers."""
+import importlib.util
 import json
 import sqlite3
+import sys
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from engine.address_search import (find_addresses, is_address_query, is_german_address_query, is_german_postcode_query,
@@ -767,6 +771,60 @@ class GermanAddressSearchTests(unittest.TestCase):
                     self.assertCountEqual([row['name'] for row in server.places(spelling)], names)
                     self.assertEqual([row['name'] for row in server.places(f'{spelling} Hamburg')], ['Notfall-Treffpunkt'])
                     self.assertEqual(server.places(f'{spelling} Sampleville'), [])
+
+
+ADDRESS_BUILDER = Path(__file__).resolve().parents[2] / 'packaging/address_indexes.py'
+ADDRESS_COLUMNS = 'num,street,norm,city,state,zip,lat,lon'
+
+
+def load_address_builder(states):
+    # The build phase only uses the state names. Leave the platform-specific upload tools out of this test.
+    spec = importlib.util.spec_from_file_location('address_index_builder_under_test', ADDRESS_BUILDER)
+    module = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {'state_maps': SimpleNamespace(NAMES=states)}):
+        spec.loader.exec_module(module)
+    return module
+
+
+class CompactAddressBuilder(unittest.TestCase):
+    def test_build_keeps_address_view_rows_and_metadata_per_state(self):
+        builder = load_address_builder({'RI': 'Rhode Island', 'MA': 'Massachusetts', 'CT': 'Connecticut'})
+        rows = [
+            ('1', 'Main Street', 'main st', 'Providence', 'RI', '02903', 41.8, -71.4),
+            ('2', 'Main Street', 'main st', 'Providence', 'RI', '02903', 41.81, -71.4),
+            ('1', 'Main Street', 'main st', 'Newport', 'RI', '02840', 41.49, -71.3),
+            ('1', 'Main St', 'main st', None, 'RI', None, 41.82, -71.41),
+            ('4', 'Main Street', 'main st', 'Boston', 'MA', '02108', 42.36, -71.05),
+            ('9', None, None, None, None, None, 0.0, 0.0),
+        ]
+        with tempfile.TemporaryDirectory() as temp:
+            builder.SOURCE = Path(temp) / 'source addresses.sqlite'
+            builder.OUT = Path(temp) / 'out'
+            with closing(sqlite3.connect(builder.SOURCE)) as source, source:
+                source.executescript('''
+                    CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT);
+                    INSERT INTO meta VALUES ('source','test source'),('built','test date');
+                    CREATE TABLE addr(num TEXT, street TEXT, norm TEXT, city TEXT, state TEXT,
+                                      zip TEXT, lat REAL, lon REAL);
+                ''')
+                source.executemany('INSERT INTO addr VALUES (?,?,?,?,?,?,?,?)', rows)
+            builder.build()
+            for state in ('RI', 'MA', 'CT'):
+                expected = [row for row in rows if row[4] == state]
+                with closing(sqlite3.connect(builder.OUT / f'{state}.sqlite')) as index:
+                    self.assertEqual(index.execute(f'SELECT {ADDRESS_COLUMNS} FROM addr ORDER BY rowid').fetchall(), expected)
+                    metadata = dict(index.execute('SELECT key,value FROM meta'))
+                    self.assertEqual(metadata['state'], state)
+                    self.assertEqual(metadata['count'], str(len(expected)))
+                    self.assertEqual(metadata['source'], 'test source')
+                    self.assertEqual(metadata['source_built'], 'test date')
+                    self.assertEqual(index.execute('PRAGMA quick_check').fetchone(), ('ok',))
+                    if state == 'RI':
+                        self.assertEqual(index.execute('SELECT count(*) FROM street').fetchone(), (2,))
+                        self.assertEqual(index.execute('SELECT count(*) FROM locality').fetchone(), (3,))
+                        self.assertTrue(index.execute('SELECT 1 FROM sqlite_stat1 LIMIT 1').fetchone())
+            self.assertFalse(list(builder.OUT.glob('*.partial.sqlite')))
+            self.assertFalse(list(builder.OUT.glob('*.compact.sqlite')))
 
 
 if __name__ == '__main__':

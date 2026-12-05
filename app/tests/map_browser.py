@@ -148,6 +148,33 @@ class Map(ux_harness.LibraryTest):
         page = self.base_only('#/map?lat=39.74&lon=-104.99&z=8', BERLIN)   # Denver, with Berlin's map active
         expect(page.locator('#mstatus')).to_contain_text(OUTSIDE)
 
+    def test_assembly_layer_requires_data(self):
+        page = self.base_only('#/map?lat=52.5&lon=13.4&z=16', BERLIN)
+        page.locator('#layers-btn').click()
+        expect(page.get_by_role('checkbox', name='Assembly points')).to_have_count(0)
+
+    def test_assembly_layer_shows_an_unnamed_point_in_nearby(self):
+        info = {**BERLIN, 'layers': ['hospital', 'assembly_point']}
+        page = self.base_only('#/map?lat=52.5&lon=13.4&z=16&layers=hospital', info)
+        point = {'cls': 'assembly_point', 'name': '', 'label': 'Assembly point',
+                 'lat': 52.501, 'lon': 13.4, 'km': 0.11, 'dir': 'north'}
+
+        def nearby(route):
+            classes = parse_qs(route.request.url.split('?', 1)[1]).get('cls', [''])[0].split(',')
+            route.fulfill(json=[point] if 'assembly_point' in classes else [])
+
+        page.route('**/api/map/near?*', nearby)
+        page.locator('#layers-btn').click()
+        layer = page.get_by_role('checkbox', name='Assembly points')
+        expect(layer).not_to_be_checked()
+        page.get_by_role('button', name='Emergency', exact=True).click()
+        expect(layer).to_be_checked()
+        page.get_by_role('button', name='Close layers').click()
+        unnamed = page.locator('#near').get_by_role('button', name=re.compile('Unnamed assembly point'))
+        expect(unnamed).to_be_visible()
+        unnamed.click()
+        expect(page.locator('#card')).to_contain_text('Check access and local emergency guidance.')
+
 
 if __name__ == '__main__':
     ux_harness.main()

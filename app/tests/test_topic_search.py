@@ -440,12 +440,7 @@ CANT_BREATHE_CROSS_GUIDE = {
 # Whole visible lists, so a row that quietly falls off the end -- or one that quietly appears -- fails here.
 CANT_BREATHE_WHOLE_LIST = {
     # Four rows: the breathing choice was not among the three, so it gains a slot and the hazard keeps all of its.
-    'generator and cant breathe': [['hurt', 'breathing'], ['power', 'generator'], ['repair', 'engine'], ['shelter', 'co']],
-    'fire and cant breathe': [['hurt', 'breathing'], ['disaster', 'earthquake-after'], ['shelter', 'damaged'], ['food', 'cook']],
     # Three rows: the breathing choice was already among them, so it only moves to the front.
-    'stove and cant breathe': [['hurt', 'breathing'], ['food', 'cook'], ['shelter', 'co']],
-    'elevator and cant breathe': [['hurt', 'breathing'], ['disaster', 'highrise-fire'], ['power', 'apartment']],
-    'n95 and cant breathe': [['hurt', 'breathing'], ['disaster', 'smoke']],
     # Within one guide there is one row, so this is the breathing choice INSTEAD OF the burn choice, not as well.
     'burn and cant breathe': [['hurt', 'breathing']],
     # The strong wording is untouched everywhere: all 585 single-word searches with "and not breathing" appended
@@ -458,12 +453,26 @@ CANT_BREATHE_WHOLE_LIST = {
     'not breathing want to die': [['hurt', 'breathing']],
 }
 # These two DO gain a fourth row, and it is the food that touched the flood water. Pinned so it is visible.
-URGENT_BELOW_THE_CUT = {
-    # 1.1.27 swapped the middle two of these: under #552's half-score rule disaster:flood now outranks
-    # water:unsafe. Both orders come from main, with or without this branch; what this branch adds is the
-    # fourth row, the food that touched the flood water.
-    'unconscious in the flood water': [['hurt', 'breathing'], ['disaster', 'flood'], ['water', 'unsafe'], ['food', 'flood']],
-    'unconscious after drinking flood water': [['hurt', 'breathing'], ['disaster', 'flood'], ['water', 'unsafe'], ['food', 'flood']],
+# What the extra slot is for, both sides pinned together so its purpose is legible.
+#
+# It belongs to "urgentWeak" alone, because that tier is the new way for a guide to be promoted. A search that
+# names a weak sign beside a hazard would otherwise cost that hazard a row it shows on its own, so the generator
+# search keeps Carbon monoxide. A STRONG urgent phrase promoted its guide long before this branch existed, and
+# its list length does not change -- the two flood searches stay at the three rows 1.1.27 gives them, which is
+# what an earlier revision of this branch got wrong by granting the slot to both tiers.
+THE_EXTRA_SLOT = {
+    # Weak tier: the slot is granted, and it is what keeps the hazard's own third row.
+    'generator and cant breathe': [['hurt', 'breathing'], ['power', 'generator'], ['repair', 'engine'], ['shelter', 'co']],
+    'fire and cant breathe': [['hurt', 'breathing'], ['disaster', 'earthquake-after'], ['shelter', 'damaged'], ['food', 'cook']],
+    # Weak tier, but the breathing choice was already among the three, so it only moves to the front.
+    'stove and cant breathe': [['hurt', 'breathing'], ['food', 'cook'], ['shelter', 'co']],
+    'n95 and cant breathe': [['hurt', 'breathing'], ['disaster', 'smoke']],
+    'elevator and cant breathe': [['hurt', 'breathing'], ['disaster', 'highrise-fire'], ['power', 'apartment']],
+    # Strong tier: no slot, and these are exactly 1.1.27's lists.
+    'unconscious in the flood water': [['hurt', 'breathing'], ['disaster', 'flood'], ['water', 'unsafe']],
+    'unconscious after drinking flood water': [['hurt', 'breathing'], ['disaster', 'flood'], ['water', 'unsafe']],
+    'heart stopped in the flood water': [['hurt', 'breathing'], ['disaster', 'flood'], ['water', 'unsafe']],
+    'not breathing want to die': [['hurt', 'breathing']],
 }
 TOPS = sorted({*TOPS, *LABOR, *NOT_LABOR, *NOT_LABOR_NOWHERE, *NOT_LABOR_FIRST, *LABOR_BLEEDING, *LABOR_ALONE,
                *LABOR_EVERYDAY, *PHRASES_ALONE,
@@ -471,7 +480,7 @@ TOPS = sorted({*TOPS, *LABOR, *NOT_LABOR, *NOT_LABOR_NOWHERE, *NOT_LABOR_FIRST, 
                *(f'{w} and cant breathe' for w in CANT_BREATHE_LIKE_NOT_BREATHING),
                *(f'{w} and not breathing' for w in CANT_BREATHE_LIKE_NOT_BREATHING),
                *CANT_BREATHE_SPELLINGS, *CANT_BREATHE_UNDISTURBED, *CANT_BREATHE_CROSS_GUIDE,
-               *CANT_BREATHE_WHOLE_LIST, *URGENT_BELOW_THE_CUT,
+               *CANT_BREATHE_WHOLE_LIST, *THE_EXTRA_SLOT,
                *CANT_BREATHE_ROWS_COME_FROM_THE_HAZARD, *STRONG_MATCH_WINS,
                *(f'{w} and cant breathe' for w in CANT_BREATHE_ROWS_COME_FROM_THE_HAZARD)})
 
@@ -1006,7 +1015,7 @@ class TopicSearch(unittest.TestCase):
                              **STRONG_MATCH_WINS}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])
-            for q, rows in {**CANT_BREATHE_WHOLE_LIST, **URGENT_BELOW_THE_CUT}.items():
+            for q, rows in {**CANT_BREATHE_WHOLE_LIST, **THE_EXTRA_SLOT}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q], rows)       # the whole visible list, not just the first row
             for w in CANT_BREATHE_ROWS_COME_FROM_THE_HAZARD:

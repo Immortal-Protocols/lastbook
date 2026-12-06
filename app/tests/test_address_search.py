@@ -541,6 +541,154 @@ class OntarioAddressTests(unittest.TestCase):
                 self.assertFinds(query, '46 Exemplar Road', self.row('catharines-46')['lat'])
 
 
+class ChileAddressTests(unittest.TestCase):
+    """Synthetic Chilean addresses, in the forms people in Chile write them (docs/REGIONS-CL.md, #133).
+
+    Every combination of street, house number and comuna here is synthetic, and so is the postal code. The street
+    names ("Los Castaños", "10 de Julio", "Los Aromos") and the comunas are recognizable Chilean names, chosen for how
+    they read and collide; no row is meant to be, or to locate, a real address. Chile writes the street first and the number after it ("Los Castaños 742"), then optional unit, villa or
+    barrio, comuna and city parts, any of which can share a name with a comuna ("El Bosque") or be the city "Santiago".
+
+    The index is a guess at what the shared builder will make for the Santiago Metropolitan Region: its own
+    `CL-RM.sqlite`, `CL-RM` as the region, the comuna as the city and no postal codes, because Overture's Chilean rows
+    carry none (#140). A house without a number is stored as "S/N". A US index with the same number and street is
+    installed too, so a case that finds the Texas row instead is caught.
+
+    Cases marked `expectedFailure` are wanted but fail today on their assertion, not by an error. Remove the marker
+    when a change makes one pass.
+    """
+
+    POSTAL = '8320000'      # seven digits, made up
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.geo = Path(self.temp.name)
+        (self.geo / 'addresses').mkdir()
+        self.write_index('CL-RM', [
+            ('742', 'Los Castaños', 'La Florida', -33.52),
+            ('742', 'Los Castaños', 'Maipú', -33.51),           # same street and number in other comunas:
+            ('742', 'Los Castaños', 'El Bosque', -33.56),       # one named like the villa in the queries below,
+            ('742', 'Los Castaños', 'Santiago', -33.44),        # one named like the city
+            ('1234', '10 de Julio', 'Santiago', -33.45),
+            ('1234', 'Pasaje 3', 'Puente Alto', -33.61),
+            ('S/N', 'Los Aromos', 'Pirque', -33.67),
+        ])
+        self.write_index('TX', [('742', 'Los Castaños', 'Exampleton', -97.0)], state='TX', zip_code='75000', lat=32.0)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_index(self, name, rows, state='CL-RM', zip_code='', lat=None):
+        db = sqlite3.connect(self.geo / 'addresses' / f'{name}.sqlite')
+        try:
+            db.execute('CREATE TABLE addr(num TEXT,street TEXT,norm TEXT,city TEXT,state TEXT,zip TEXT,lat REAL,lon REAL)')
+            db.execute('CREATE INDEX addr_num_norm ON addr(num,norm)')
+            # rows give the latitude, or the longitude when lat is passed for a non-Chilean index
+            db.executemany('INSERT INTO addr VALUES(?,?,?,?,?,?,?,?)',
+                           [(num, street, normalize(street), city, state, zip_code,
+                             value if lat is None else lat, -70.6 if lat is None else value)
+                            for num, street, city, value in rows])
+            db.commit()
+        finally:
+            db.close()
+
+    def assertFinds(self, query, city, lat):
+        """The first result is the house in this comuna, at this latitude."""
+        result = find_addresses(query, self.geo)
+        self.assertTrue(result, f'{query!r} found nothing')
+        self.assertEqual((result[0]['detail'].split(',')[0], result[0]['lat']), (city, lat), f'{query!r}: {result}')
+
+    # Pass today: regression guards. They read the number first, as US queries do.
+
+    def test_number_first_with_same_accents(self):
+        # Works because the query and the index lose the ñ the same way ("casta os"), not because ñ is handled.
+        result = find_addresses('742 Los Castaños', self.geo)
+        self.assertEqual(sorted(r['lat'] for r in result), [-33.56, -33.52, -33.51, -33.44, 32.0])
+
+    def test_number_first_with_comuna(self):
+        for query in ('742 Los Castaños La Florida', '742 Los Castaños, La Florida'):
+            with self.subTest(query=query):
+                self.assertFinds(query, 'La Florida', -33.52)
+        self.assertFinds('742 Los Castaños Maipú', 'Maipú', -33.51)
+        self.assertFinds('742 Los Castaños El Bosque', 'El Bosque', -33.56)
+
+    def test_number_first_street_with_a_number(self):
+        self.assertFinds('1234 10 de Julio', 'Santiago', -33.45)
+        self.assertFinds('1234 Pasaje 3', 'Puente Alto', -33.61)
+
+    # Wanted: fail today.
+
+    @unittest.expectedFailure
+    def test_street_then_number(self):
+        """How Chile writes it. Today a query that starts with a word is not read as a US address at all."""
+        self.assertFinds('Los Castaños 742, La Florida', 'La Florida', -33.52)
+
+    @unittest.expectedFailure
+    def test_extra_place_words_do_not_hide_the_house(self):
+        """A villa that names no comuna is just an extra hint: La Florida matches, the other comunas match nothing."""
+        self.assertFinds('Los Castaños 742, Villa Exemplar, La Florida', 'La Florida', -33.52)
+
+    @unittest.expectedFailure
+    def test_villa_named_like_a_comuna_and_city_santiago(self):
+        """Precedence when several parts name a comuna that has this house. "El Bosque", "La Florida" and "Santiago"
+        each match one row, so counting hints ties. The order decides: the villa comes before the comuna, so the
+        comuna is the last part that names one, except a final "Santiago" after another comuna, which is the city.
+        The other named comunas may follow the winner, since the text alone cannot rule them out; Maipú, named by no
+        part, must not appear. The three queries want three different winners, so a search that ignores the order of
+        the parts, or returns rows in the order they are stored, fails at least one."""
+        cases = [
+            ('Los Castaños 742, El Bosque, La Florida, Santiago', -33.52),     # villa El Bosque, comuna La Florida
+            ('Los Castaños 742, La Florida, El Bosque, Santiago', -33.56),     # villa La Florida, comuna El Bosque
+            ('Los Castaños 742, Santiago', -33.44),                            # no other comuna: Santiago is the comuna
+        ]
+        for query, lat in cases:
+            with self.subTest(query=query):
+                result = find_addresses(query, self.geo)
+                self.assertTrue(result, f'{query!r} found nothing')
+                self.assertEqual(result[0]['lat'], lat, result)
+                self.assertNotIn(-33.51, [r['lat'] for r in result], 'Maipú matches no part')
+
+    @unittest.expectedFailure
+    def test_trailing_city_does_not_exclude(self):
+        """Number first, the trailing "Santiago" becomes part of the city filter today, so nothing matches."""
+        self.assertFinds('742 Los Castaños, La Florida, Santiago', 'La Florida', -33.52)
+
+    @unittest.expectedFailure
+    def test_last_number_is_the_house(self):
+        """"10 de Julio 1234" starts with a digit, so today it is read as house 10 on "de Julio 1234"."""
+        self.assertFinds('10 de Julio 1234, Santiago', 'Santiago', -33.45)
+
+    @unittest.expectedFailure
+    def test_pasaje_with_a_number(self):
+        self.assertFinds('Pasaje 3 1234, Puente Alto', 'Puente Alto', -33.61)
+
+    @unittest.expectedFailure
+    def test_sin_numero(self):
+        """"S/N" (sin número) is a house without a number, stored as S/N, not a missing one."""
+        for query in ('Los Aromos S/N, Pirque', 'Los Aromos s/n Pirque'):
+            with self.subTest(query=query):
+                self.assertFinds(query, 'Pirque', -33.67)
+
+    @unittest.expectedFailure
+    def test_seven_digit_postal_code(self):
+        """Only a five-digit ZIP is read as a code today, so the seven digits stay in the city filter. The rows carry no
+        postal code, so the code must not filter them out."""
+        self.assertFinds(f'742 Los Castaños, La Florida {self.POSTAL}', 'La Florida', -33.52)
+
+    @unittest.expectedFailure
+    def test_unit_forms(self):
+        """A unit after the number ("depto 51", "dpto. 51", "block 3 depto 12") names the same house."""
+        for query in ('742 Los Castaños depto 51, La Florida', '742 Los Castaños dpto. 51 La Florida',
+                      '742 Los Castaños block 3 depto 12, La Florida'):
+            with self.subTest(query=query):
+                self.assertFinds(query, 'La Florida', -33.52)
+
+    @unittest.expectedFailure
+    def test_query_without_enye_finds_the_street(self):
+        """Today "Castaños" is stored as "casta os", so a query typed without the ñ ("castanos") misses it."""
+        self.assertFinds('742 Los Castanos La Florida', 'La Florida', -33.52)
+
+
 FIXTURE = json.loads((Path(__file__).resolve().parent / 'fixtures' / 'de_be_queries.json').read_text(encoding='utf-8'))
 BERLIN = FIXTURE['address_rows']        # the German query cases shared with the builder (tools/build_region_de_be.py)
 

@@ -364,7 +364,8 @@
       ${now === 'us' ? `<p class="s-mapnote"${i18n('setup.mapAboutAll')}>All includes every state map. Choose your state for offline street-address search.</p>` : ''}
       <label class="s-maplabel" for="mapSel"${i18n('setup.chooseRegion')}>Choose your state</label>
       <select id="mapSel" class="s-select" required aria-describedby="mapHint"><option value="" disabled${selected || skippedMap() ? '' : ' selected'}${i18n('setup.selectRegion')}>Select a state</option>${canSkipMap() ? `<option value="none"${skippedMap() ? ' selected' : ''}${i18n(now === 'us' ? 'setup.skipAddresses' : 'setup.skipMap')}>${now === 'us' ? 'No street-address search' : 'No local map'} — skip for now</option>` : ''}${opts}</select>
-      <p class="s-hint" id="mapHint"${i18n(hint[0], hint[2])}>${esc(hint[1])}</p>`;
+      <p class="s-hint" id="mapHint"${i18n(hint[0], hint[2])}>${esc(hint[1])}</p>
+      ${sel?.kind === 'country' && sel.includes ? `<p class="s-mapnote" id="mapSource">${esc(sel.includes)}</p>` : ''}`;
     tr(box);
     $('#mapSel').onchange = e => { choice.map = e.target.value; shortfall = null; mapSection(); summary(); $('#mapSel').focus() };
   }

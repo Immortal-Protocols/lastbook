@@ -545,30 +545,44 @@ class Browser(unittest.TestCase):
                     expect(phone).to_have_value('dark')
                     expect(phone).to_have_accessible_name(title + separator + dark)
 
-    def test_appearance_stays_dark_when_switching_from_spanish_to_english(self):
+    def test_appearance_stays_dark_when_switching_spanish_dutch_and_english(self):
         self.configure_setup(current=DATA)
         self.language_file.write_text('{"language":"es-419"}', encoding='utf-8')
         with serve(server, self.language_file) as (origin, http), self.page(origin, http) as page:
             page.set_viewport_size({'width': 390, 'height': 780})
             page.goto(origin + '/#/guides')
             phone = page.locator('.top-appearance select')
+            theme = page.locator('html')
             expect(phone).to_have_accessible_name('Apariencia: Sistema')
             phone.select_option('dark')
             expect(phone).to_have_accessible_name('Apariencia: Oscuro')
+            expect(theme).to_have_attribute('data-theme', 'dark')
 
-            page.goto(origin + '/ui/setup.html#manage')
-            setup = page.locator('.s-appearance select')
-            expect(setup).to_have_accessible_name('Apariencia')
-            expect(setup).to_have_value('dark')
-            page.get_by_label('Idioma de la interfaz').select_option('en')
-            page.get_by_role('button', name='Guardar idioma').click()
-            expect(setup).to_have_accessible_name('Appearance')
-            expect(setup).to_have_value('dark')
-            page.get_by_role('link', name='Back to the library').click()
-            expect(phone).to_have_accessible_name('Appearance: Dark')
-            page.reload()
-            expect(phone).to_have_value('dark')
-            expect(phone).to_have_accessible_name('Appearance: Dark')
+            for locale, label, save, appearance, dark, back in (
+                ('nl', 'Idioma de la interfaz', 'Guardar idioma',
+                 'Weergave', 'Donker', 'Terug naar de bibliotheek'),
+                ('en', 'Taal van de app', 'Taal opslaan',
+                 'Appearance', 'Dark', 'Back to the library'),
+            ):
+                with self.subTest(locale=locale):
+                    page.goto(origin + '/ui/setup.html#manage')
+                    setup = page.locator('.s-appearance select')
+                    expect(setup).to_have_value('dark')
+                    page.get_by_label(label).select_option(locale)
+                    page.get_by_role('button', name=save).click()
+                    expect(setup).to_have_accessible_name(appearance)
+                    expect(setup.locator('option:checked')).to_have_text(dark)
+                    expect(setup).to_have_value('dark')
+                    expect(theme).to_have_attribute('data-theme', 'dark')
+                    self.assertEqual(json.loads(self.language_file.read_bytes()), {'language': locale})
+                    page.get_by_role('link', name=back).click()
+                    expect(phone).to_have_accessible_name(f'{appearance}: {dark}')
+                    expect(phone).to_have_value('dark')
+                    expect(theme).to_have_attribute('data-theme', 'dark')
+                    page.reload()
+                    expect(phone).to_have_accessible_name(f'{appearance}: {dark}')
+                    expect(phone).to_have_value('dark')
+                    expect(theme).to_have_attribute('data-theme', 'dark')
 
     def test_setup_polling_and_a_completed_action_preserve_the_selector(self):
         setup = self.configure_setup()

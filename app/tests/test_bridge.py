@@ -1039,6 +1039,16 @@ class AssistantStaysHere(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 assistant.loopback_base(bad)
 
+    def test_an_address_typed_in_capitals(self):
+        # Setup refused 'Localhost:11434' and 'HTTP://127.0.0.1:11434' as "not on this computer"; the same address in lower case was accepted.
+        from engine import model_server
+        for typed, out in (('Localhost:11434', 'http://127.0.0.1:11434'), ('LOCALHOST:8080/V1', 'http://127.0.0.1:8080'),
+                           ('HTTP://127.0.0.1:11434', 'http://127.0.0.1:11434'), ('localhost:11434', 'http://127.0.0.1:11434')):
+            self.assertEqual(model_server.typed_base(typed), out, typed)
+        for bad in ('LOCALHOST.example.org:1', 'Example.org:80', 'HTTPS://127.0.0.1:1'):
+            with self.assertRaises(ValueError, msg=bad):
+                model_server.typed_base(bad)
+
     def test_no_request_leaves_this_computer(self):
         import urllib.error, urllib.request
         for bad in ('http://example.org:80/v1/models', 'https://127.0.0.1:1/x', 'http://127.0.0.1:1@example.org:1/x', 'http://127.0.0.1:1\n/x'):

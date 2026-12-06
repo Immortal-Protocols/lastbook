@@ -82,7 +82,7 @@
       "when": "Police emergency. Punjab Police and Islamabad Police give 15 as their emergency number. Police are run by each province, and this table has not confirmed 15 for the others.",
       "source": [
         "https://punjabpolice.gov.pk/",
-        "https://islamabadpolice.gov.pk/r15.php"
+        "https://islamabadpolice.gov.pk/contact"
       ],
       "area": "Punjab and Islamabad",
       "checked_on": "2026-12-06",
@@ -137,10 +137,10 @@
           "highway police"
         ]
       },
-      "when": "The National Highways and Motorway Police helpline, for motorways and national highways. The PTA declared in November 2020 that all calls to 130 are free of charge; the sources do not say whether the service itself costs anything.",
+      "when": "The National Highways and Motorway Police helpline, for motorways and national highways. NH&MP's travel advisory page says to call 130 from anywhere in Pakistan and lists the helpline as free and answered 24 hours; it does not say whether the help sent costs anything.",
       "source": [
         "https://communication.gov.pk/Detail/ZGVhNTBiYzItY2EyNC00N2ViLTk4ZGUtYmJiYThmNjQ0ZDhm",
-        "https://www.pta.gov.pk/category/motorway-helpline-calls-made-free-983111816-2023-06-01"
+        "https://nhmp.gov.pk/travel-advisory"
       ],
       "url": "https://nhmp.gov.pk/",
       "checked_on": "2026-12-06",

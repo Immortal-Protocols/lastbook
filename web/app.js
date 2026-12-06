@@ -963,11 +963,23 @@ function wireMoments({ video = null, player = null, available = null, start = nu
    not applied inside a frame, so a section opens in Text only, where Previous and Next walk the sections; Page shows
    the whole page from its top. "Open the original file" gets a text fragment with the section's first words, which a
    browser tab does apply. */
-async function sectionLink(id, page) {
+async function sectionLink(id, page, me) {
+  const o = $('#origLink');   // this reader's link, taken before the wait: by the answer the person may be reading another document
   let words = '';
   try { words = ((await api(`/api/page/${encodeURIComponent(id)}/${page}`)).text || '').trim().split(/\s+/).slice(0, 8).join(' ') } catch { return }
-  const o = $('#origLink');
+  if (stale(me)) return;
   if (words && o) o.href = o.href.split('#')[0] + '#:~:text=' + encodeURIComponent(words).replace(/-/g, '%2D');
+}
+/* The notice for a section asked for and its whole page given (server.doc_page). Built from DOM text and attributes,
+   never as HTML: the section number and the link come from the route. */
+function wholeNotice(page, href) {
+  const n = document.createElement('div'), a = document.createElement('a');
+  n.className = 'notice';
+  n.setAttribute('data-whole', '');
+  a.setAttribute('href', href);
+  a.textContent = 'show it as the saved web page';
+  n.append(`Section ${page} can’t be opened on its own right now, so the whole page is shown below, with the passage further down. You can also `, a, '.');
+  return n;
 }
 async function reader(id, page, from, view) {
   const me = routeSeq, d = await api('/api/doc/' + encodeURIComponent(id));
@@ -1057,12 +1069,13 @@ async function reader(id, page, from, view) {
       const txt = (t.text || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
       // The sections stopped answering after this page's details were read (server.doc_page): its whole page, without section arrows
       if (secs && t.whole) { whole = true; const bar = $('.rbar', main); if (bar) bar.remove() }
-      body.innerHTML = `${whole ? `<div class="notice" data-whole>Section ${page} can’t be opened on its own right now, so the whole page is shown below, with the passage further down. You can also <a href="${go(1, 'web')}">show it as the saved web page</a>.</div>`: ''}${isPdf || isWeb ?'<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
+      body.innerHTML = `${isPdf || isWeb ?'<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
+      if (whole) body.prepend(wholeNotice(page, go(1, 'web')));
     } catch (e) { body.innerHTML = errorBox(e, 'Couldn’t load the text.') }
     if (stale(me)) return;   // the person has gone to another page: its keys are not this page's
   }
   if (whole) return;   // no section to link to or walk from
-  if (secs && page > 1) sectionLink(id, page);
+  if (secs && page > 1) sectionLink(id, page, me);
   if (!(isPdf || (secs && view === 'text'))) return;  // a long web page's sections walk with the arrows in Text only
   main.onkeydown = e => {
     if (e.target.tagName === 'INPUT' || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return;   // Shift+Arrow selects text

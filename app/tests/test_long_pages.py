@@ -451,6 +451,21 @@ class NeverInTheWay(unittest.TestCase):
                 self.assertIsNone(o['short_1'].get('whole'))    # and its page 1 is not marked whole
 
 
+class ReaderNotice(unittest.TestCase):
+    def test_the_whole_page_notice_is_plain_text(self):
+        """#403 security review: the reader's whole-page notice is built from DOM text and attributes, so the section
+        number and link from the route never become markup; a section link answered late leaves another reader alone.
+        Runs reader_whole_notice_test.mjs on the shipped web/app.js; needs Node."""
+        import shutil
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('needs Node')
+        r = subprocess.run([node, str(Path(__file__).with_name('reader_whole_notice_test.mjs'))], capture_output=True,
+                           text=True, encoding='utf-8', errors='replace', timeout=60)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('ok 4', r.stdout)
+
+
 class Cut(unittest.TestCase):
     def test_cut_after_sentences(self):
         sys.path[:0] = [str(ROOT), str(ROOT / 'app' / 'tests')]

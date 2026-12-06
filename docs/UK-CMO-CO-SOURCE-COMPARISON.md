@@ -63,9 +63,6 @@ New coverage for a UK reader:
 - A **UK source for a national power outage**, a broadcast script attributed to the four UK CMOs as independent
   advisers with input from UKHSA, under OGL v3.0. The four existing readings are US federal or international
   guidance; none is a UK source for this scenario.
-- One unconditional rule naming **generators, camp stoves and barbecues** together, with the "well ventilated"
-  clause confined to wood burners and approved portable heaters, so no reader has to infer that a barbecue or
-  camping stove is covered by a generator warning.
 - The **exhaust-facing-away** rule. Checked against the same four readings: FEMA p. 2 and the saved Ready.gov
   Winter Weather page give a 20-foot setback from openings but no exhaust orientation; CERT p. 60 gives a 20-foot
   setback and the indoor/garage ban but no exhaust orientation; IFRC p. 353 lists CO signs and symptoms only.
@@ -78,14 +75,16 @@ Overlap, so nothing is gained by adding it:
   doors and attached garages; CERT p. 60 says 20 feet from any opening of a home or business. My earlier claim that
   none of the four readings gives a distance was wrong; `wonderdawg` caught it in the 5 December review.
 - Grouping **generators with camp stoves and charcoal grills** is also already in FEMA p. 2; the UK wording adds
-  barbecues and unconditional phrasing, not a new safety rule.
+  barbecues and unconditional phrasing, not a new safety rule. The "well ventilated" clause in the CMO passage is
+  confined to wood burners and approved portable heaters, so it does not make the grouped devices a new rule.
 - "Never indoors, including a garage" is already in FEMA and CERT; CO detectors/alarms in FEMA and Ready.gov;
   colourless/odourless CO and symptoms in IFRC (the cold script's hypothermia signs add nothing there); "move to
   fresh air and call for help" in CERT.
 
-Conclusion: worth tracking as a UK comparison source for the exhaust orientation, the unconditional device list and
-the OGL-licensed attribution — not for a distance rule the library already carries. It does not replace any of the
-four readings, and this document does not propose copying it into the library or changing any gap entry.
+Conclusion: worth tracking as a UK comparison source for the exhaust-orientation detail and for the UK broadcast
+context and attribution under OGL v3.0 — not for the distance rule or the grouped device list the library already
+carries. It does not replace any of the four readings, and this document does not propose copying it into the library
+or changing any gap entry.
 
 ## Checks run for this pull request
 

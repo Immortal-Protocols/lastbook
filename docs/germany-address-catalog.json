@@ -1,0 +1,41 @@
+{
+  "maps": [
+    {
+      "id": "eu-de",
+      "title": "Germany",
+      "kind": "country",
+      "available": true,
+      "includes": "Streets, buildings, water, help points and mapped crops (OpenStreetMap), plus elevation (© GeoBasis-DE / BKG, DGM200, dl-de/by-2-0, modified)",
+      "installed_bytes": 12222906953,
+      "files": [
+        {
+          "name": "Lastbook-Map-eu-de.zip",
+          "url": "https://downloads.lastbook.org/maps/Lastbook-Map-eu-de.zip",
+          "size": 4694044448,
+          "sha256": "f211dbe74aac83f85223c3b82ed1382c06b865cf80a8226867272f5d7ce27986",
+          "kind": "zip"
+        }
+      ],
+      "address_index": "DE-ALL"
+    }
+  ],
+  "address_indexes": [
+    {
+      "id": "DE-ALL",
+      "title": "Germany street addresses",
+      "kind": "region",
+      "available": true,
+      "includes": "Mapped house numbers from OpenStreetMap · ODbL 1.0",
+      "installed_bytes": 2490744832,
+      "files": [
+        {
+          "name": "Lastbook-Addresses-DE-ALL.zip",
+          "url": "https://downloads.lastbook.org/addresses/2026-11-01.0/Lastbook-Addresses-DE-ALL.zip",
+          "size": 930562624,
+          "sha256": "7f9443cb568e826fc37176b45e9024ab1bc3cacb92aafd2a86e488fa621a0ae4",
+          "kind": "zip"
+        }
+      ]
+    }
+  ]
+}

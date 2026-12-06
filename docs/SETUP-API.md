@@ -212,8 +212,12 @@ the same rules. `packaging/build_packs.py map eu-at` builds it with the state cu
 centres, a country's is the bounding box of Geofabrik's OpenStreetMap extract polygon for that country
 (`packaging/europe-countries.json`), with the same 0.15 degree margin. What a country set holds is bounded by the
 source layers' own coverage, exactly as a state's is. Setup needs no change: a map is chosen by its manifest `id`
-either way. Address indexes stay US-only — their source (Overture addresses) is split by US state, so there is no
-country entry to publish until that source is keyed by country.
+either way. The published Overture address indexes are divided by US state.
+
+An optional `maps[].address_index` names an entry in `address_indexes` when a map and its address download
+use different IDs. Setup uses that entry for size estimates and installs; maps without the field still use their
+own ID. For Germany, `eu-de` can select `DE-ALL` while `DE` continues to refer to Delaware. Offer the paired
+catalog only to clients that support regional address-index IDs.
 
 Publishing a country set is opt-in. `packaging/state_maps.py --order` and `--worker` only include countries listed in
 `packaging/country-publication.json`; that file is empty because the detailed source layers are still US-only. Before

@@ -1,11 +1,11 @@
 {
  "generator": 2,
  "locale": "en",
- "vocab_sha256": "145ac4e9c6d55a0cada259f830ed59bebb37e775e81703a16bd59b13ec3cd43d",
+ "vocab_sha256": "8b99a3d4df041c5cde77fc078a5570d5b1756c0f707bbc095eac67757351330d",
  "built_from": {
-  "version": "1.1.25",
-  "describe": "v1.1.25-5-g265d6d0",
-  "commit": "265d6d0cf7629f9d2e59d2a0d1423d03a1c336fa",
+  "version": "1.1.27",
+  "describe": "v1.1.27-2-ge5fe3c8",
+  "commit": "e5fe3c84092c3bf5407f4cf5b024250ed3743fc1",
   "dirty": false
  },
  "pairs": {
@@ -103,12 +103,6 @@
     "preserve"
    ]
   },
-  "age|agencies": {
-   "decision": "coincidence",
-   "in": [
-    "comms"
-   ]
-  },
   "age|agency": {
    "decision": "coincidence",
    "in": [
@@ -143,10 +137,16 @@
    "decision": "same",
    "in": [
     "comms/signal",
+    "grow/save-seed",
     "hurt",
     "hurt/bone",
     "hurt/breathing",
-    "hurt/check"
+    "hurt/check",
+    "power/generator",
+    "preserve/nopower",
+    "repair/engine",
+    "shelter/co",
+    "water/chemical"
    ]
   },
   "all|allergen": {
@@ -611,6 +611,12 @@
     "shelter"
    ]
   },
+  "bee|beeping": {
+   "decision": "coincidence",
+   "in": [
+    "shelter/co"
+   ]
+  },
   "before|beforehand": {
    "decision": "same",
    "in": [
@@ -675,9 +681,15 @@
    "in": [
     "comms/signal",
     "disaster/smoke",
+    "grow/save-seed",
     "hurt/allergy",
     "hurt/bone",
-    "hurt/breathing"
+    "hurt/breathing",
+    "power/generator",
+    "preserve/nopower",
+    "repair/engine",
+    "shelter/co",
+    "water/chemical"
    ]
   },
   "brok|broke": {
@@ -1207,6 +1219,12 @@
     "sanitation/spread",
     "shelter",
     "water"
+   ]
+  },
+  "civil|civilian": {
+   "decision": "same",
+   "in": [
+    "comms/frequencies"
    ]
   },
   "class|classic": {
@@ -1941,8 +1959,14 @@
    "decision": "coincidence",
    "in": [
     "comms/signal",
+    "grow/save-seed",
     "hurt/bone",
-    "hurt/breathing"
+    "hurt/breathing",
+    "power/generator",
+    "preserve/nopower",
+    "repair/engine",
+    "shelter/co",
+    "water/chemical"
    ]
   },
   "get|getting": {
@@ -2057,7 +2081,6 @@
   "hand|handbook": {
    "decision": "same",
    "in": [
-    "comms",
     "energy",
     "health/care",
     "repair",
@@ -2704,6 +2727,7 @@
    "in": [
     "comms/phones-down",
     "comms/signal",
+    "food/cook",
     "health/pregnant",
     "hurt"
    ]
@@ -2982,7 +3006,6 @@
   "move|movement": {
    "decision": "same",
    "in": [
-    "comms",
     "health",
     "hurt/head"
    ]
@@ -3215,6 +3238,7 @@
     "land",
     "power",
     "power/first-hours",
+    "power/generator",
     "power/long-outage",
     "power/medical",
     "shelter",
@@ -3638,7 +3662,8 @@
    "decision": "coincidence",
    "in": [
     "hurt/poison",
-    "power/generator"
+    "power/generator",
+    "repair/engine"
    ]
   },
   "pick|pickle": {
@@ -4234,6 +4259,18 @@
     "energy"
    ]
   },
+  "receive|receiver": {
+   "decision": "same",
+   "in": [
+    "comms"
+   ]
+  },
+  "receive|receivers": {
+   "decision": "same",
+   "in": [
+    "comms/alerts-radio"
+   ]
+  },
   "red|reduce": {
    "decision": "coincidence",
    "in": [
@@ -4381,18 +4418,22 @@
     "energy",
     "food/lowfood",
     "food/special",
+    "grow/save-seed",
     "health/chronic",
     "hurt/burn",
     "hurt/closing",
     "power",
     "power/batteries-solar",
     "power/generator",
+    "preserve/nopower",
     "repair",
     "repair/engine",
     "repair/plumbing",
     "sanitation/hands",
     "shelter",
-    "water"
+    "shelter/co",
+    "water",
+    "water/chemical"
    ]
   },
   "run|runoff": {
@@ -4421,12 +4462,17 @@
     "disaster/pack",
     "food",
     "food/cook",
+    "grow/save-seed",
     "health",
     "power/generator",
     "preserve",
+    "preserve/nopower",
+    "repair/engine",
     "repair/first-tools",
     "sanitation/garbage",
-    "shelter/cold"
+    "shelter/co",
+    "shelter/cold",
+    "water/chemical"
    ]
   },
   "safe|safest": {
@@ -4525,6 +4571,89 @@
     "grow/when-to-plant"
    ]
   },
+  "sea|seafood": {
+   "decision": "same",
+   "in": [
+    "preserve"
+   ]
+  },
+  "sea|seal": {
+   "decision": "coincidence",
+   "in": [
+    "preserve",
+    "shelter/inplace"
+   ]
+  },
+  "sea|sealable": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/noflush"
+   ]
+  },
+  "sea|sealed": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/volcano",
+    "food/flood",
+    "grow/soil-unknown",
+    "preserve",
+    "sanitation"
+   ]
+  },
+  "sea|sealing": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/highrise-fire",
+    "disaster/shelter-in-place",
+    "shelter",
+    "shelter/smoke"
+   ]
+  },
+  "sea|search": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/avalanche",
+    "grow"
+   ]
+  },
+  "sea|searchable": {
+   "decision": "coincidence",
+   "in": [
+    "grow/when-to-plant"
+   ]
+  },
+  "sea|searching": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/avalanche"
+   ]
+  },
+  "sea|season": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/save-seed",
+    "grow/when-to-plant",
+    "shelter"
+   ]
+  },
+  "sea|seat": {
+   "decision": "coincidence",
+   "in": [
+    "repair/plumbing",
+    "sanitation/noflush"
+   ]
+  },
+  "sea|seawater": {
+   "decision": "same",
+   "in": [
+    "hurt/sting",
+    "water",
+    "water/chemical",
+    "water/outside"
+   ]
+  },
   "second|secondary": {
    "decision": "same",
    "in": [
@@ -4541,7 +4670,8 @@
   "see|seeds": {
    "decision": "coincidence",
    "in": [
-    "grow"
+    "grow",
+    "grow/save-seed"
    ]
   },
   "see|seek": {
@@ -5117,6 +5247,7 @@
   "the|their": {
    "decision": "same",
    "in": [
+    "comms/frequencies",
     "grow/soil-unknown",
     "health",
     "health/medicine",
@@ -5283,6 +5414,13 @@
    "decision": "same",
    "in": [
     "hurt"
+   ]
+  },
+  "tin|tinned": {
+   "decision": "same",
+   "in": [
+    "food",
+    "food/cook"
    ]
   },
   "tool|toolkit": {
@@ -5879,6 +6017,7 @@
     "disaster/home-fire",
     "power/gas",
     "shelter",
+    "shelter/co",
     "shelter/heat"
    ]
   },
@@ -5914,6 +6053,7 @@
   "wire|wireless": {
    "decision": "coincidence",
    "in": [
+    "comms",
     "comms/alerts-radio"
    ]
   },
@@ -5959,7 +6099,8 @@
   "won|wont": {
    "decision": "same",
    "in": [
-    "health/pregnant"
+    "health/pregnant",
+    "repair/engine"
    ]
   },
   "wood|woodworking": {

@@ -2,21 +2,32 @@
 
   python tools/build_water.py nid            # dams from derived/geo/sources/nid/nation.csv
   python tools/build_water.py nhd [STATE..]  # waterbodies from derived/geo/sources/nhd/*.zip (all downloaded states by default)
+  python tools/build_water.py compact LEGACY OUTPUT  # opt-in experimental water archive input
 
 The `resource` + `spatial` tables mirror the resource atlas so the map's pin code reads both; `feat` + `feat_idx`
 mirror the street-map tiles so waterbody outlines draw as water.
 """
 import csv, json, math, os, sqlite3, struct, sys, tempfile, time, zipfile
 from array import array
+from contextlib import closing
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(HERE))
+from engine import water_geometry
+
 GEO = HERE / 'derived/geo'
 DB = GEO / 'water.sqlite'
 
 
 def open_db():
     db = sqlite3.connect(DB)
+    try:
+        if water_geometry.encoding(db) != water_geometry.LEGACY:
+            raise ValueError('Build into the original water database before compacting it.')
+    except Exception:
+        db.close()
+        raise
     db.executescript('''PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
       CREATE TABLE IF NOT EXISTS resource(id INTEGER PRIMARY KEY, source_id TEXT, kind TEXT, name TEXT, lat REAL, lon REAL, detail TEXT, source TEXT, origin TEXT);
       CREATE INDEX IF NOT EXISTS resource_kind ON resource(kind);
@@ -294,6 +305,29 @@ def build_index():
     print('search index:', db.execute('SELECT count(*) FROM water_fts').fetchone()[0], 'named waters and dams')
 
 
+def compact_water(source, output):
+    """Build a separate versioned copy, leaving the legacy file available to older clients."""
+    source, output = Path(source), Path(output)
+    if output.exists():
+        raise FileExistsError(output)
+    with tempfile.TemporaryDirectory(prefix='.compact-water-', dir=output.parent) as temp:
+        staged = Path(temp) / 'water.sqlite'
+        with closing(sqlite3.connect(staged)) as db:
+            with closing(sqlite3.connect(source.resolve().as_uri() + '?mode=ro', uri=True)) as original:
+                original.backup(db)
+            if water_geometry.encoding(db) != water_geometry.LEGACY:
+                raise ValueError('Expected a legacy water database.')
+            db.create_function('pack_water', 1, water_geometry.pack, deterministic=True)
+            with db:
+                db.execute('UPDATE feat SET geom=pack_water(geom)')
+                db.execute('CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)')
+                db.execute('INSERT OR REPLACE INTO meta VALUES (?,?)', (water_geometry.KEY, water_geometry.COMPACT))
+            db.execute('VACUUM')
+            if db.execute('PRAGMA quick_check').fetchone() != ('ok',):
+                raise ValueError('Compact water database failed its SQLite check.')
+        os.link(staged, output)  # Atomic promotion without overwriting an existing file.
+
+
 if __name__ == '__main__':
     if sys.argv[1:2] == ['nid']:
         build_nid()
@@ -305,5 +339,7 @@ if __name__ == '__main__':
         build_index()
     elif sys.argv[1:2] == ['index']:
         build_index()
+    elif len(sys.argv) == 4 and sys.argv[1] == 'compact':
+        compact_water(*sys.argv[2:])
     else:
         sys.exit(__doc__)

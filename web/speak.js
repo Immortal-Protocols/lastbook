@@ -39,8 +39,9 @@ const Speak = (() => {
   function pieces(text) {
     const out = [];
     for (const para of speakable(text).split('\n')) {
-      // A sentence ends at . ! ? ; : but not at a . or : between two digits (0.5 ml, 10:30), which would be read as two pieces.
-      const sentences = para.match(/(?:\d[.:](?=\d)|[^.!?;:])+(?:[.!?;:]+["”’)]?|$)/g) || [];
+      // A sentence ends at . ! ? ; : but not at a . or : between two digits (0.5 ml, 10:30), nor at a . that starts a number
+      // after a space, bracket, sign or currency (.5 ml, (.25 tsp), -.5, $.50); otherwise ". 5" is read as "5".
+      const sentences = para.match(/(?:\d[.:](?=\d)|(?<![^\s([{“‘$€£¥+\-–—−=<>/~≈])\.(?=\d)|[^.!?;:])+(?:[.!?;:]+["”’)]?|$)/gu) || [];
       let cur = '';
       for (let s of sentences.map(x => x.trim()).filter(Boolean)) {
         while (s.length > MAX) {           // a very long sentence: break it at a comma or a space

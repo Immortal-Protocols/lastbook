@@ -73,6 +73,16 @@ class Speakable(unittest.TestCase):
         self.assertIn('wash hands', bullet['clean'])
         self.assertNotIn('–', bullet['clean'])                            # a dash bullet before words still goes
 
+    def test_a_decimal_without_its_zero_is_kept(self):
+        # ".5 ml" read as "five ml" is ten times the dose.
+        start, mid, paren, fig = self.run_js('.5 ml is enough.', 'Give .5 ml twice a day.', 'Add .5 ml (.25 tsp) of bleach.', 'See Fig.3 below.')
+        self.assertEqual(start['pieces'], ['.5 ml is enough.'])
+        self.assertEqual(mid['pieces'], ['Give .5 ml twice a day.'])
+        self.assertEqual(paren['pieces'], ['Add .5 ml (.25 tsp) of bleach.'])
+        self.assertEqual(fig['pieces'], ['See Fig. 3 below.'])            # a . after a word still ends a piece, as before
+        after, = self.run_js('Step one (see above).5 drops is enough.')
+        self.assertEqual(after['pieces'], ['Step one (see above). 5 drops is enough.'])   # a . after a ) still ends one
+
     def test_page_number_only_at_the_ends(self):
         first, last, inside = self.run_js('12\nBoil water for one minute.', 'Boil water for one minute.\n  Page 12  \n',
                                           'Boil water for\n1\nminute.')

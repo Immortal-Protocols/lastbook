@@ -364,8 +364,10 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                     parameters.append(city[0])
                 # The city is compared in Python, after normalize() on both sides: the query's "north", "saint" and
                 # punctuation must meet the stored "North Hollywood", "Saint Paul" and "St. Louis" in the same form.
+                # Both the table and the compact view expose the original address row ID.
+                # Break ties before the candidate limit so a new query plan cannot hide a valid result.
                 sql = ('SELECT num,street,city,state,zip,lat,lon,norm FROM addr WHERE '
-                       + ' AND '.join(conditions) + ' ORDER BY length(norm),norm')
+                       + ' AND '.join(conditions) + ' ORDER BY length(norm),norm,rowid')
                 if not city:
                     sql += ' LIMIT ?'
                     parameters.append(limit * 3)

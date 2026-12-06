@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>Guide prefix pairs: review</title>
+<style>
+  :root { --bg:#fafaf8; --fg:#1d1d1b; --muted:#6b6b66; --line:#dddcd6; --card:#fff; --short:#fde68a; --long:#bfdbfe;
+          --same:#15803d; --coin:#b45309; --focus:#2563eb; }
+  /* Dark when chosen with the theme button, or when left on auto and the system is dark. */
+  :root[data-theme="dark"] { --bg:#191918; --fg:#ececea; --muted:#a3a39d; --line:#3a3a37; --card:#232321; --short:#6b5310;
+                             --long:#1e3a5f; --same:#4ade80; --coin:#fbbf24; --focus:#60a5fa; color-scheme:dark }
+  :root[data-theme="light"] { color-scheme:light }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme]) { color-scheme:dark; --bg:#191918; --fg:#ececea; --muted:#a3a39d; --line:#3a3a37; --card:#232321; --short:#6b5310; --long:#1e3a5f;
+            --same:#4ade80; --coin:#fbbf24; --focus:#60a5fa; }
+  }
+  * { box-sizing: border-box }
+  body { margin:0; font:15px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--fg) }
+  header { position:sticky; top:0; background:var(--bg); border-bottom:1px solid var(--line); padding:10px 16px; z-index:1 }
+  header .row { display:flex; flex-wrap:wrap; gap:12px; align-items:center }
+  label.file { display:inline-flex; gap:6px; align-items:center; font-size:13px; color:var(--muted) }
+  button, select { font:inherit; padding:4px 10px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--fg); cursor:pointer }
+  button:disabled { opacity:.45; cursor:default }
+  .progress { font-variant-numeric: tabular-nums }
+  .bar { height:4px; background:var(--line); border-radius:2px; margin-top:8px; overflow:hidden }
+  .bar > div { height:100%; background:var(--same); width:0 }
+  .help { font-size:12px; color:var(--muted) }
+  .built { font-size:13px; font-weight:600; margin-top:6px }
+  main { max-width:900px; margin:0 auto; padding:12px 16px 80px }
+  .group { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 14px; margin:10px 0 }
+  .group h3 { margin:0 0 2px; font-size:18px; display:flex; gap:10px; align-items:baseline; flex-wrap:wrap }
+  .pair { border-top:1px solid var(--line); padding:8px 8px 8px 18px; margin:6px -8px 0; border-radius:6px }
+  .pair.cur { outline:2px solid var(--focus) }
+  .tag { font-size:11px; padding:1px 6px; border-radius:10px; border:1px solid var(--line); color:var(--muted); font-weight:normal }
+  .ex { margin:4px 0; color:var(--fg) }
+  .ex small { color:var(--muted) }
+  mark.s { background:var(--short); color:inherit; border-radius:2px }
+  mark.l { background:var(--long); color:inherit; border-radius:2px }
+  .in { font-size:14px; color:var(--fg); margin-top:2px }
+  .in b { color:var(--muted); font-weight:600 }
+  .pair .ex { font-size:16px }
+  .pair .ex .tag { margin-left:8px; vertical-align:2px; white-space:nowrap }
+  .acts { display:flex; gap:8px; margin-top:6px }
+  .acts button.on.same { border-color:var(--same); color:var(--same); font-weight:600 }
+  .acts button.on.coincidence { border-color:var(--coin); color:var(--coin); font-weight:600 }
+  .empty { color:var(--muted); padding:40px 0; text-align:center }
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <details class="help"><summary>Other files</summary>
+      <label class="file">Reviewed <input type="file" id="fReviewed" accept=".json,application/json"></label>
+      <label class="file">Pending <input type="file" id="fPending" accept=".json,application/json"></label>
+    </details>
+    <label class="file">Show
+      <select id="bucket">
+        <option value="all">all pending</option>
+        <option value="new">new</option>
+        <option value="moved">moved</option>
+        <option value="undecided" title="Already in the reviewed file, still marked pending there when check.py ran">still pending in the file</option>
+        <option value="todo" title="Any pair you haven't chosen for on this page yet; shrinks as you go">no choice made here yet</option>
+        <option value="split">leftover is a word</option>
+      </select>
+    </label>
+    <span class="progress" id="progress">Load both files.</span>
+    <button id="export" disabled>Export reviewed JSON</button>
+    <button id="theme" title="Switch between automatic, light and dark (t)">Theme: auto</button>
+  </div>
+  <div id="built" class="built"></div>
+  <div class="help" id="source"></div>
+  <div class="help"><span id="autosave"></span> <button id="forget" hidden>Forget autosaved choices</button></div>
+  <div class="bar"><div id="barFill"></div></div>
+  <div class="help">Keys: <b>s</b> same meaning · <b>c</b> coincidence · <b>u</b> undo choice · <b>j</b>/<b>↓</b> next · <b>k</b>/<b>↑</b> previous · <b>n</b> next pair with no choice yet · <b>t</b> theme. A choice moves to the next pair.</div>
+</header>
+<main id="list"><div class="empty">Nothing loaded.</div></main>
+<script>
+'use strict';
+// Everything stays in this page: files are read with FileReader, the export is a Blob download. No requests.
+const $ = id => document.getElementById(id);
+let reviewed = null, pending = null, decisions = new Map(), shown = [], cur = 0, fileName = 'compounds.en.json';
+const DECIDED = new Set(['same', 'coincidence']);
+// check.py's buckets, as the cards name them. "undecided" there means: in the reviewed file, still "pending".
+const BUCKET_TAG = { new: 'new', moved: 'moved', undecided: 'pending in file', recheck: 'others disagree' };
+
+function readJson(input, done) {
+  input.addEventListener('change', () => {
+    const f = input.files[0];
+    if (!f) return;
+    const r = new FileReader();
+    r.onload = () => {
+      try { done(JSON.parse(r.result), f.name) } catch (e) { alert(f.name + ': ' + e.message) }
+    };
+    r.readAsText(f, 'utf-8');
+  });
+}
+readJson($('fReviewed'), (j, name) => { reviewed = j; fileName = name; start() });
+readJson($('fPending'), j => { pending = j; start() });
+
+// Autosave: every choice goes to this browser's localStorage, under the locale and the vocabulary hash, so a
+// reload or a closed tab loses nothing. It is a safety net, not the record: Export still makes the file.
+// A saved choice is used only for a pair that is in this page's list; an undone pair is saved as undone ("")
+// so a reload doesn't bring back a moved pair's old decision either.
+let saveKey = null, saveOk = true;
+// One key per locale: choices carry over when the guide or the generator changes (a pair no longer listed is just
+// not used). Earlier pages keyed by locale + vocabulary hash; restore() falls back to the newest of those.
+const saveName = () => `${pending.autosave || 'compound-pairs'}:${pending.locale || reviewed.locale || '?'}`;
+function legacySaved(prefix) {
+  let best = null;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k || !k.startsWith(prefix + ':')) continue;
+    try { const v = JSON.parse(localStorage.getItem(k)); if (v && v.at && (!best || v.at > best.at)) best = v } catch (e) {}
+  }
+  return best;
+}
+function save() {
+  if (!saveKey) return;
+  const out = {};
+  for (const p of pending.pairs) {
+    const d = decisions.get(p.key) || '';
+    if (d !== (DECIDED.has(p.old_decision) ? p.old_decision : '')) out[p.key] = d;   // only what changed here
+  }
+  try {
+    localStorage.setItem(saveKey, JSON.stringify({ at: new Date().toISOString(), choices: out }));
+    saveOk = true;
+  } catch (e) { saveOk = false }
+  saveStatus(Object.keys(out).length);
+}
+function restore() {
+  saveKey = saveName();
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(saveKey) || 'null') || legacySaved(saveKey) } catch (e) { saveOk = false }
+  if (!saved || !saved.choices) return saveStatus(0);
+  const here = new Set(pending.pairs.map(p => p.key));
+  let n = 0;
+  for (const [k, d] of Object.entries(saved.choices)) {
+    if (!here.has(k)) continue;
+    if (DECIDED.has(d)) decisions.set(k, d); else if (d === '') decisions.delete(k); else continue;
+    n++;
+  }
+  saveStatus(n, n ? `restored ${n} from ${saved.at.slice(0, 16).replace('T', ' ')} UTC` : '');
+}
+function saveStatus(n, note) {
+  $('autosave').textContent = !saveOk ? 'Autosave unavailable in this browser: export before closing.'
+    : note ? `Autosave: ${note}.` : `Autosave: ${n} choice${n === 1 ? '' : 's'} kept in this browser.`;
+  $('forget').hidden = !saveOk || !n;
+}
+function forget() {
+  if (!confirm('Forget the choices autosaved for this list and go back to what the files say?')) return;
+  try {
+    const old = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k === saveKey || (k && k.startsWith(saveKey + ':'))) old.push(k);
+    }
+    old.forEach(k => localStorage.removeItem(k));
+  } catch (e) {}
+  start();
+}
+
+// Same wording as check.py's built_label().
+function builtLabel(b) {
+  if (!b || !(b.version || b.commit)) return 'an unknown Lastbook version (topics from outside the repo)';
+  const extra = [b.describe, b.commit && 'commit ' + b.commit.slice(0, 12),
+                 b.dirty && 'with uncommitted topic changes'].filter(Boolean);
+  return `Lastbook ${b.version || '?'}` + (extra.length ? ` (${extra.join(', ')})` : '');
+}
+
+function start() {
+  if (!reviewed || !pending) return;
+  if (pending.locale && reviewed.locale && pending.locale !== reviewed.locale)
+    alert(`Locales differ: reviewed ${reviewed.locale}, pending ${pending.locale}`);
+  decisions = new Map();
+  // Moved pairs keep their old decision preselected; undecided and new start empty.
+  for (const p of pending.pairs) if (DECIDED.has(p.old_decision)) decisions.set(p.key, p.old_decision);
+  restore();
+  $('built').textContent = 'List built from ' + builtLabel(pending.built_from);
+  $('source').textContent = `From check.py: ${pending.source || '?'}, generator ${pending.generator}, ` +
+    `hash changed: ${pending.hash_changed ? 'yes' : 'no'}, gone: ${(pending.gone || []).length}. ` +
+    `Export, then replace ${fileName} with the download.`;
+  cur = 0;
+  render();
+  if (document.activeElement) document.activeElement.blur();   // so s/c/n reach the list, not a focused control
+}
+
+function filtered() {
+  const b = $('bucket').value;
+  return pending.pairs.filter(p => b === 'all' || p.bucket === b || (b === 'split' && p.split) ||
+                                   (b === 'todo' && !decisions.has(p.key)));
+}
+
+// The same word split as words.js for Latin text: runs of letters, marks and numbers; folded for comparing.
+const fold = s => s.toLowerCase().normalize('NFKD').replace(/(\p{Script=Latin})\p{M}+/gu, '$1').normalize('NFC');
+function highlight(text, short, long) {
+  const frag = document.createDocumentFragment();
+  for (const part of String(text || '').split(/([\p{L}\p{M}\p{N}]+)/u)) {
+    const f = fold(part);
+    if (f === long || (f.startsWith(long) && f !== short)) {
+      const m = document.createElement('mark'); m.className = 'l';
+      const s = document.createElement('mark'); s.className = 's';
+      const n = Array.from(short).length;   // folding keeps Latin letter counts; close enough to mark the prefix
+      s.textContent = Array.from(part).slice(0, n).join('');
+      m.append(s, Array.from(part).slice(n).join(''));
+      frag.append(m);
+    } else if (f === short) {
+      const s = document.createElement('mark'); s.className = 's'; s.textContent = part; frag.append(s);
+    } else frag.append(part);
+  }
+  return frag;
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function render() {
+  const list = $('list');
+  list.textContent = '';
+  // Grouped by short word (act: activated, active, …), short words in code-point order, then the long words.
+  // Each row is still its own pair with its own choice; the group only saves reading the short word's example
+  // again. Grouping uses the key's two halves, not the key string ("act|x" and "action|y" sort apart).
+  const halves = p => p.key.split('|');
+  const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  shown = filtered().sort((a, b) => cmp(halves(a)[0], halves(b)[0]) || cmp(halves(a)[1], halves(b)[1]));
+  if (cur >= shown.length) cur = Math.max(0, shown.length - 1);
+  if (!shown.length) list.append(el('div', 'empty', 'Nothing in this view.'));
+  let group = null, groupShort = null;
+  shown.forEach((p, i) => {
+    const [short, long] = halves(p);
+    if (short !== groupShort) {
+      groupShort = short;
+      group = el('section', 'group');
+      const h = el('h3');
+      h.append(el('mark', 's', short), el('span', 'tag', ''));
+      const exs = el('div', 'ex'); exs.append(el('small', null, short + ': '), highlight(p.example_short, short, short));
+      group.append(h, exs);
+      list.append(group);
+    }
+    const count = group.querySelector('h3 .tag');
+    const n = group.querySelectorAll('.pair').length + 1;
+    count.textContent = n + (n === 1 ? ' word starts with it' : ' words start with it');
+
+    const box = el('div', 'pair' + (i === cur ? ' cur' : ''));
+    box.dataset.i = i;
+    // The sentence shows the long word highlighted, so no separate heading; the status tags follow the sentence.
+    const ex = el('div', 'ex'); ex.dataset.long = long;
+    ex.append(highlight(p.example, short, long));
+    ex.append(el('span', 'tag', BUCKET_TAG[p.bucket] || p.bucket));
+    if (p.split) ex.append(el('span', 'tag', 'leftover "' + long.slice(short.length) + '" is a word'));
+    if (p.old_decision) ex.append(el('span', 'tag', (p.bucket === 'recheck' ? 'you said: ' : 'was: ') + p.old_decision));
+    // recheck.py: what the other reviewers said about this pair.
+    for (const [who, d] of Object.entries(p.others || {})) ex.append(el('span', 'tag', `${who}: ${d}`));
+    box.append(ex);
+    const where = el('div', 'in');
+    where.append(el('b', null, 'in: '), (p.in || []).join(', ') +
+      (p.bucket === 'moved' && p.old_in ? '   (was: ' + p.old_in.join(', ') + ')' : ''));
+    box.append(where);
+    const acts = el('div', 'acts');
+    for (const [d, label] of [['same', 'same meaning (s)'], ['coincidence', 'coincidence (c)']]) {
+      const b = el('button', d + (decisions.get(p.key) === d ? ' on' : ''), label);
+      b.addEventListener('click', () => { cur = i; decide(d) });
+      acts.append(b);
+    }
+    box.append(acts);
+    box.addEventListener('click', e => { if (e.target.tagName !== 'BUTTON') { cur = i; mark(false) } });
+    group.append(box);
+  });
+  progress();
+}
+
+function progress() {
+  const total = pending.pairs.length, done = pending.pairs.filter(p => decisions.has(p.key)).length;
+  $('progress').textContent = `${done} / ${total} decided · showing ${shown.length}`;
+  $('barFill').style.width = total ? (100 * done / total) + '%' : '0';
+  $('export').disabled = false;
+}
+
+function mark(scroll = true) {
+  document.querySelectorAll('.pair.cur').forEach(e => e.classList.remove('cur'));
+  const box = document.querySelector(`.pair[data-i="${cur}"]`);
+  if (box) { box.classList.add('cur'); if (scroll) box.scrollIntoView({ block: 'center' }) }
+}
+
+function decide(d) {
+  const p = shown[cur];
+  if (!p) return;
+  if (d) decisions.set(p.key, d); else decisions.delete(p.key);
+  save();
+  const keepView = $('bucket').value !== 'todo';
+  if (keepView) {
+    const box = document.querySelector(`.pair[data-i="${cur}"]`);
+    box.querySelectorAll('.acts button').forEach(b => b.classList.toggle('on', b.classList.contains(d)));
+    if (d && cur < shown.length - 1) cur++;
+    progress(); mark();
+  } else { render(); mark() }
+}
+
+document.addEventListener('keydown', e => {
+  if (!pending || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === 'SELECT' ||
+      (e.target.tagName === 'INPUT' && e.target.type !== 'file')) return;
+  const k = e.key;
+  if (k === 's') decide('same');
+  else if (k === 'c') decide('coincidence');
+  else if (k === 'u') decide(null);
+  else if (k === 'j' || k === 'ArrowDown') { cur = Math.min(cur + 1, shown.length - 1); mark() }
+  else if (k === 'k' || k === 'ArrowUp') { cur = Math.max(cur - 1, 0); mark() }
+  else if (k === 't') nextTheme();
+  else if (k === 'n') {
+    const i = shown.findIndex((p, j) => j > cur && !decisions.has(p.key));
+    if (i >= 0) { cur = i; mark() }
+  } else return;
+  e.preventDefault();
+});
+$('bucket').addEventListener('change', () => { cur = 0; render(); $('bucket').blur() });
+
+// Merged file: reviewed pairs minus the gone ones, then every pending pair with its new "in" and the choice made
+// here ("pending" if none). Keys sorted, so the file diffs cleanly.
+function merged() {
+  const out = {};
+  const gone = new Set(pending.gone || []);
+  for (const [k, v] of Object.entries(reviewed.pairs || {})) if (!gone.has(k)) out[k] = { decision: v.decision, in: v.in };
+  for (const p of pending.pairs) out[p.key] = { decision: decisions.get(p.key) || 'pending', in: p.in };
+  const pairs = {};
+  for (const k of Object.keys(out).sort()) pairs[k] = out[k];
+  // built_from: the Lastbook the list was built from (version, git describe, commit), as check.py found it.
+  return { generator: pending.generator, locale: pending.locale || reviewed.locale,
+           vocab_sha256: pending.vocab_sha256, built_from: pending.built_from || reviewed.built_from || null, pairs };
+}
+// One space of indent, like check.py's json.dumps(indent=1), so a round trip changes no bytes.
+const dump = o => JSON.stringify(o, null, 1) + '\n';
+window.__review = { merged, dump, decisions: () => decisions };   // for checking the page from a console
+
+$('forget').addEventListener('click', forget);
+
+// Theme: auto (follow the system), light, dark; the choice is remembered in this browser where storage works.
+const THEMES = ['auto', 'light', 'dark'];
+function setTheme(t) {
+  if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  $('theme').textContent = 'Theme: ' + t;
+  try { localStorage.setItem('compound-pairs:theme', t) } catch (e) {}
+}
+function nextTheme() {
+  const now = document.documentElement.dataset.theme || 'auto';
+  setTheme(THEMES[(THEMES.indexOf(now) + 1) % THEMES.length]);
+}
+$('theme').addEventListener('click', () => { nextTheme(); $('theme').blur() });
+try { const t = localStorage.getItem('compound-pairs:theme'); if (THEMES.includes(t)) setTheme(t) } catch (e) {}
+$('export').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([dump(merged())], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: fileName });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+// check.py writes review.html from this template with its run embedded here; the template itself has null.
+const EMBEDDED = /*DATA*/null;
+if (EMBEDDED) {
+  reviewed = EMBEDDED.reviewed; pending = EMBEDDED.pending; fileName = EMBEDDED.file || fileName;
+  start();
+} else {
+  $('source').textContent = 'Run check.py to get review.html with the pairs in it, or pick both files under "Other files".';
+}
+</script>
+</body>
+</html>

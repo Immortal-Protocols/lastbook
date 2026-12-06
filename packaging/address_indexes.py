@@ -8,6 +8,7 @@ import concurrent.futures
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -16,12 +17,14 @@ import zipfile
 from collections import defaultdict
 from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'derived/geo/addresses.sqlite'
 OUT = ROOT / 'derived/packs/address-indexes'
 RESULTS = ROOT / 'derived/packs/address-indexes.json'
-RELEASE = '2026-10-21.0'
+RELEASE = '2026-10-21.1'
+LEGACY_RELEASE = '2026-10-21.0'
 BASE = 'https://downloads.lastbook.org'
 sys.path.insert(0, str(ROOT / 'packaging'))
 import state_maps
@@ -86,7 +89,7 @@ def compact_index(source, target, records):
             raise RuntimeError(f'{target.name}: SQLite check failed: {check}')
 
 
-def build():
+def build(revision=RELEASE):
     """Read the large source table once and distribute batches to state databases."""
     OUT.mkdir(parents=True, exist_ok=True)
     source = sqlite3.connect(f'file:{SOURCE}?mode=ro', uri=True)
@@ -125,7 +128,7 @@ def build():
         db.commit()
         db.executemany('INSERT INTO meta VALUES (?,?)', [('state', state), ('count', str(counts[state])),
                         ('source', source_meta.get('source', 'Overture Maps addresses')),
-                        ('source_built', source_meta.get('built', '')), ('release', RELEASE)])
+                        ('source_built', source_meta.get('built', '')), ('release', revision)])
         db.commit()
         db.close()
         log(state, 'indexing', f'{counts[state]:,}')
@@ -155,7 +158,14 @@ def public_sha(url):
     return digest.hexdigest(), count
 
 
-def publish_one(state, archive_dir=None):
+def check_revision(revision):
+    if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}\.[0-9]+', revision) or revision == LEGACY_RELEASE:
+        raise ValueError(f'Use a fresh address release revision in YYYY-MM-DD.N form (got {revision!r}).')
+    return revision
+
+
+def publish_one(state, archive_dir=None, *, revision=RELEASE):
+    check_revision(revision)
     path = OUT / f'{state}.sqlite'
     db = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
     count = int(dict(db.execute('SELECT key,value FROM meta'))['count'])
@@ -165,57 +175,79 @@ def publish_one(state, archive_dir=None):
         return state, {'id': state, 'title': state_maps.NAMES[state], 'kind': 'state-addresses',
                        'available': False, 'installed_bytes': 0, 'records': 0, 'files': [],
                        'unavailable_reason': 'The saved address source has no records for this state.'}
-    archive_dir = archive_dir or OUT
+    archive_dir = archive_dir or OUT / revision
     archive_dir.mkdir(parents=True, exist_ok=True)
-    archive = archive_dir / f'Lastbook-Addresses-{state}.zip'
+    name = f'Lastbook-Addresses-{state}.zip'
     member = f'derived/geo/addresses/{state}.sqlite'
-    with zipfile.ZipFile(archive.with_suffix('.partial'), 'w', compression=zipfile.ZIP_DEFLATED,
-                         compresslevel=6, allowZip64=True) as output:
-        output.write(path, member)
-    os.replace(archive.with_suffix('.partial'), archive)
-    with zipfile.ZipFile(archive) as output:
-        if output.namelist() != [member] or output.testzip() is not None:
-            raise RuntimeError(f'{state}: bad archive')
-    digest = sha_file(archive)
-    key = f'addresses/{RELEASE}/{archive.name}'
-    log(state, 'uploading', archive.stat().st_size)
-    state_maps.upload(state_maps.R.Context(), archive, key)
+    key = f'addresses/{revision}/{name}'
     url = f'{BASE}/{key}'
-    actual, size = public_sha(url)
-    if actual != digest or size != archive.stat().st_size:
-        raise RuntimeError(f'{state}: public checksum mismatch')
+    with TemporaryDirectory(prefix=f'.{state}-', dir=archive_dir) as temporary:
+        archive = Path(temporary) / name
+        with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED,
+                             compresslevel=6, allowZip64=True) as output:
+            output.write(path, member)
+        with zipfile.ZipFile(archive) as output:
+            if output.namelist() != [member] or output.testzip() is not None:
+                raise RuntimeError(f'{state}: bad archive')
+        digest = sha_file(archive)
+        log(state, 'uploading', archive.stat().st_size)
+        state_maps.upload(state_maps._r2().Context(), archive, key, create_only=True)
+        actual, size = public_sha(url)
+        if actual != digest or size != archive.stat().st_size:
+            raise RuntimeError(f'{state}: public checksum mismatch')
+        os.replace(archive, archive_dir / name)
     entry = {'id': state, 'title': state_maps.NAMES[state], 'kind': 'state-addresses', 'available': True,
              'installed_bytes': path.stat().st_size, 'records': count,
-             'files': [{'name': archive.name, 'url': url, 'size': size, 'sha256': digest, 'kind': 'zip'}]}
+             'files': [{'name': name, 'url': url, 'size': size, 'sha256': digest, 'kind': 'zip'}]}
     log(state, 'published and verified', f'{count:,}', 'addresses')
     return state, entry
 
 
-def publish(workers):
-    results = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
-    priority = ['MI', 'CA', 'RI']
-    order = priority + [state for state in state_maps.NAMES if state not in priority]
-    states = [state for state in order if state not in results]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
-        for future in concurrent.futures.as_completed([pool.submit(publish_one, state) for state in states]):
-            state, entry = future.result()
-            if entry:
-                results[state] = entry
-                temporary = RESULTS.with_suffix('.tmp')
-                temporary.write_text(json.dumps(results, indent=2, sort_keys=True) + '\n')
-                os.replace(temporary, RESULTS)
-    log('published', len(results), 'state address indexes')
+def publish(workers, revision=RELEASE):
+    import fcntl
+
+    check_revision(revision)
+    output = RESULTS.with_name(f'{RESULTS.stem}-{revision}{RESULTS.suffix}')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.with_suffix('.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        results = json.loads(output.read_text(encoding='utf-8')) if output.exists() else {}
+        priority = ['MI', 'CA', 'RI']
+        order = priority + [state for state in state_maps.NAMES if state not in priority]
+        states = [state for state in order if state not in results]
+        failures = []
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            pending = [pool.submit(publish_one, state, revision=revision) for state in states]
+            for future in concurrent.futures.as_completed(pending):
+                try:
+                    state, entry = future.result()
+                except (Exception, SystemExit) as error:
+                    failures.append(error)  # Keep receipts for other uploads that are already in flight.
+                    continue
+                if entry:
+                    results[state] = entry
+                    temporary = output.with_suffix('.tmp')
+                    temporary.write_text(json.dumps(results, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+                    os.replace(temporary, output)
+        if failures:
+            raise RuntimeError(f'{len(failures)} address indexes failed to publish. First error: {failures[0]}') from failures[0]
+    log('published', len(results), 'state address indexes;', output)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=['build', 'publish', 'all'])
     parser.add_argument('--workers', type=int, default=3)
+    parser.add_argument('--revision', default=RELEASE, help='fresh address release revision (YYYY-MM-DD.N)')
     args = parser.parse_args()
+    try:
+        revision = check_revision(args.revision)
+    except ValueError as error:
+        parser.error(str(error))
     if args.action in ('build', 'all'):
-        build()
+        build(revision)
     if args.action in ('publish', 'all'):
-        publish(args.workers)
+        publish(args.workers, revision)
 
 
 if __name__ == '__main__':

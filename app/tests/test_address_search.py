@@ -787,6 +787,74 @@ def load_address_builder(states):
 
 
 class CompactAddressBuilder(unittest.TestCase):
+    def test_publish_uses_a_new_key_and_leaves_existing_objects_intact(self):
+        builder = load_address_builder({'NY': 'New York'})
+        old_key = 'addresses/2026-10-21.0/Lastbook-Addresses-NY.zip'
+        new_key = 'addresses/2026-10-21.1/Lastbook-Addresses-NY.zip'
+        objects = {old_key: b'published address ZIP'}
+        urls = []
+
+        def upload(ctx, archive, key, *, create_only):
+            self.assertTrue(create_only)
+            self.assertEqual(key, new_key)
+            if key in objects:
+                raise FileExistsError(key)
+            objects[key] = archive.read_bytes()
+
+        def verify(url):
+            urls.append(url)
+            archive = builder.OUT / builder.RELEASE
+            staged, = archive.glob('.NY-*/Lastbook-Addresses-NY.zip')
+            return builder.sha_file(staged), len(objects[new_key])
+
+        builder.state_maps._r2 = lambda: SimpleNamespace(Context=object)
+        builder.state_maps.upload = upload
+        builder.public_sha = verify
+        with tempfile.TemporaryDirectory() as temp:
+            builder.OUT = Path(temp)
+            with closing(sqlite3.connect(builder.OUT / 'NY.sqlite')) as index, index:
+                index.executescript("CREATE TABLE meta(key, value); INSERT INTO meta VALUES ('count','1');")
+            with self.assertRaisesRegex(ValueError, 'fresh'):
+                builder.publish_one('NY', revision='2026-10-21.0')
+            state, entry = builder.publish_one('NY')
+            self.assertEqual(state, 'NY')
+            self.assertEqual(entry['files'][0]['url'], f'{builder.BASE}/{new_key}')
+            stored = objects[new_key]
+            with self.assertRaises(FileExistsError):
+                builder.publish_one('NY')
+            self.assertEqual(objects, {old_key: b'published address ZIP', new_key: stored})
+            self.assertEqual(urls, [f'{builder.BASE}/{new_key}'])
+
+    def test_create_only_reaches_r2_when_each_kind_of_upload_commits(self):
+        script = ADDRESS_BUILDER.with_name('state_maps.py')
+        spec = importlib.util.spec_from_file_location('state_maps_upload_under_test', script)
+        maps = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {'fcntl': SimpleNamespace(), 'scan_pack': SimpleNamespace()}):
+            spec.loader.exec_module(maps)
+        key = 'addresses/2026-10-21.1/Lastbook-Addresses-NY.zip'
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / 'sample.zip'
+            archive.write_bytes(b'1234')
+            for threshold in (4, 3):
+                with self.subTest(multipart=threshold == 3):
+                    commits = []
+
+                    def request(ctx, method, name, query=None, *, body=None, headers=None):
+                        self.assertEqual(name, key)
+                        if query == {'uploads': ''}:
+                            return 200, {}, b'<UploadId>fake-upload</UploadId>'
+                        if query and 'partNumber' in query:
+                            return 200, {'ETag': '"part"'}, b''
+                        self.assertEqual(headers.get('if-none-match'), '*')
+                        commits.append((method, query))
+                        return 412, {}, b'Already exists'
+
+                    maps._r2 = lambda: SimpleNamespace(MULTIPART_OVER=threshold, PART=3, s3=request,
+                                                        tag=lambda body, tag: 'fake-upload')
+                    with self.assertRaisesRegex(FileExistsError, 'already published'):
+                        maps.upload(None, archive, key, create_only=True)
+                    self.assertEqual(commits, [('PUT', None)] if threshold == 4 else [('POST', {'uploadId': 'fake-upload'})])
+
     def test_build_keeps_address_view_rows_and_metadata_per_state(self):
         builder = load_address_builder({'RI': 'Rhode Island', 'MA': 'Massachusetts', 'CT': 'Connecticut'})
         rows = [

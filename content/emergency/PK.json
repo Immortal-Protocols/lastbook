@@ -1,0 +1,150 @@
+{
+  "country": "Pakistan",
+  "code": "PK",
+  "calling_code": "+92",
+  "languages": [
+    "ur"
+  ],
+  "general": null,
+  "services": [
+    {
+      "kind": "ambulance",
+      "name": "Rescue 1122",
+      "number": "1122",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "ur": [
+          "ریسکیو",
+          "ایمبولینس",
+          "آگ",
+          "فائر بریگیڈ",
+          "حادثہ",
+          "زخمی",
+          "سیلاب",
+          "ایمرجنسی",
+          "rescue",
+          "aag",
+          "hadsa"
+        ],
+        "en": [
+          "rescue",
+          "ambulance",
+          "fire",
+          "fire brigade",
+          "accident",
+          "injured",
+          "flood",
+          "emergency"
+        ]
+      },
+      "when": "Ambulance, fire and rescue. Each province and territory runs its own Rescue 1122 service, and the pages cited give 1122 for Punjab, Khyber Pakhtunkhwa, Sindh, Gilgit-Baltistan and Islamabad. This table has not confirmed it for other areas.",
+      "source": [
+        "https://www.rescue.gov.pk/",
+        "https://www.rescue.gov.pk/introduction.aspx",
+        "https://rescuekp.gov.pk/site/faq",
+        "https://sers.gos.pk/",
+        "https://rescue1122.gog.pk/",
+        "https://pid.gov.pk/site/press_detail/25456"
+      ],
+      "area": "Punjab, Khyber Pakhtunkhwa, Sindh, Gilgit-Baltistan and Islamabad",
+      "checked_on": "2026-12-06",
+      "verified": "official"
+    },
+    {
+      "kind": "police",
+      "name": "Police Emergency 15",
+      "number": "15",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "ur": [
+          "پولیس",
+          "ڈکیتی",
+          "چوری",
+          "ایمرجنسی",
+          "police"
+        ],
+        "en": [
+          "police",
+          "crime",
+          "robbery",
+          "theft",
+          "emergency"
+        ]
+      },
+      "when": "Police emergency. Punjab Police and Islamabad Police give 15 as their emergency number. Police are run by each province, and this table has not confirmed 15 for the others.",
+      "source": [
+        "https://punjabpolice.gov.pk/",
+        "https://islamabadpolice.gov.pk/r15.php"
+      ],
+      "area": "Punjab and Islamabad",
+      "checked_on": "2026-12-06",
+      "verified": "official"
+    },
+    {
+      "kind": "ambulance",
+      "name": "Edhi ambulance (Edhi Foundation)",
+      "number": "115",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "ur": [
+          "ایدھی",
+          "ایمبولینس",
+          "edhi"
+        ],
+        "en": [
+          "edhi",
+          "ambulance"
+        ]
+      },
+      "when": "Ambulance service of the Edhi Foundation. This table has not confirmed where in Pakistan it answers.",
+      "source": "https://edhi.org/",
+      "url": "https://edhi.org/",
+      "checked_on": "2026-12-06",
+      "verified": "official"
+    },
+    {
+      "kind": "police",
+      "name": "NH&MP Helpline (National Highways & Motorway Police)",
+      "number": "130",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "ur": [
+          "موٹروے پولیس",
+          "موٹروے",
+          "ہائی وے",
+          "motorway"
+        ],
+        "en": [
+          "motorway",
+          "motorway police",
+          "highway",
+          "highway police"
+        ]
+      },
+      "when": "The National Highways and Motorway Police helpline, for motorways and national highways. The PTA declared in November 2020 that all calls to 130 are free of charge; the sources do not say whether the service itself costs anything.",
+      "source": [
+        "https://communication.gov.pk/Detail/ZGVhNTBiYzItY2EyNC00N2ViLTk4ZGUtYmJiYThmNjQ0ZDhm",
+        "https://www.pta.gov.pk/category/motorway-helpline-calls-made-free-983111816-2023-06-01"
+      ],
+      "url": "https://nhmp.gov.pk/",
+      "checked_on": "2026-12-06",
+      "verified": "official"
+    }
+  ]
+}

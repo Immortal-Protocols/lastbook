@@ -1,0 +1,6237 @@
+{
+ "generator": 2,
+ "locale": "en",
+ "vocab_sha256": "8b99a3d4df041c5cde77fc078a5570d5b1756c0f707bbc095eac67757351330d",
+ "built_from": {
+  "version": "1.1.27",
+  "describe": "v1.1.27-2-ge5fe3c8",
+  "commit": "e5fe3c84092c3bf5407f4cf5b024250ed3743fc1",
+  "dirty": false
+ },
+ "pairs": {
+  "access|accessible": {
+   "decision": "same",
+   "in": [
+    "power/apartment"
+   ]
+  },
+  "accident|accidentally": {
+   "decision": "same",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "acid|acidified": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "acid|acidifying": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "act|activated": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/poison"
+   ]
+  },
+  "act|active": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant",
+    "hurt/heatcold"
+   ]
+  },
+  "act|actually": {
+   "decision": "coincidence",
+   "in": [
+    "grow/calories",
+    "power"
+   ]
+  },
+  "add|additional": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/avalanche"
+   ]
+  },
+  "after|afterbirth": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "after|aftershock": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "after|aftershocks": {
+   "decision": "same",
+   "in": [
+    "disaster/earthquake-after",
+    "shelter/damaged"
+   ]
+  },
+  "after|afterward": {
+   "decision": "same",
+   "in": [
+    "disaster/shelter-in-place"
+   ]
+  },
+  "after|afterwards": {
+   "decision": "same",
+   "in": [
+    "hurt/burn"
+   ]
+  },
+  "again|against": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/thunderstorm",
+    "energy",
+    "grow",
+    "hurt/closing",
+    "power/first-hours",
+    "preserve"
+   ]
+  },
+  "age|agency": {
+   "decision": "coincidence",
+   "in": [
+    "shelter/outdoors"
+   ]
+  },
+  "age|agent": {
+   "decision": "coincidence",
+   "in": [
+    "water"
+   ]
+  },
+  "air|aircon": {
+   "decision": "same",
+   "in": [
+    "shelter/heat"
+   ]
+  },
+  "air|airspace": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/avalanche"
+   ]
+  },
+  "air|airtight": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "air|airway": {
+   "decision": "same",
+   "in": [
+    "comms/signal",
+    "grow/save-seed",
+    "hurt",
+    "hurt/bone",
+    "hurt/breathing",
+    "hurt/check",
+    "power/generator",
+    "preserve/nopower",
+    "repair/engine",
+    "shelter/co",
+    "water/chemical"
+   ]
+  },
+  "all|allergen": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/allergy"
+   ]
+  },
+  "all|allergens": {
+   "decision": "coincidence",
+   "in": [
+    "hurt"
+   ]
+  },
+  "all|allergic": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/allergy"
+   ]
+  },
+  "all|allergies": {
+   "decision": "coincidence",
+   "in": [
+    "food/special"
+   ]
+  },
+  "all|allergy": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/allergy",
+    "hurt/shock"
+   ]
+  },
+  "all|allow": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "energy"
+   ]
+  },
+  "along|alongside": {
+   "decision": "same",
+   "in": [
+    "power"
+   ]
+  },
+  "alte|alternate": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/no-car",
+    "power/long-outage"
+   ]
+  },
+  "alte|alternative": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/no-car",
+    "food/cook"
+   ]
+  },
+  "alte|alternatives": {
+   "decision": "coincidence",
+   "in": [
+    "comms"
+   ]
+  },
+  "amp|ampere": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "amp|amplification": {
+   "decision": "coincidence",
+   "in": [
+    "land"
+   ]
+  },
+  "amp|amplify": {
+   "decision": "coincidence",
+   "in": [
+    "land/coast"
+   ]
+  },
+  "and|andreas": {
+   "decision": "coincidence",
+   "in": [
+    "land/quake"
+   ]
+  },
+  "anti|antibiotic": {
+   "decision": "same",
+   "in": [
+    "health/medicine"
+   ]
+  },
+  "anti|antibiotics": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/medicine"
+   ]
+  },
+  "anti|antifreeze": {
+   "decision": "same",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "any|anyone": {
+   "decision": "same",
+   "in": [
+    "food",
+    "power"
+   ]
+  },
+  "any|anything": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "hurt/check"
+   ]
+  },
+  "any|anywhere": {
+   "decision": "same",
+   "in": [
+    "comms/phones-down"
+   ]
+  },
+  "apart|apartment": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/highrise-fire",
+    "power",
+    "power/apartment",
+    "shelter",
+    "shelter/heat-city",
+    "shelter/inplace",
+    "water",
+    "water/apartment"
+   ]
+  },
+  "apart|apartments": {
+   "decision": "coincidence",
+   "in": [
+    "power/apartment"
+   ]
+  },
+  "appear|appearance": {
+   "decision": "same",
+   "in": [
+    "food",
+    "food/throwout"
+   ]
+  },
+  "app|appear": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "hurt",
+    "hurt/closing"
+   ]
+  },
+  "app|appearance": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/throwout"
+   ]
+  },
+  "app|appears": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "app|appliance": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "food"
+   ]
+  },
+  "app|appliances": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/earthquake-after",
+    "energy",
+    "power/batteries-solar",
+    "shelter/damaged"
+   ]
+  },
+  "app|apply": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "power/generator"
+   ]
+  },
+  "app|applying": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "hurt"
+   ]
+  },
+  "app|approach": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "hurt/check"
+   ]
+  },
+  "app|approaching": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/wildfire"
+   ]
+  },
+  "app|appropedia": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "grow",
+    "grow/calories",
+    "grow/small-space"
+   ]
+  },
+  "app|appropriate": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "hurt/shock"
+   ]
+  },
+  "app|approved": {
+   "decision": "coincidence",
+   "in": [
+    "power",
+    "power/generator",
+    "preserve"
+   ]
+  },
+  "app|approximate": {
+   "decision": "coincidence",
+   "in": [
+    "grow/when-to-plant",
+    "preserve"
+   ]
+  },
+  "arc|architect": {
+   "decision": "coincidence",
+   "in": [
+    "land"
+   ]
+  },
+  "arc|arctic": {
+   "decision": "coincidence",
+   "in": [
+    "shelter"
+   ]
+  },
+  "are|area": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/phones-down",
+    "disaster",
+    "disaster/landslide",
+    "disaster/no-car",
+    "grow",
+    "hurt/sting",
+    "land",
+    "water/chemical"
+   ]
+  },
+  "are|areas": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/avalanche",
+    "disaster/no-car",
+    "disaster/volcano",
+    "food/cook",
+    "grow",
+    "grow/bugs",
+    "hurt",
+    "hurt/nohelp",
+    "land",
+    "land/coast",
+    "land/flood-fire",
+    "power/generator",
+    "shelter/outdoors"
+   ]
+  },
+  "ash|ashfall": {
+   "decision": "same",
+   "in": [
+    "disaster/volcano"
+   ]
+  },
+  "assist|assistance": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "auto|automatic": {
+   "decision": "coincidence",
+   "in": [
+    "power/gas",
+    "repair/plumbing"
+   ]
+  },
+  "back|backcountry": {
+   "decision": "coincidence",
+   "in": [
+    "water/filter"
+   ]
+  },
+  "back|backfeed": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "power"
+   ]
+  },
+  "back|background": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "grow",
+    "health",
+    "hurt",
+    "land",
+    "preserve",
+    "sanitation",
+    "water"
+   ]
+  },
+  "back|backup": {
+   "decision": "coincidence",
+   "in": [
+    "comms/local-radio",
+    "disaster",
+    "disaster/no-car",
+    "energy",
+    "food",
+    "power",
+    "power/batteries-solar",
+    "power/first-hours",
+    "power/medical",
+    "shelter"
+   ]
+  },
+  "bad|badly": {
+   "decision": "same",
+   "in": [
+    "hurt/nohelp",
+    "water/outside"
+   ]
+  },
+  "bag|bagged": {
+   "decision": "same",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "bag|bagging": {
+   "decision": "same",
+   "in": [
+    "disaster/shelter-in-place",
+    "preserve",
+    "sanitation/hands",
+    "sanitation/noflush"
+   ]
+  },
+  "band|bandage": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/bone"
+   ]
+  },
+  "band|bandages": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/closing"
+   ]
+  },
+  "bath|bathroom": {
+   "decision": "same",
+   "in": [
+    "health/pregnant",
+    "sanitation"
+   ]
+  },
+  "bat|bath": {
+   "decision": "coincidence",
+   "in": [
+    "preserve",
+    "sanitation"
+   ]
+  },
+  "bat|bathing": {
+   "decision": "coincidence",
+   "in": [
+    "water",
+    "water/chemical"
+   ]
+  },
+  "bat|bathroom": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant",
+    "sanitation"
+   ]
+  },
+  "bat|baths": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/heatcold"
+   ]
+  },
+  "bat|batteries": {
+   "decision": "coincidence",
+   "in": [
+    "comms/alerts-radio",
+    "energy",
+    "power",
+    "power/batteries-solar"
+   ]
+  },
+  "bat|battery": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/alerts-radio",
+    "comms/local-radio",
+    "energy",
+    "food",
+    "hurt/poison",
+    "power",
+    "power/batteries-solar",
+    "power/medical"
+   ]
+  },
+  "bed|bedbound": {
+   "decision": "same",
+   "in": [
+    "health/care"
+   ]
+  },
+  "bed|bedrooms": {
+   "decision": "same",
+   "in": [
+    "shelter"
+   ]
+  },
+  "bee|beeping": {
+   "decision": "coincidence",
+   "in": [
+    "shelter/co"
+   ]
+  },
+  "before|beforehand": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "hurt/closing"
+   ]
+  },
+  "bench|benchwork": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "bit|bite": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/animal-bite",
+    "hurt/snakebite",
+    "hurt/sting"
+   ]
+  },
+  "bit|bitten": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/animal-bite",
+    "hurt/snakebite"
+   ]
+  },
+  "blank|blankets": {
+   "decision": "coincidence",
+   "in": [
+    "shelter",
+    "shelter/outdoors"
+   ]
+  },
+  "book|booklet": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "food",
+    "food/cook",
+    "food/lowfood",
+    "food/outage",
+    "food/special",
+    "food/throwout",
+    "health",
+    "land",
+    "water",
+    "water/bleach",
+    "water/boil",
+    "water/chemical",
+    "water/inhome",
+    "water/outside",
+    "water/river",
+    "water/unsafe"
+   ]
+  },
+  "breath|breathe": {
+   "decision": "same",
+   "in": [
+    "comms/signal",
+    "disaster/smoke",
+    "grow/save-seed",
+    "hurt/allergy",
+    "hurt/bone",
+    "hurt/breathing",
+    "power/generator",
+    "preserve/nopower",
+    "repair/engine",
+    "shelter/co",
+    "water/chemical"
+   ]
+  },
+  "brok|broke": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "build|buildings": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "disaster/nuclear-explosion",
+    "energy",
+    "power",
+    "power/generator",
+    "repair",
+    "shelter",
+    "shelter/damaged",
+    "shelter/heat-city"
+   ]
+  },
+  "burn|burnout": {
+   "decision": "coincidence",
+   "in": [
+    "health/mind"
+   ]
+  },
+  "burn|burnt": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/burn"
+   ]
+  },
+  "bus|busbars": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "bus|bushfire": {
+   "decision": "coincidence",
+   "in": [
+    "disaster"
+   ]
+  },
+  "bus|business": {
+   "decision": "coincidence",
+   "in": [
+    "power"
+   ]
+  },
+  "butt|button": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "but|butt": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "but|button": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "cal|calibrated": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "cal|calibrating": {
+   "decision": "coincidence",
+   "in": [
+    "preserve",
+    "preserve/lowacid"
+   ]
+  },
+  "cal|california": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/earthquake-now",
+    "grow",
+    "grow/calories",
+    "grow/when-to-plant",
+    "land/quake",
+    "shelter"
+   ]
+  },
+  "cal|call": {
+   "decision": "coincidence",
+   "in": [
+    "comms/phones-down",
+    "disaster",
+    "disaster/avalanche",
+    "disaster/earthquake-after",
+    "disaster/highrise-fire",
+    "disaster/wildfire",
+    "energy",
+    "food",
+    "health/pregnant",
+    "hurt",
+    "hurt/breathing",
+    "hurt/head",
+    "hurt/heatcold",
+    "power",
+    "power/gas",
+    "shelter",
+    "shelter/co"
+   ]
+  },
+  "cal|called": {
+   "decision": "coincidence",
+   "in": [
+    "hurt"
+   ]
+  },
+  "cal|calling": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/avalanche",
+    "disaster/shelter-in-place",
+    "hurt/allergy",
+    "hurt/breathing",
+    "power/medical"
+   ]
+  },
+  "cal|calls": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/phones-down",
+    "water/boil"
+   ]
+  },
+  "cal|calm": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/hurricane",
+    "health/mind",
+    "health/pregnant",
+    "hurt/check"
+   ]
+  },
+  "cal|calorie": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "can|canals": {
+   "decision": "coincidence",
+   "in": [
+    "land/coast"
+   ]
+  },
+  "can|cancelled": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/tsunami"
+   ]
+  },
+  "can|candle": {
+   "decision": "coincidence",
+   "in": [
+    "power"
+   ]
+  },
+  "can|candles": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/earthquake-after",
+    "power",
+    "power/first-hours",
+    "shelter",
+    "shelter/damaged"
+   ]
+  },
+  "can|canned": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/cook",
+    "food/special",
+    "food/throwout",
+    "preserve",
+    "preserve/jarcheck",
+    "preserve/lowacid"
+   ]
+  },
+  "can|canner": {
+   "decision": "coincidence",
+   "in": [
+    "preserve",
+    "preserve/lowacid",
+    "preserve/method"
+   ]
+  },
+  "can|canners": {
+   "decision": "coincidence",
+   "in": [
+    "preserve",
+    "preserve/lowacid"
+   ]
+  },
+  "can|canning": {
+   "decision": "coincidence",
+   "in": [
+    "preserve",
+    "preserve/lowacid",
+    "preserve/method"
+   ]
+  },
+  "can|cannot": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/explosion",
+    "food",
+    "food/flood",
+    "food/throwout",
+    "health",
+    "health/care",
+    "health/pregnant",
+    "hurt",
+    "hurt/bone",
+    "hurt/breathing",
+    "hurt/closing",
+    "land",
+    "power",
+    "sanitation",
+    "water"
+   ]
+  },
+  "can|cant": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "card|cardboard": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/bone"
+   ]
+  },
+  "card|cardiac": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/breathing"
+   ]
+  },
+  "care|carefully": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "health"
+   ]
+  },
+  "care|caregiver": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/care"
+   ]
+  },
+  "care|caregivers": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/care",
+    "hurt"
+   ]
+  },
+  "car|carbon": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/cook",
+    "power",
+    "power/first-hours",
+    "power/generator",
+    "repair",
+    "shelter",
+    "shelter/co",
+    "shelter/cold",
+    "water"
+   ]
+  },
+  "car|carburetor": {
+   "decision": "coincidence",
+   "in": [
+    "repair",
+    "repair/engine"
+   ]
+  },
+  "car|carburetors": {
+   "decision": "coincidence",
+   "in": [
+    "repair/engine"
+   ]
+  },
+  "car|cardboard": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/bone"
+   ]
+  },
+  "car|cardiac": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/breathing"
+   ]
+  },
+  "car|cards": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/phones-down",
+    "disaster"
+   ]
+  },
+  "car|care": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "grow",
+    "health",
+    "health/care",
+    "health/pregnant",
+    "hurt",
+    "hurt/animal-bite",
+    "hurt/burn",
+    "hurt/check",
+    "hurt/closing",
+    "hurt/head",
+    "hurt/nohelp",
+    "hurt/shock",
+    "power/generator",
+    "repair",
+    "repair/dull",
+    "repair/first-tools",
+    "shelter",
+    "shelter/damaged",
+    "shelter/inplace"
+   ]
+  },
+  "car|carefully": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "health"
+   ]
+  },
+  "car|caregiver": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/care"
+   ]
+  },
+  "car|caregivers": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/care",
+    "hurt"
+   ]
+  },
+  "car|carpenter": {
+   "decision": "coincidence",
+   "in": [
+    "repair/build"
+   ]
+  },
+  "car|carpentry": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "car|carries": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "car|carrot": {
+   "decision": "coincidence",
+   "in": [
+    "land/wild-plants"
+   ]
+  },
+  "car|carry": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "grow",
+    "hurt",
+    "water",
+    "water/river"
+   ]
+  },
+  "car|carrying": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/nohelp",
+    "hurt/snakebite",
+    "repair/first-tools"
+   ]
+  },
+  "catch|catchments": {
+   "decision": "same",
+   "in": [
+    "land",
+    "land/water-source"
+   ]
+  },
+  "cat|catalog": {
+   "decision": "coincidence",
+   "in": [
+    "power/generator"
+   ]
+  },
+  "cat|catch": {
+   "decision": "coincidence",
+   "in": [
+    "power",
+    "power/batteries-solar"
+   ]
+  },
+  "cat|catchments": {
+   "decision": "coincidence",
+   "in": [
+    "land",
+    "land/water-source"
+   ]
+  },
+  "cell|cellphone": {
+   "decision": "same",
+   "in": [
+    "comms/phones-down"
+   ]
+  },
+  "cert|certified": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/calories"
+   ]
+  },
+  "charge|charger": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "power/batteries-solar",
+    "power/first-hours"
+   ]
+  },
+  "charge|chargers": {
+   "decision": "same",
+   "in": [
+    "comms/alerts-radio",
+    "power/batteries-solar"
+   ]
+  },
+  "check|checklist": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/earthquake-after",
+    "disaster/pack",
+    "energy",
+    "food",
+    "hurt",
+    "power/first-hours",
+    "power/gas",
+    "preserve/lowacid",
+    "sanitation",
+    "shelter",
+    "shelter/outdoors",
+    "water/inhome",
+    "water/unsafe"
+   ]
+  },
+  "check|checklists": {
+   "decision": "same",
+   "in": [
+    "comms"
+   ]
+  },
+  "chemist|chemistry": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "child|childbirth": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "child|children": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/volcano",
+    "food",
+    "grow",
+    "health",
+    "health/care",
+    "hurt",
+    "hurt/burn",
+    "hurt/diarrhea",
+    "sanitation/diarrhea",
+    "sanitation/spread",
+    "shelter",
+    "water"
+   ]
+  },
+  "civil|civilian": {
+   "decision": "same",
+   "in": [
+    "comms/frequencies"
+   ]
+  },
+  "class|classic": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "hurt",
+    "repair"
+   ]
+  },
+  "clinic|clinicians": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "close|closely": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "close|closer": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "close|closest": {
+   "decision": "same",
+   "in": [
+    "disaster/highrise-fire"
+   ]
+  },
+  "cloud|cloudburst": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "colour|colourless": {
+   "decision": "same",
+   "in": [
+    "shelter",
+    "shelter/co"
+   ]
+  },
+  "comfort|comfortable": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "common|commonly": {
+   "decision": "same",
+   "in": [
+    "health/medicine"
+   ]
+  },
+  "complete|completely": {
+   "decision": "same",
+   "in": [
+    "food/special",
+    "health/chronic"
+   ]
+  },
+  "compress|compressors": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "control|controller": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "control|controllers": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "cover|coverage": {
+   "decision": "coincidence",
+   "in": [
+    "comms/local-radio",
+    "comms/phones-down"
+   ]
+  },
+  "cow|coworker": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "crawl|crawlspace": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "sanitation"
+   ]
+  },
+  "cross|crosscut": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "cup|cupping": {
+   "decision": "same",
+   "in": [
+    "disaster/avalanche"
+   ]
+  },
+  "cut|cutting": {
+   "decision": "same",
+   "in": [
+    "hurt/snakebite",
+    "repair"
+   ]
+  },
+  "cut|cuttings": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "dangerous|dangerously": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "health/chronic",
+    "shelter/heat"
+   ]
+  },
+  "danger|dangerous": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "disaster/highrise-fire",
+    "disaster/volcano",
+    "energy",
+    "grow",
+    "health",
+    "health/medicine",
+    "health/start",
+    "hurt",
+    "hurt/burn",
+    "hurt/diarrhea",
+    "hurt/heatcold",
+    "hurt/nohelp",
+    "power",
+    "preserve",
+    "sanitation/diarrhea",
+    "shelter"
+   ]
+  },
+  "danger|dangerously": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "health/chronic",
+    "shelter/heat"
+   ]
+  },
+  "data|databases": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "data|datasets": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "dead|deadly": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "hurt"
+   ]
+  },
+  "demo|demonstrates": {
+   "decision": "same",
+   "in": [
+    "repair",
+    "repair/dull"
+   ]
+  },
+  "demo|demonstration": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "hurt",
+    "hurt/bleeding",
+    "hurt/breathing",
+    "repair/engine",
+    "shelter/outdoors",
+    "water"
+   ]
+  },
+  "depend|dependent": {
+   "decision": "same",
+   "in": [
+    "power",
+    "power/medical"
+   ]
+  },
+  "differ|difference": {
+   "decision": "same",
+   "in": [
+    "comms"
+   ]
+  },
+  "differ|differently": {
+   "decision": "same",
+   "in": [
+    "hurt/breathing",
+    "land",
+    "preserve"
+   ]
+  },
+  "dig|digging": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "land",
+    "repair"
+   ]
+  },
+  "direct|directly": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/mind"
+   ]
+  },
+  "disinfect|disinfectant": {
+   "decision": "same",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "distill|distillation": {
+   "decision": "same",
+   "in": [
+    "water/chemical"
+   ]
+  },
+  "doe|doesn": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/tsunami",
+    "food/lowfood",
+    "sanitation/latrine"
+   ]
+  },
+  "don|done": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "hurt",
+    "land"
+   ]
+  },
+  "don|donyboy73": {
+   "decision": "coincidence",
+   "in": [
+    "repair/engine"
+   ]
+  },
+  "door|doorway": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/earthquake-now"
+   ]
+  },
+  "doubt|doubtful": {
+   "decision": "same",
+   "in": [
+    "grow/soil-unknown"
+   ]
+  },
+  "down|downhill": {
+   "decision": "same",
+   "in": [
+    "sanitation/latrine"
+   ]
+  },
+  "down|downstream": {
+   "decision": "same",
+   "in": [
+    "disaster/volcano"
+   ]
+  },
+  "down|downwind": {
+   "decision": "same",
+   "in": [
+    "disaster/volcano"
+   ]
+  },
+  "drain|drainage": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "grow/small-space"
+   ]
+  },
+  "drive|driveway": {
+   "decision": "same",
+   "in": [
+    "disaster/landslide"
+   ]
+  },
+  "eas|ease": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/save-seed",
+    "health/pregnant"
+   ]
+  },
+  "electrical|electrically": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "electric|electrically": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "electric|electrician": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "power",
+    "power/gas",
+    "power/generator"
+   ]
+  },
+  "engine|engineering": {
+   "decision": "coincidence",
+   "in": [
+    "repair",
+    "sanitation",
+    "water"
+   ]
+  },
+  "even|evenly": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "even|event": {
+   "decision": "coincidence",
+   "in": [
+    "health/mind"
+   ]
+  },
+  "every|everyday": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "every|everyone": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/no-car",
+    "power",
+    "power/gas",
+    "sanitation/spread",
+    "shelter",
+    "shelter/damaged",
+    "shelter/inplace"
+   ]
+  },
+  "every|everything": {
+   "decision": "same",
+   "in": [
+    "power/medical",
+    "sanitation/floodmess"
+   ]
+  },
+  "exam|examine": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "exam|examining": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "exam|example": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "preserve",
+    "repair",
+    "shelter"
+   ]
+  },
+  "exam|examples": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "preserve"
+   ]
+  },
+  "fail|failure": {
+   "decision": "same",
+   "in": [
+    "water/apartment"
+   ]
+  },
+  "fall|fallout": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/nuclear-explosion",
+    "disaster/shelter-in-place",
+    "food",
+    "water",
+    "water/outside"
+   ]
+  },
+  "fan|fang": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/snakebite"
+   ]
+  },
+  "far|farm": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "repair"
+   ]
+  },
+  "far|farmers": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "far|farming": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/bugs"
+   ]
+  },
+  "far|farms": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "fast|fasteners": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "fatal|fatalities": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "find|findings": {
+   "decision": "coincidence",
+   "in": [
+    "health/start"
+   ]
+  },
+  "fire|firefighters": {
+   "decision": "same",
+   "in": [
+    "disaster/highrise-fire",
+    "disaster/wildfire"
+   ]
+  },
+  "fire|fireplace": {
+   "decision": "same",
+   "in": [
+    "food/cook",
+    "shelter"
+   ]
+  },
+  "firm|firmly": {
+   "decision": "same",
+   "in": [
+    "hurt/bleeding"
+   ]
+  },
+  "fit|fitting": {
+   "decision": "coincidence",
+   "in": [
+    "water/keepclean"
+   ]
+  },
+  "fit|fittings": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "fix|fixtures": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "flash|flashlight": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/pack",
+    "power",
+    "shelter"
+   ]
+  },
+  "flash|flashlights": {
+   "decision": "coincidence",
+   "in": [
+    "power/first-hours",
+    "shelter/damaged"
+   ]
+  },
+  "flat|flatmate": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "flood|floodwater": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/flood",
+    "disaster/hurricane",
+    "disaster/tsunami",
+    "food/flood",
+    "sanitation/floodmess",
+    "shelter"
+   ]
+  },
+  "flood|floodwaters": {
+   "decision": "same",
+   "in": [
+    "water",
+    "water/river"
+   ]
+  },
+  "flu|fluid": {
+   "decision": "coincidence",
+   "in": [
+    "food/lowfood",
+    "health/pregnant",
+    "shelter"
+   ]
+  },
+  "flu|fluids": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "sanitation/spread",
+    "shelter",
+    "shelter/heat"
+   ]
+  },
+  "flu|flush": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "sanitation/noflush"
+   ]
+  },
+  "flu|flushed": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "sanitation/noflush"
+   ]
+  },
+  "flu|flushing": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/bleeding"
+   ]
+  },
+  "food|foodborne": {
+   "decision": "same",
+   "in": [
+    "food",
+    "preserve"
+   ]
+  },
+  "form|formula": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/special"
+   ]
+  },
+  "for|foraging": {
+   "decision": "coincidence",
+   "in": [
+    "land",
+    "land/wild-plants"
+   ]
+  },
+  "for|forest": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/smoke",
+    "disaster/wildfire",
+    "land",
+    "repair",
+    "repair/dull",
+    "repair/first-tools"
+   ]
+  },
+  "for|form": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "disaster",
+    "disaster/no-car",
+    "health",
+    "hurt/nohelp",
+    "land/coast"
+   ]
+  },
+  "for|formal": {
+   "decision": "coincidence",
+   "in": [
+    "health/mind"
+   ]
+  },
+  "for|former": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/soil-unknown",
+    "land"
+   ]
+  },
+  "for|formula": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/special"
+   ]
+  },
+  "found|foundation": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/landslide",
+    "shelter"
+   ]
+  },
+  "free|freebirth": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "free|freeway": {
+   "decision": "coincidence",
+   "in": [
+    "disaster"
+   ]
+  },
+  "free|freezer": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/outage",
+    "power/first-hours",
+    "power/food-link",
+    "preserve"
+   ]
+  },
+  "free|freezing": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "preserve",
+    "shelter",
+    "shelter/cold"
+   ]
+  },
+  "front|frontline": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/check"
+   ]
+  },
+  "gas|gasoline": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "hurt/poison",
+    "power",
+    "power/generator",
+    "power/long-outage",
+    "repair",
+    "repair/engine",
+    "water",
+    "water/river"
+   ]
+  },
+  "gas|gasping": {
+   "decision": "coincidence",
+   "in": [
+    "comms/signal",
+    "grow/save-seed",
+    "hurt/bone",
+    "hurt/breathing",
+    "power/generator",
+    "preserve/nopower",
+    "repair/engine",
+    "shelter/co",
+    "water/chemical"
+   ]
+  },
+  "get|getting": {
+   "decision": "same",
+   "in": [
+    "comms/ham",
+    "comms/local-radio",
+    "comms/signal",
+    "disaster/landslide",
+    "disaster/nuclear-explosion",
+    "disaster/thunderstorm",
+    "health/pregnant",
+    "health/start",
+    "hurt",
+    "hurt/animal-bite",
+    "hurt/bleeding",
+    "hurt/diarrhea",
+    "hurt/heatcold",
+    "hurt/shock",
+    "hurt/sting",
+    "hurt/sudden",
+    "preserve",
+    "repair/dull",
+    "sanitation/diarrhea",
+    "sanitation/garbage",
+    "sanitation/spread",
+    "shelter/damaged",
+    "water/keepclean"
+   ]
+  },
+  "girl|girlfriend": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "girl|girlfriends": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "great|greatest": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "green|greenhouse": {
+   "decision": "same",
+   "in": [
+    "repair/build"
+   ]
+  },
+  "ground|groundwater": {
+   "decision": "same",
+   "in": [
+    "land",
+    "land/water-source",
+    "sanitation/latrine"
+   ]
+  },
+  "guide|guidebook": {
+   "decision": "same",
+   "in": [
+    "disaster/explosion",
+    "energy",
+    "power/batteries-solar"
+   ]
+  },
+  "guide|guideline": {
+   "decision": "same",
+   "in": [
+    "sanitation/spread"
+   ]
+  },
+  "guide|guidelines": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/medicine",
+    "hurt",
+    "hurt/burn",
+    "hurt/check",
+    "preserve"
+   ]
+  },
+  "hail|hailstorms": {
+   "decision": "same",
+   "in": [
+    "disaster/thunderstorm"
+   ]
+  },
+  "ham|hammers": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "hands|handsaw": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "hands|handsaws": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "hand|handbook": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "health/care",
+    "repair",
+    "sanitation"
+   ]
+  },
+  "hand|handle": {
+   "decision": "coincidence",
+   "in": [
+    "food/outage",
+    "hurt",
+    "repair"
+   ]
+  },
+  "hand|handled": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "hand|handles": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/home-fire",
+    "repair",
+    "repair/first-tools"
+   ]
+  },
+  "hand|handling": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "food",
+    "grow",
+    "preserve",
+    "preserve/jarcheck",
+    "repair",
+    "sanitation",
+    "sanitation/noflush"
+   ]
+  },
+  "hand|handout": {
+   "decision": "coincidence",
+   "in": [
+    "grow/small-space"
+   ]
+  },
+  "hand|handsaw": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "hand|handsaws": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "hand|handtools": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "hand|handwashing": {
+   "decision": "same",
+   "in": [
+    "food/lowfood",
+    "sanitation",
+    "sanitation/hands",
+    "sanitation/spread",
+    "water/keepclean"
+   ]
+  },
+  "hard|hardware": {
+   "decision": "coincidence",
+   "in": [
+    "comms/local-radio"
+   ]
+  },
+  "harm|harmful": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "harm|harmless": {
+   "decision": "same",
+   "in": [
+    "grow/bugs",
+    "hurt/snakebite"
+   ]
+  },
+  "hazard|hazardous": {
+   "decision": "same",
+   "in": [
+    "disaster/volcano",
+    "repair"
+   ]
+  },
+  "head|headache": {
+   "decision": "same",
+   "in": [
+    "health",
+    "hurt",
+    "shelter/co"
+   ]
+  },
+  "health|healthily": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "heal|health": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "health",
+    "health/care",
+    "health/chronic",
+    "health/medicine",
+    "health/mind",
+    "health/start",
+    "hurt",
+    "hurt/check",
+    "hurt/nohelp",
+    "land",
+    "repair",
+    "sanitation",
+    "sanitation/garbage",
+    "sanitation/latrine",
+    "sanitation/spread",
+    "shelter/smoke",
+    "water",
+    "water/bleach",
+    "water/keepclean",
+    "water/outside"
+   ]
+  },
+  "heal|healthily": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "heal|healthy": {
+   "decision": "same",
+   "in": [
+    "food",
+    "grow",
+    "health",
+    "sanitation",
+    "sanitation/floodmess"
+   ]
+  },
+  "hear|heart": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/chronic",
+    "hurt",
+    "hurt/breathing",
+    "hurt/snakebite",
+    "hurt/sudden",
+    "shelter/smoke"
+   ]
+  },
+  "heat|heatstroke": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/heatcold"
+   ]
+  },
+  "heat|heatwave": {
+   "decision": "same",
+   "in": [
+    "shelter"
+   ]
+  },
+  "her|herbs": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "her|here": {
+   "decision": "coincidence",
+   "in": [
+    "comms/local-radio",
+    "comms/phones-down",
+    "health",
+    "land/quake"
+   ]
+  },
+  "her|hero": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/save-seed"
+   ]
+  },
+  "high|highly": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "hill|hillside": {
+   "decision": "same",
+   "in": [
+    "disaster/landslide"
+   ]
+  },
+  "hill|hillsides": {
+   "decision": "same",
+   "in": [
+    "land/flood-fire"
+   ]
+  },
+  "his|hissing": {
+   "decision": "coincidence",
+   "in": [
+    "power/gas"
+   ]
+  },
+  "his|historical": {
+   "decision": "coincidence",
+   "in": [
+    "comms/signal",
+    "disaster",
+    "energy",
+    "grow",
+    "grow/when-to-plant",
+    "land",
+    "repair",
+    "repair/first-tools",
+    "repair/weld"
+   ]
+  },
+  "his|history": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/soil-unknown",
+    "land",
+    "preserve"
+   ]
+  },
+  "hot|hotel": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "hot|hotlines": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "hot|hotter": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "grow/calories",
+    "shelter/heat-city"
+   ]
+  },
+  "house|household": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "energy",
+    "grow",
+    "health",
+    "land",
+    "power",
+    "sanitation",
+    "sanitation/garbage",
+    "sanitation/spread",
+    "water/bleach"
+   ]
+  },
+  "hub|hubby": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "human|humanitarian": {
+   "decision": "same",
+   "in": [
+    "sanitation",
+    "water"
+   ]
+  },
+  "hydro|hydrogen": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "power"
+   ]
+  },
+  "ill|illinois": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "ill|illustrated": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/bone",
+    "hurt/closing"
+   ]
+  },
+  "ill|illustration": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/nohelp"
+   ]
+  },
+  "immediate|immediately": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/wildfire",
+    "hurt/shock",
+    "power",
+    "shelter"
+   ]
+  },
+  "inspect|inspector": {
+   "decision": "same",
+   "in": [
+    "shelter"
+   ]
+  },
+  "isn|isnt": {
+   "decision": "same",
+   "in": [
+    "hurt/breathing"
+   ]
+  },
+  "its|itself": {
+   "decision": "same",
+   "in": [
+    "water/filter"
+   ]
+  },
+  "join|joinery": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "join|joint": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "join|joints": {
+   "decision": "coincidence",
+   "in": [
+    "hurt"
+   ]
+  },
+  "kid|kidney": {
+   "decision": "coincidence",
+   "in": [
+    "shelter"
+   ]
+  },
+  "kit|kitchen": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "health/pregnant",
+    "sanitation",
+    "sanitation/noflush"
+   ]
+  },
+  "kit|kitchens": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/garbage"
+   ]
+  },
+  "kit|kitten": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "kit|kittens": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "labor|laboratory": {
+   "decision": "coincidence",
+   "in": [
+    "land"
+   ]
+  },
+  "lab|label": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "food",
+    "food/cook",
+    "power",
+    "repair/plumbing",
+    "water/bleach"
+   ]
+  },
+  "lab|labeling": {
+   "decision": "coincidence",
+   "in": [
+    "water"
+   ]
+  },
+  "lab|labelled": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "lab|labor": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/pregnant"
+   ]
+  },
+  "lab|laboratory": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "lab|labour": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "land|landfall": {
+   "decision": "same",
+   "in": [
+    "disaster/hurricane"
+   ]
+  },
+  "land|landline": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/thunderstorm"
+   ]
+  },
+  "land|landmark": {
+   "decision": "same",
+   "in": [
+    "comms/navigate"
+   ]
+  },
+  "land|landslide": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/landslide",
+    "land"
+   ]
+  },
+  "land|landslides": {
+   "decision": "same",
+   "in": [
+    "land",
+    "land/flood-fire",
+    "land/quake"
+   ]
+  },
+  "large|larger": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/tsunami",
+    "grow"
+   ]
+  },
+  "lay|layout": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "left|leftover": {
+   "decision": "same",
+   "in": [
+    "health/medicine"
+   ]
+  },
+  "left|leftovers": {
+   "decision": "same",
+   "in": [
+    "food/lowfood"
+   ]
+  },
+  "less|lesson": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "land",
+    "repair"
+   ]
+  },
+  "less|lessons": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "let|letting": {
+   "decision": "same",
+   "in": [
+    "sanitation/garbage",
+    "water/outside"
+   ]
+  },
+  "life|lifespans": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "light|lightning": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/thunderstorm"
+   ]
+  },
+  "like|likely": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/landslide",
+    "hurt",
+    "power"
+   ]
+  },
+  "line|liner": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/noflush"
+   ]
+  },
+  "line|liners": {
+   "decision": "coincidence",
+   "in": [
+    "preserve/nopower"
+   ]
+  },
+  "list|listening": {
+   "decision": "coincidence",
+   "in": [
+    "health/mind",
+    "hurt"
+   ]
+  },
+  "local|locally": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "grow/when-to-plant"
+   ]
+  },
+  "loo|look": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "grow/soil-unknown",
+    "health",
+    "health/start",
+    "hurt",
+    "hurt/check",
+    "hurt/nohelp",
+    "land",
+    "land/water-source",
+    "land/wild-plants",
+    "preserve",
+    "sanitation/noflush",
+    "water",
+    "water/unsafe"
+   ]
+  },
+  "loo|looking": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "grow/bugs",
+    "health",
+    "power/batteries-solar"
+   ]
+  },
+  "loo|looks": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/bone"
+   ]
+  },
+  "loo|loose": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "energy",
+    "hurt",
+    "hurt/diarrhea",
+    "land",
+    "land/coast",
+    "sanitation"
+   ]
+  },
+  "los|lose": {
+   "decision": "coincidence",
+   "in": [
+    "land",
+    "water",
+    "water/apartment"
+   ]
+  },
+  "los|losses": {
+   "decision": "coincidence",
+   "in": [
+    "land/quake"
+   ]
+  },
+  "los|lost": {
+   "decision": "coincidence",
+   "in": [
+    "comms/phones-down",
+    "comms/signal",
+    "food/cook",
+    "health/pregnant",
+    "hurt"
+   ]
+  },
+  "low|lowered": {
+   "decision": "same",
+   "in": [
+    "health/chronic"
+   ]
+  },
+  "low|lowering": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "low|lowest": {
+   "decision": "same",
+   "in": [
+    "disaster/tornado"
+   ]
+  },
+  "machine|machinery": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "main|mainly": {
+   "decision": "same",
+   "in": [
+    "health",
+    "repair"
+   ]
+  },
+  "main|maintain": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "main|maintaining": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "main|maintenance": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "power",
+    "repair"
+   ]
+  },
+  "makes|makeshift": {
+   "decision": "same",
+   "in": [
+    "sanitation/hands"
+   ]
+  },
+  "make|maker": {
+   "decision": "same",
+   "in": [
+    "repair/dull",
+    "water/filter"
+   ]
+  },
+  "make|makeshift": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/hands"
+   ]
+  },
+  "manage|management": {
+   "decision": "same",
+   "in": [
+    "disaster/no-car",
+    "grow",
+    "health",
+    "power/apartment",
+    "preserve"
+   ]
+  },
+  "manage|manager": {
+   "decision": "same",
+   "in": [
+    "power"
+   ]
+  },
+  "manage|managers": {
+   "decision": "same",
+   "in": [
+    "shelter/inplace"
+   ]
+  },
+  "mean|meant": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "mean|meanwhile": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "men|mental": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/mind"
+   ]
+  },
+  "men|mentioned": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "hurt"
+   ]
+  },
+  "men|mentions": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/sudden"
+   ]
+  },
+  "mesh|meshtastic": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/local-radio"
+   ]
+  },
+  "mess|message": {
+   "decision": "coincidence",
+   "in": [
+    "comms"
+   ]
+  },
+  "mess|messages": {
+   "decision": "coincidence",
+   "in": [
+    "comms/local-radio",
+    "comms/phones-down"
+   ]
+  },
+  "mess|messaging": {
+   "decision": "coincidence",
+   "in": [
+    "comms/phones-down"
+   ]
+  },
+  "mess|messenger": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "hurt/nohelp"
+   ]
+  },
+  "metal|metalwork": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "micro|microbes": {
+   "decision": "same",
+   "in": [
+    "preserve"
+   ]
+  },
+  "micro|microhydropower": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "micro|microwaves": {
+   "decision": "same",
+   "in": [
+    "preserve"
+   ]
+  },
+  "midwife|midwifery": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "mig|might": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "preserve",
+    "preserve/jarcheck",
+    "water/unsafe"
+   ]
+  },
+  "min|minder": {
+   "decision": "coincidence",
+   "in": [
+    "power"
+   ]
+  },
+  "min|minimum": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "hurt",
+    "sanitation",
+    "water/keepclean"
+   ]
+  },
+  "min|minor": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/burn"
+   ]
+  },
+  "min|minute": {
+   "decision": "same",
+   "in": [
+    "comms/navigate",
+    "energy",
+    "grow",
+    "health/pregnant"
+   ]
+  },
+  "min|minutes": {
+   "decision": "same",
+   "in": [
+    "disaster/home-fire",
+    "disaster/nuclear-explosion",
+    "disaster/shelter-in-place",
+    "energy",
+    "grow/save-seed",
+    "health/pregnant",
+    "hurt",
+    "hurt/bleeding",
+    "hurt/bone",
+    "hurt/breathing",
+    "power",
+    "preserve/lowacid",
+    "repair",
+    "shelter/outdoors"
+   ]
+  },
+  "mix|mixture": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "modes|modest": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "most|mostly": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "land/quake",
+    "preserve"
+   ]
+  },
+  "mouth|mouthful": {
+   "decision": "same",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "move|movement": {
+   "decision": "same",
+   "in": [
+    "health",
+    "hurt/head"
+   ]
+  },
+  "mud|mudflow": {
+   "decision": "same",
+   "in": [
+    "disaster/landslide"
+   ]
+  },
+  "mud|mudflows": {
+   "decision": "same",
+   "in": [
+    "land/flood-fire"
+   ]
+  },
+  "mud|mudslide": {
+   "decision": "same",
+   "in": [
+    "disaster/landslide"
+   ]
+  },
+  "near|nearby": {
+   "decision": "same",
+   "in": [
+    "disaster/earthquake-now",
+    "disaster/explosion",
+    "disaster/thunderstorm",
+    "land/water-source",
+    "power",
+    "water/river"
+   ]
+  },
+  "near|nearly": {
+   "decision": "same",
+   "in": [
+    "food/special",
+    "health/chronic"
+   ]
+  },
+  "neighbor|neighborhood": {
+   "decision": "same",
+   "in": [
+    "comms/local-radio",
+    "disaster"
+   ]
+  },
+  "neighbor|neighborhoods": {
+   "decision": "same",
+   "in": [
+    "comms/local-radio"
+   ]
+  },
+  "news|newspapers": {
+   "decision": "same",
+   "in": [
+    "preserve"
+   ]
+  },
+  "new|newborn": {
+   "decision": "same",
+   "in": [
+    "food/special",
+    "health/pregnant"
+   ]
+  },
+  "new|newspapers": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "non|nonperishable": {
+   "decision": "same",
+   "in": [
+    "food"
+   ]
+  },
+  "normal|normally": {
+   "decision": "same",
+   "in": [
+    "hurt/breathing",
+    "water/apartment"
+   ]
+  },
+  "north|northeast": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "north|northern": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "not|notably": {
+   "decision": "coincidence",
+   "in": [
+    "water"
+   ]
+  },
+  "not|note": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "sanitation/garbage",
+    "sanitation/latrine",
+    "sanitation/noflush",
+    "water",
+    "water/boil",
+    "water/filter",
+    "water/keepclean"
+   ]
+  },
+  "not|notice": {
+   "decision": "coincidence",
+   "in": [
+    "shelter",
+    "water",
+    "water/unsafe"
+   ]
+  },
+  "not|notify": {
+   "decision": "coincidence",
+   "in": [
+    "power"
+   ]
+  },
+  "numb|numbered": {
+   "decision": "coincidence",
+   "in": [
+    "health/start"
+   ]
+  },
+  "object|objectives": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "offs|offspring": {
+   "decision": "coincidence",
+   "in": [
+    "grow/save-seed"
+   ]
+  },
+  "off|offering": {
+   "decision": "coincidence",
+   "in": [
+    "health/mind"
+   ]
+  },
+  "off|office": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "off|official": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/alerts-radio",
+    "comms/ham",
+    "disaster",
+    "disaster/tsunami",
+    "shelter"
+   ]
+  },
+  "off|officials": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/tsunami",
+    "shelter",
+    "shelter/damaged"
+   ]
+  },
+  "off|offline": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "off|offspring": {
+   "decision": "coincidence",
+   "in": [
+    "grow/save-seed"
+   ]
+  },
+  "open|openings": {
+   "decision": "same",
+   "in": [
+    "disaster/volcano",
+    "food/cook",
+    "shelter/co"
+   ]
+  },
+  "open|openstreetmap": {
+   "decision": "coincidence",
+   "in": [
+    "land"
+   ]
+  },
+  "opt|optional": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "grow"
+   ]
+  },
+  "other|otherwise": {
+   "decision": "same",
+   "in": [
+    "disaster/tornado",
+    "food"
+   ]
+  },
+  "out|outage": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "food",
+    "food/cook",
+    "food/outage",
+    "health",
+    "health/pregnant",
+    "land",
+    "power",
+    "power/first-hours",
+    "power/generator",
+    "power/long-outage",
+    "power/medical",
+    "shelter",
+    "shelter/co",
+    "shelter/heat"
+   ]
+  },
+  "out|outages": {
+   "decision": "same",
+   "in": [
+    "food",
+    "power",
+    "power/long-outage"
+   ]
+  },
+  "out|outbreak": {
+   "decision": "same",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "out|outdated": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/local-radio",
+    "preserve",
+    "preserve/lowacid"
+   ]
+  },
+  "out|outdoor": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "food/cook",
+    "sanitation/latrine",
+    "shelter",
+    "shelter/cold",
+    "water/outside",
+    "water/river"
+   ]
+  },
+  "out|outdoors": {
+   "decision": "same",
+   "in": [
+    "disaster/earthquake-now",
+    "disaster/hurricane",
+    "disaster/nuclear-explosion",
+    "disaster/thunderstorm",
+    "disaster/wildfire",
+    "food",
+    "food/cook",
+    "power",
+    "power/generator",
+    "preserve",
+    "preserve/nopower",
+    "repair/first-tools",
+    "shelter",
+    "shelter/co",
+    "shelter/outdoors"
+   ]
+  },
+  "out|outflow": {
+   "decision": "same",
+   "in": [
+    "shelter"
+   ]
+  },
+  "out|output": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "out|outrun": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/tornado"
+   ]
+  },
+  "out|outside": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "disaster",
+    "disaster/earthquake-now",
+    "disaster/highrise-fire",
+    "disaster/thunderstorm",
+    "disaster/tornado",
+    "power",
+    "power/gas",
+    "power/generator",
+    "sanitation/garbage",
+    "shelter",
+    "shelter/smoke"
+   ]
+  },
+  "over|overdose": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/poison"
+   ]
+  },
+  "over|overflows": {
+   "decision": "same",
+   "in": [
+    "water"
+   ]
+  },
+  "over|overhead": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "over|overheat": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "over|overheated": {
+   "decision": "same",
+   "in": [
+    "hurt"
+   ]
+  },
+  "over|overloaded": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/phones-down"
+   ]
+  },
+  "over|overnight": {
+   "decision": "same",
+   "in": [
+    "shelter/cold"
+   ]
+  },
+  "over|overpass": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/tornado"
+   ]
+  },
+  "over|overview": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/ham",
+    "energy",
+    "food",
+    "grow",
+    "grow/small-space",
+    "hurt",
+    "land",
+    "preserve",
+    "sanitation",
+    "water"
+   ]
+  },
+  "over|overwhelm": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "over|overwhelmed": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "pack|package": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/explosion"
+   ]
+  },
+  "pack|packages": {
+   "decision": "same",
+   "in": [
+    "disaster/explosion",
+    "preserve/nopower"
+   ]
+  },
+  "pack|packaging": {
+   "decision": "same",
+   "in": [
+    "preserve/nopower"
+   ]
+  },
+  "pack|packet": {
+   "decision": "same",
+   "in": [
+    "grow/save-seed"
+   ]
+  },
+  "pack|packets": {
+   "decision": "same",
+   "in": [
+    "sanitation/diarrhea"
+   ]
+  },
+  "page|pager": {
+   "decision": "coincidence",
+   "in": [
+    "power/generator"
+   ]
+  },
+  "pain|paint": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/soil-unknown"
+   ]
+  },
+  "pain|painted": {
+   "decision": "coincidence",
+   "in": [
+    "grow/soil-unknown"
+   ]
+  },
+  "panic|panicking": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "part|participant": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "water/bleach"
+   ]
+  },
+  "part|particle": {
+   "decision": "same",
+   "in": [
+    "shelter/smoke"
+   ]
+  },
+  "part|particles": {
+   "decision": "same",
+   "in": [
+    "disaster/smoke",
+    "shelter/smoke",
+    "water/unsafe"
+   ]
+  },
+  "part|partly": {
+   "decision": "same",
+   "in": [
+    "food/cook",
+    "power"
+   ]
+  },
+  "part|partner": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/avalanche",
+    "health/pregnant"
+   ]
+  },
+  "part|partners": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "part|partum": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pass|passive": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/heatcold"
+   ]
+  },
+  "path|pathogens": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "pee|peeling": {
+   "decision": "coincidence",
+   "in": [
+    "grow/soil-unknown"
+   ]
+  },
+  "pee|peer": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "person|personnel": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "shelter"
+   ]
+  },
+  "per|percent": {
+   "decision": "coincidence",
+   "in": [
+    "water/bleach"
+   ]
+  },
+  "per|performs": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "per|perfume": {
+   "decision": "coincidence",
+   "in": [
+    "water/bleach"
+   ]
+  },
+  "per|perfumed": {
+   "decision": "coincidence",
+   "in": [
+    "water/bleach"
+   ]
+  },
+  "per|perineal": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "per|perineum": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "per|perishable": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/throwout"
+   ]
+  },
+  "per|person": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/care",
+    "health/mind",
+    "health/start",
+    "hurt",
+    "hurt/allergy",
+    "hurt/animal-bite",
+    "hurt/breathing",
+    "hurt/burn",
+    "hurt/check",
+    "hurt/diarrhea",
+    "hurt/head",
+    "hurt/heatcold",
+    "hurt/nohelp",
+    "hurt/poison",
+    "hurt/shock",
+    "hurt/snakebite",
+    "hurt/sudden",
+    "power",
+    "repair",
+    "sanitation/spread",
+    "shelter",
+    "shelter/cold",
+    "water",
+    "water/keepclean"
+   ]
+  },
+  "per|personal": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/pack"
+   ]
+  },
+  "per|personnel": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "shelter"
+   ]
+  },
+  "per|persons": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "pest|pesticide": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "hurt",
+    "hurt/poison"
+   ]
+  },
+  "pest|pesticides": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "pet|petrol": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/poison",
+    "power/generator",
+    "repair/engine"
+   ]
+  },
+  "pick|pickle": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "pick|pickled": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "pick|pickles": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "pick|pickling": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "pick|pickup": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/garbage"
+   ]
+  },
+  "place|placement": {
+   "decision": "same",
+   "in": [
+    "power/generator"
+   ]
+  },
+  "place|placenta": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "plant|plantings": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "plan|planners": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "plan|plant": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/shelter-in-place",
+    "grow",
+    "grow/when-to-plant",
+    "land",
+    "land/wild-plants"
+   ]
+  },
+  "plan|planting": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/calories",
+    "grow/when-to-plant"
+   ]
+  },
+  "plan|plantings": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "plan|plants": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/bugs",
+    "land",
+    "land/wild-plants"
+   ]
+  },
+  "poison|poisonous": {
+   "decision": "same",
+   "in": [
+    "health",
+    "land",
+    "land/wild-plants",
+    "repair"
+   ]
+  },
+  "post|postnatal": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "post|postpartum": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pot|potato": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/when-to-plant"
+   ]
+  },
+  "pot|potatoes": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/calories"
+   ]
+  },
+  "power|powerbank": {
+   "decision": "same",
+   "in": [
+    "power/batteries-solar"
+   ]
+  },
+  "prepare|preparedness": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "food",
+    "grow",
+    "shelter"
+   ]
+  },
+  "prevent|preventive": {
+   "decision": "same",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "pre|precarious": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "water"
+   ]
+  },
+  "pre|precautions": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "health",
+    "health/medicine",
+    "hurt/sudden",
+    "shelter"
+   ]
+  },
+  "pre|preeclampsia": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|prefer": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "food/special"
+   ]
+  },
+  "pre|pregant": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|preggers": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|preggo": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|pregnancy": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/pregnant"
+   ]
+  },
+  "pre|pregnant": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "health/pregnant",
+    "hurt/breathing",
+    "shelter/heat-city"
+   ]
+  },
+  "pre|pregnent": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|pregnet": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|premature": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|prenatal": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|preparation": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "pre|prepare": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/tsunami",
+    "food",
+    "food/lowfood",
+    "health/pregnant",
+    "shelter",
+    "shelter/cold"
+   ]
+  },
+  "pre|prepared": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/ham",
+    "disaster",
+    "food/special",
+    "grow",
+    "repair"
+   ]
+  },
+  "pre|preparedness": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "food",
+    "grow",
+    "shelter"
+   ]
+  },
+  "pre|preparing": {
+   "decision": "same",
+   "in": [
+    "food",
+    "repair/dull",
+    "shelter/cold",
+    "water"
+   ]
+  },
+  "pre|prepper": {
+   "decision": "same",
+   "in": [
+    "comms/ham"
+   ]
+  },
+  "pre|prescribed": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/allergy"
+   ]
+  },
+  "pre|prescription": {
+   "decision": "coincidence",
+   "in": [
+    "health/chronic"
+   ]
+  },
+  "pre|prescriptions": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/pack",
+    "health/chronic",
+    "hurt"
+   ]
+  },
+  "pre|preservation": {
+   "decision": "coincidence",
+   "in": [
+    "food/throwout",
+    "preserve"
+   ]
+  },
+  "pre|preserve": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "pre|preserving": {
+   "decision": "coincidence",
+   "in": [
+    "grow/when-to-plant",
+    "preserve",
+    "preserve/nopower"
+   ]
+  },
+  "pre|pressing": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/bleeding"
+   ]
+  },
+  "pre|pressure": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/care",
+    "health/chronic",
+    "health/pregnant",
+    "hurt",
+    "hurt/bleeding",
+    "preserve",
+    "preserve/lowacid",
+    "preserve/method",
+    "water",
+    "water/apartment"
+   ]
+  },
+  "pre|pressurizing": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "pre|preterm": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pre|prevent": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "health"
+   ]
+  },
+  "pre|prevented": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "pre|preventing": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "health",
+    "health/care",
+    "sanitation"
+   ]
+  },
+  "pre|prevention": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "health",
+    "health/care",
+    "hurt",
+    "power",
+    "sanitation",
+    "shelter"
+   ]
+  },
+  "pre|preventive": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "pre|prevents": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/bleeding"
+   ]
+  },
+  "pre|previous": {
+   "decision": "coincidence",
+   "in": [
+    "hurt"
+   ]
+  },
+  "print|printable": {
+   "decision": "same",
+   "in": [
+    "food"
+   ]
+  },
+  "program|programme": {
+   "decision": "same",
+   "in": [
+    "hurt"
+   ]
+  },
+  "protect|protective": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "repair",
+    "repair/first-tools",
+    "sanitation/floodmess",
+    "shelter/damaged"
+   ]
+  },
+  "provide|providers": {
+   "decision": "same",
+   "in": [
+    "health",
+    "hurt"
+   ]
+  },
+  "public|publication": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "pull|pulley": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "pus|push": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "pus|pushing": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant",
+    "hurt/bleeding"
+   ]
+  },
+  "put|putting": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "sanitation"
+   ]
+  },
+  "quick|quickly": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/pack",
+    "health",
+    "health/pregnant",
+    "hurt",
+    "hurt/animal-bite",
+    "hurt/heatcold",
+    "repair",
+    "sanitation",
+    "sanitation/diarrhea"
+   ]
+  },
+  "quick|quicksand": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "land/coast"
+   ]
+  },
+  "quick|quickstart": {
+   "decision": "same",
+   "in": [
+    "comms"
+   ]
+  },
+  "radio|radiological": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "rain|rainwater": {
+   "decision": "same",
+   "in": [
+    "land",
+    "land/water-source",
+    "water",
+    "water/outside"
+   ]
+  },
+  "ran|range": {
+   "decision": "coincidence",
+   "in": [
+    "comms/alerts-radio",
+    "comms/ham"
+   ]
+  },
+  "ran|ranges": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "ratio|rationed": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/lowfood"
+   ]
+  },
+  "rat|rate": {
+   "decision": "coincidence",
+   "in": [
+    "hurt"
+   ]
+  },
+  "rat|rather": {
+   "decision": "coincidence",
+   "in": [
+    "comms/phones-down",
+    "disaster/earthquake-after",
+    "grow"
+   ]
+  },
+  "rat|ratings": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "rat|ratio": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/breathing",
+    "preserve"
+   ]
+  },
+  "rat|rationed": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "food/lowfood"
+   ]
+  },
+  "rat|rattlesnake": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/snakebite"
+   ]
+  },
+  "read|readings": {
+   "decision": "same",
+   "in": [
+    "food",
+    "grow",
+    "sanitation",
+    "shelter",
+    "water"
+   ]
+  },
+  "real|really": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "receive|receiver": {
+   "decision": "same",
+   "in": [
+    "comms"
+   ]
+  },
+  "receive|receivers": {
+   "decision": "same",
+   "in": [
+    "comms/alerts-radio"
+   ]
+  },
+  "red|reduce": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "regular|regularly": {
+   "decision": "same",
+   "in": [
+    "grow/bugs"
+   ]
+  },
+  "repair|repairman": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "rescue|rescuers": {
+   "decision": "same",
+   "in": [
+    "comms/signal",
+    "disaster"
+   ]
+  },
+  "resist|resistance": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "resist|resistant": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "repair",
+    "water"
+   ]
+  },
+  "rest|restocked": {
+   "decision": "coincidence",
+   "in": [
+    "hurt"
+   ]
+  },
+  "rest|restore": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "repair"
+   ]
+  },
+  "rest|restricted": {
+   "decision": "coincidence",
+   "in": [
+    "shelter"
+   ]
+  },
+  "rid|ride": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/no-car"
+   ]
+  },
+  "risk|riskier": {
+   "decision": "same",
+   "in": [
+    "shelter/heat-city"
+   ]
+  },
+  "rock|rockfall": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/landslide"
+   ]
+  },
+  "roof|rooftop": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "energy"
+   ]
+  },
+  "roof|rooftops": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "room|roommate": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "room|roommates": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "rub|rubber": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "sanitation/garbage"
+   ]
+  },
+  "rub|rubbing": {
+   "decision": "same",
+   "in": [
+    "hurt/heatcold",
+    "hurt/snakebite",
+    "hurt/sting",
+    "sanitation/hands"
+   ]
+  },
+  "rub|rubbish": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "sanitation/garbage"
+   ]
+  },
+  "rub|rubble": {
+   "decision": "coincidence",
+   "in": [
+    "comms/signal"
+   ]
+  },
+  "run|runaway": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "power",
+    "power/batteries-solar"
+   ]
+  },
+  "run|running": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/thunderstorm",
+    "energy",
+    "food/lowfood",
+    "food/special",
+    "grow/save-seed",
+    "health/chronic",
+    "hurt/burn",
+    "hurt/closing",
+    "power",
+    "power/batteries-solar",
+    "power/generator",
+    "preserve/nopower",
+    "repair",
+    "repair/engine",
+    "repair/plumbing",
+    "sanitation/hands",
+    "shelter",
+    "shelter/co",
+    "water",
+    "water/chemical"
+   ]
+  },
+  "run|runoff": {
+   "decision": "same",
+   "in": [
+    "land/flood-fire"
+   ]
+  },
+  "run|runout": {
+   "decision": "same",
+   "in": [
+    "disaster/avalanche"
+   ]
+  },
+  "sac|sacramento": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/calories"
+   ]
+  },
+  "safe|safely": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/pack",
+    "food",
+    "food/cook",
+    "grow/save-seed",
+    "health",
+    "power/generator",
+    "preserve",
+    "preserve/nopower",
+    "repair/engine",
+    "repair/first-tools",
+    "sanitation/garbage",
+    "shelter/co",
+    "shelter/cold",
+    "water/chemical"
+   ]
+  },
+  "safe|safest": {
+   "decision": "same",
+   "in": [
+    "disaster/hurricane",
+    "disaster/thunderstorm",
+    "water/boil"
+   ]
+  },
+  "safe|safety": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/phones-down",
+    "disaster",
+    "disaster/earthquake-after",
+    "disaster/tsunami",
+    "energy",
+    "food",
+    "grow",
+    "health",
+    "hurt",
+    "hurt/check",
+    "land",
+    "power",
+    "power/batteries-solar",
+    "preserve",
+    "preserve/lowacid",
+    "repair",
+    "repair/first-tools",
+    "repair/weld",
+    "sanitation/noflush",
+    "shelter",
+    "shelter/co",
+    "shelter/heat",
+    "water",
+    "water/unsafe"
+   ]
+  },
+  "san|sanding": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "san|sandy": {
+   "decision": "coincidence",
+   "in": [
+    "disaster"
+   ]
+  },
+  "san|sanitary": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "san|sanitation": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "water"
+   ]
+  },
+  "san|sanitiser": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "san|sanitizer": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation",
+    "sanitation/hands",
+    "water"
+   ]
+  },
+  "san|sanitizing": {
+   "decision": "coincidence",
+   "in": [
+    "food/flood",
+    "sanitation/floodmess"
+   ]
+  },
+  "seal|sealable": {
+   "decision": "same",
+   "in": [
+    "sanitation/noflush"
+   ]
+  },
+  "search|searchable": {
+   "decision": "same",
+   "in": [
+    "grow/when-to-plant"
+   ]
+  },
+  "sea|seafood": {
+   "decision": "same",
+   "in": [
+    "preserve"
+   ]
+  },
+  "sea|seal": {
+   "decision": "coincidence",
+   "in": [
+    "preserve",
+    "shelter/inplace"
+   ]
+  },
+  "sea|sealable": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/noflush"
+   ]
+  },
+  "sea|sealed": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/volcano",
+    "food/flood",
+    "grow/soil-unknown",
+    "preserve",
+    "sanitation"
+   ]
+  },
+  "sea|sealing": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/highrise-fire",
+    "disaster/shelter-in-place",
+    "shelter",
+    "shelter/smoke"
+   ]
+  },
+  "sea|search": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/avalanche",
+    "grow"
+   ]
+  },
+  "sea|searchable": {
+   "decision": "coincidence",
+   "in": [
+    "grow/when-to-plant"
+   ]
+  },
+  "sea|searching": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/avalanche"
+   ]
+  },
+  "sea|season": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/save-seed",
+    "grow/when-to-plant",
+    "shelter"
+   ]
+  },
+  "sea|seat": {
+   "decision": "coincidence",
+   "in": [
+    "repair/plumbing",
+    "sanitation/noflush"
+   ]
+  },
+  "sea|seawater": {
+   "decision": "same",
+   "in": [
+    "hurt/sting",
+    "water",
+    "water/chemical",
+    "water/outside"
+   ]
+  },
+  "second|secondary": {
+   "decision": "same",
+   "in": [
+    "disaster/explosion",
+    "grow"
+   ]
+  },
+  "see|seeding": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "see|seeds": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/save-seed"
+   ]
+  },
+  "see|seek": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "hurt",
+    "hurt/closing",
+    "power",
+    "shelter/smoke",
+    "water"
+   ]
+  },
+  "see|seeking": {
+   "decision": "coincidence",
+   "in": [
+    "health/start"
+   ]
+  },
+  "serious|seriously": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/mind"
+   ]
+  },
+  "set|setting": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "hurt",
+    "land/flood-fire",
+    "sanitation/noflush"
+   ]
+  },
+  "set|settings": {
+   "decision": "same",
+   "in": [
+    "shelter/smoke"
+   ]
+  },
+  "set|settle": {
+   "decision": "coincidence",
+   "in": [
+    "water/chemical",
+    "water/unsafe"
+   ]
+  },
+  "set|settling": {
+   "decision": "coincidence",
+   "in": [
+    "water"
+   ]
+  },
+  "set|setups": {
+   "decision": "same",
+   "in": [
+    "shelter/outdoors",
+    "water"
+   ]
+  },
+  "sharp|sharpening": {
+   "decision": "same",
+   "in": [
+    "repair",
+    "repair/dull"
+   ]
+  },
+  "sharp|sharpens": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "she|sheep": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/poison"
+   ]
+  },
+  "she|sheet": {
+   "decision": "coincidence",
+   "in": [
+    "comms/alerts-radio",
+    "comms/phones-down",
+    "disaster",
+    "disaster/avalanche",
+    "disaster/earthquake-now",
+    "disaster/highrise-fire",
+    "disaster/hurricane",
+    "disaster/landslide",
+    "disaster/nuclear-explosion",
+    "disaster/thunderstorm",
+    "disaster/tornado",
+    "disaster/volcano",
+    "food",
+    "food/cook",
+    "food/flood",
+    "food/outage",
+    "food/special",
+    "food/throwout",
+    "health",
+    "land/coast",
+    "land/flood-fire",
+    "power",
+    "power/batteries-solar",
+    "power/first-hours",
+    "preserve",
+    "preserve/lowacid",
+    "sanitation/floodmess",
+    "shelter/cold",
+    "shelter/damaged",
+    "shelter/heat",
+    "water/outside",
+    "water/unsafe"
+   ]
+  },
+  "she|sheeting": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/pack",
+    "disaster/shelter-in-place",
+    "hurt",
+    "shelter"
+   ]
+  },
+  "she|sheets": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "food",
+    "land",
+    "power"
+   ]
+  },
+  "she|shelf": {
+   "decision": "coincidence",
+   "in": [
+    "food/lowfood",
+    "food/outage"
+   ]
+  },
+  "she|shelter": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/landslide",
+    "disaster/nuclear-explosion",
+    "disaster/shelter-in-place",
+    "disaster/tornado",
+    "disaster/volcano",
+    "grow/small-space",
+    "health/pregnant",
+    "hurt/heatcold",
+    "sanitation",
+    "sanitation/noflush",
+    "shelter",
+    "shelter/damaged",
+    "shelter/inplace",
+    "shelter/outdoors"
+   ]
+  },
+  "she|sheltered": {
+   "decision": "coincidence",
+   "in": [
+    "shelter"
+   ]
+  },
+  "she|sheltering": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/shelter-in-place",
+    "disaster/thunderstorm",
+    "disaster/volcano",
+    "food",
+    "sanitation",
+    "shelter",
+    "shelter/inplace"
+   ]
+  },
+  "she|shelters": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/thunderstorm",
+    "disaster/tsunami",
+    "shelter",
+    "shelter/damaged",
+    "shelter/inplace",
+    "shelter/outdoors"
+   ]
+  },
+  "she|shelves": {
+   "decision": "coincidence",
+   "in": [
+    "food"
+   ]
+  },
+  "shore|shoreline": {
+   "decision": "same",
+   "in": [
+    "land/coast"
+   ]
+  },
+  "short|shortens": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "show|showering": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/shelter-in-place"
+   ]
+  },
+  "shut|shutoff": {
+   "decision": "same",
+   "in": [
+    "power/gas",
+    "repair",
+    "repair/plumbing"
+   ]
+  },
+  "shut|shutoffs": {
+   "decision": "same",
+   "in": [
+    "repair",
+    "repair/plumbing"
+   ]
+  },
+  "side|sideways": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "sign|signaling": {
+   "decision": "same",
+   "in": [
+    "comms/signal",
+    "disaster/home-fire"
+   ]
+  },
+  "sign|signalling": {
+   "decision": "same",
+   "in": [
+    "disaster/tornado"
+   ]
+  },
+  "slid|slide": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/avalanche",
+    "disaster/landslide",
+    "shelter/outdoors"
+   ]
+  },
+  "slight|slightly": {
+   "decision": "same",
+   "in": [
+    "water/bleach"
+   ]
+  },
+  "slow|slowly": {
+   "decision": "same",
+   "in": [
+    "disaster/volcano"
+   ]
+  },
+  "snake|snakebite": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/snakebite"
+   ]
+  },
+  "snow|snowstorm": {
+   "decision": "same",
+   "in": [
+    "shelter"
+   ]
+  },
+  "soft|software": {
+   "decision": "coincidence",
+   "in": [
+    "land"
+   ]
+  },
+  "some|somebody": {
+   "decision": "same",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "some|someone": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/mind",
+    "health/pregnant",
+    "health/start",
+    "hurt",
+    "hurt/heatcold",
+    "hurt/sudden",
+    "power/medical",
+    "sanitation",
+    "sanitation/diarrhea",
+    "shelter",
+    "shelter/cold",
+    "shelter/heat-city"
+   ]
+  },
+  "some|something": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "grow/bugs",
+    "hurt/bone",
+    "hurt/poison"
+   ]
+  },
+  "south|southern": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "grow/when-to-plant",
+    "land/quake"
+   ]
+  },
+  "spa|space": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "hurt/sudden",
+    "power",
+    "shelter",
+    "shelter/co",
+    "shelter/outdoors"
+   ]
+  },
+  "spa|spaces": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "grow/small-space",
+    "repair/weld"
+   ]
+  },
+  "spa|spanish": {
+   "decision": "coincidence",
+   "in": [
+    "power/generator"
+   ]
+  },
+  "spa|spare": {
+   "decision": "coincidence",
+   "in": [
+    "comms/alerts-radio",
+    "power",
+    "power/batteries-solar"
+   ]
+  },
+  "spa|spark": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "power"
+   ]
+  },
+  "spa|sparking": {
+   "decision": "coincidence",
+   "in": [
+    "power/gas"
+   ]
+  },
+  "spa|sparks": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "power"
+   ]
+  },
+  "special|specialist": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "stand|standard": {
+   "decision": "coincidence",
+   "in": [
+    "land/maps",
+    "repair",
+    "repair/plumbing"
+   ]
+  },
+  "stand|standards": {
+   "decision": "coincidence",
+   "in": [
+    "repair",
+    "sanitation",
+    "water/keepclean"
+   ]
+  },
+  "stand|standby": {
+   "decision": "same",
+   "in": [
+    "power"
+   ]
+  },
+  "stop|stopper": {
+   "decision": "same",
+   "in": [
+    "repair/plumbing"
+   ]
+  },
+  "stove|stovetop": {
+   "decision": "same",
+   "in": [
+    "shelter"
+   ]
+  },
+  "strength|strengthening": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "sudden|suddenly": {
+   "decision": "same",
+   "in": [
+    "disaster/landslide",
+    "hurt",
+    "hurt/check"
+   ]
+  },
+  "suit|suitable": {
+   "decision": "same",
+   "in": [
+    "land",
+    "land/water-source",
+    "preserve"
+   ]
+  },
+  "sun|sunken": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/diarrhea"
+   ]
+  },
+  "sun|sunlight": {
+   "decision": "same",
+   "in": [
+    "water",
+    "water/filter"
+   ]
+  },
+  "sun|sunny": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "sun|sunstroke": {
+   "decision": "same",
+   "in": [
+    "hurt"
+   ]
+  },
+  "table|tablet": {
+   "decision": "coincidence",
+   "in": [
+    "water/filter"
+   ]
+  },
+  "table|tablets": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "water",
+    "water/bleach",
+    "water/filter",
+    "water/inhome"
+   ]
+  },
+  "talk|talkie": {
+   "decision": "coincidence",
+   "in": [
+    "comms"
+   ]
+  },
+  "tap|tape": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/shelter-in-place",
+    "hurt",
+    "repair",
+    "shelter",
+    "shelter/inplace"
+   ]
+  },
+  "tar|target": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/explosion"
+   ]
+  },
+  "tar|tarp": {
+   "decision": "coincidence",
+   "in": [
+    "shelter",
+    "shelter/outdoors"
+   ]
+  },
+  "tar|tarps": {
+   "decision": "coincidence",
+   "in": [
+    "shelter/outdoors"
+   ]
+  },
+  "tent|tentacles": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/sting"
+   ]
+  },
+  "ten|tenon": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "ten|tent": {
+   "decision": "coincidence",
+   "in": [
+    "health/pregnant"
+   ]
+  },
+  "ten|tentacles": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/sting"
+   ]
+  },
+  "ten|tents": {
+   "decision": "coincidence",
+   "in": [
+    "shelter/outdoors"
+   ]
+  },
+  "term|terminals": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "text|texture": {
+   "decision": "coincidence",
+   "in": [
+    "food"
+   ]
+  },
+  "them|themselves": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "the|their": {
+   "decision": "same",
+   "in": [
+    "comms/frequencies",
+    "grow/soil-unknown",
+    "health",
+    "health/medicine",
+    "health/pregnant",
+    "hurt",
+    "hurt/allergy",
+    "hurt/breathing",
+    "hurt/sudden",
+    "land/flood-fire",
+    "preserve",
+    "repair",
+    "repair/dull",
+    "shelter",
+    "water/boil"
+   ]
+  },
+  "the|them": {
+   "decision": "same",
+   "in": [
+    "comms/phones-down",
+    "disaster",
+    "disaster/avalanche",
+    "disaster/smoke",
+    "energy",
+    "food",
+    "food/cook",
+    "health",
+    "health/chronic",
+    "health/medicine",
+    "health/mind",
+    "hurt",
+    "hurt/nohelp",
+    "hurt/poison",
+    "hurt/shock",
+    "hurt/sudden",
+    "power",
+    "preserve",
+    "preserve/jarcheck",
+    "repair",
+    "repair/dull",
+    "shelter",
+    "shelter/heat-city",
+    "water/filter"
+   ]
+  },
+  "the|themselves": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "the|theory": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "the|therapy": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "the|there": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/earthquake-after",
+    "disaster/wildfire",
+    "energy",
+    "health",
+    "health/care",
+    "health/medicine",
+    "health/pregnant",
+    "health/start",
+    "health/teeth",
+    "hurt",
+    "hurt/nohelp",
+    "land",
+    "land/water-source",
+    "land/wild-plants",
+    "repair",
+    "sanitation",
+    "sanitation/diarrhea",
+    "sanitation/hands",
+    "shelter",
+    "shelter/co",
+    "water/boil"
+   ]
+  },
+  "the|thermal": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "power",
+    "power/batteries-solar"
+   ]
+  },
+  "the|thermometer": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "the|thermometers": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "power/first-hours"
+   ]
+  },
+  "the|thermostat": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "the|these": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "health/chronic",
+    "hurt",
+    "hurt/bone",
+    "hurt/snakebite",
+    "repair"
+   ]
+  },
+  "threat|threatening": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "hurt/bleeding",
+    "hurt/check"
+   ]
+  },
+  "threat|threatens": {
+   "decision": "same",
+   "in": [
+    "disaster/avalanche",
+    "disaster/flood",
+    "disaster/hurricane",
+    "disaster/landslide",
+    "disaster/thunderstorm",
+    "disaster/tsunami",
+    "disaster/volcano",
+    "disaster/wildfire"
+   ]
+  },
+  "thunder|thunderstorm": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/thunderstorm"
+   ]
+  },
+  "thunder|thunderstorms": {
+   "decision": "same",
+   "in": [
+    "disaster"
+   ]
+  },
+  "tight|tightening": {
+   "decision": "same",
+   "in": [
+    "hurt"
+   ]
+  },
+  "tin|tinned": {
+   "decision": "same",
+   "in": [
+    "food",
+    "food/cook"
+   ]
+  },
+  "tool|toolkit": {
+   "decision": "same",
+   "in": [
+    "power"
+   ]
+  },
+  "tool|toolrooms": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "tooth|toothache": {
+   "decision": "same",
+   "in": [
+    "health",
+    "health/teeth"
+   ]
+  },
+  "tooth|toothbrush": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "tooth|toothpaste": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "too|tool": {
+   "decision": "coincidence",
+   "in": [
+    "repair",
+    "repair/first-tools"
+   ]
+  },
+  "too|toolkit": {
+   "decision": "coincidence",
+   "in": [
+    "power"
+   ]
+  },
+  "too|toolrooms": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "too|tools": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "food",
+    "health/teeth",
+    "hurt",
+    "repair",
+    "repair/dull",
+    "repair/first-tools"
+   ]
+  },
+  "too|tooth": {
+   "decision": "coincidence",
+   "in": [
+    "health/teeth"
+   ]
+  },
+  "too|toothache": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "health/teeth"
+   ]
+  },
+  "too|toothbrush": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "too|toothpaste": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "topo|topographic": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "land",
+    "land/maps"
+   ]
+  },
+  "top|topic": {
+   "decision": "coincidence",
+   "in": [
+    "hurt",
+    "hurt/heatcold",
+    "shelter",
+    "shelter/cold"
+   ]
+  },
+  "top|topo": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/navigate"
+   ]
+  },
+  "top|topographic": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "land",
+    "land/maps"
+   ]
+  },
+  "top|topped": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/thunderstorm"
+   ]
+  },
+  "train|trainees": {
+   "decision": "coincidence",
+   "in": [
+    "repair"
+   ]
+  },
+  "transport|transportation": {
+   "decision": "same",
+   "in": [
+    "disaster/no-car"
+   ]
+  },
+  "trauma|traumatic": {
+   "decision": "same",
+   "in": [
+    "health/mind"
+   ]
+  },
+  "treat|treatment": {
+   "decision": "same",
+   "in": [
+    "food",
+    "health",
+    "health/teeth",
+    "hurt",
+    "hurt/nohelp",
+    "hurt/sudden",
+    "land",
+    "land/water-source",
+    "preserve",
+    "repair",
+    "sanitation",
+    "sanitation/spread",
+    "water",
+    "water/filter"
+   ]
+  },
+  "trouble|troubleshooting": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "repair",
+    "repair/engine"
+   ]
+  },
+  "tube|tubers": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "tube|tubewell": {
+   "decision": "coincidence",
+   "in": [
+    "water",
+    "water/outside"
+   ]
+  },
+  "tub|tube": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation/hands"
+   ]
+  },
+  "tub|tubewell": {
+   "decision": "coincidence",
+   "in": [
+    "water",
+    "water/outside"
+   ]
+  },
+  "typical|typically": {
+   "decision": "same",
+   "in": [
+    "disaster/shelter-in-place"
+   ]
+  },
+  "under|underground": {
+   "decision": "coincidence",
+   "in": [
+    "disaster"
+   ]
+  },
+  "under|undersized": {
+   "decision": "coincidence",
+   "in": [
+    "energy"
+   ]
+  },
+  "under|understand": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "health",
+    "land",
+    "preserve",
+    "repair"
+   ]
+  },
+  "under|understanding": {
+   "decision": "coincidence",
+   "in": [
+    "energy",
+    "land"
+   ]
+  },
+  "unusual|unusually": {
+   "decision": "same",
+   "in": [
+    "health"
+   ]
+  },
+  "ups|upstairs": {
+   "decision": "coincidence",
+   "in": [
+    "power/apartment",
+    "shelter/heat-city"
+   ]
+  },
+  "uri|urine": {
+   "decision": "coincidence",
+   "in": [
+    "health",
+    "sanitation",
+    "sanitation/noflush"
+   ]
+  },
+  "use|useful": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "power"
+   ]
+  },
+  "use|user": {
+   "decision": "same",
+   "in": [
+    "energy",
+    "health/care",
+    "power/apartment"
+   ]
+  },
+  "usual|usually": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "disaster/landslide",
+    "water/chemical",
+    "water/unsafe"
+   ]
+  },
+  "utilities|utilitiesman": {
+   "decision": "same",
+   "in": [
+    "repair",
+    "repair/plumbing"
+   ]
+  },
+  "venom|venomous": {
+   "decision": "same",
+   "in": [
+    "hurt/snakebite"
+   ]
+  },
+  "vine|vinegar": {
+   "decision": "coincidence",
+   "in": [
+    "preserve"
+   ]
+  },
+  "walk|walkie": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/local-radio"
+   ]
+  },
+  "wall|wallet": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/phones-down",
+    "disaster"
+   ]
+  },
+  "warm|warmlines": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "warm|warmth": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "war|warm": {
+   "decision": "coincidence",
+   "in": [
+    "food/throwout",
+    "grow",
+    "grow/calories",
+    "health",
+    "hurt/bone",
+    "hurt/heatcold",
+    "power/long-outage",
+    "shelter",
+    "shelter/cold"
+   ]
+  },
+  "war|warming": {
+   "decision": "coincidence",
+   "in": [
+    "food/cook",
+    "hurt/heatcold",
+    "shelter",
+    "shelter/cold"
+   ]
+  },
+  "war|warmlines": {
+   "decision": "coincidence",
+   "in": [
+    "health"
+   ]
+  },
+  "war|warmth": {
+   "decision": "coincidence",
+   "in": [
+    "grow"
+   ]
+  },
+  "war|warning": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "disaster/avalanche",
+    "disaster/flood",
+    "disaster/landslide",
+    "disaster/nuclear-explosion",
+    "disaster/thunderstorm",
+    "disaster/tornado",
+    "disaster/tsunami",
+    "disaster/volcano",
+    "energy",
+    "health",
+    "health/chronic",
+    "hurt/diarrhea",
+    "hurt/head",
+    "hurt/heatcold",
+    "hurt/shock",
+    "land",
+    "land/coast",
+    "land/flood-fire",
+    "land/wild-plants",
+    "power/batteries-solar",
+    "sanitation",
+    "shelter/heat",
+    "shelter/heat-city"
+   ]
+  },
+  "war|warnings": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/alerts-radio",
+    "disaster",
+    "disaster/thunderstorm",
+    "disaster/tornado",
+    "disaster/tsunami",
+    "energy",
+    "power",
+    "power/batteries-solar",
+    "power/first-hours",
+    "shelter/heat",
+    "water"
+   ]
+  },
+  "war|warns": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/heatcold"
+   ]
+  },
+  "wash|washroom": {
+   "decision": "same",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "was|wash": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "sanitation",
+    "sanitation/hands",
+    "sanitation/spread"
+   ]
+  },
+  "was|washer": {
+   "decision": "coincidence",
+   "in": [
+    "repair",
+    "repair/plumbing"
+   ]
+  },
+  "was|washing": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/nuclear-explosion",
+    "disaster/shelter-in-place",
+    "grow",
+    "hurt/bleeding",
+    "hurt/snakebite",
+    "sanitation/floodmess",
+    "water",
+    "water/chemical",
+    "water/outside"
+   ]
+  },
+  "was|washroom": {
+   "decision": "coincidence",
+   "in": [
+    "sanitation"
+   ]
+  },
+  "was|wasp": {
+   "decision": "coincidence",
+   "in": [
+    "hurt/sting"
+   ]
+  },
+  "was|waste": {
+   "decision": "coincidence",
+   "in": [
+    "grow",
+    "sanitation",
+    "sanitation/garbage",
+    "sanitation/hands",
+    "sanitation/latrine",
+    "water"
+   ]
+  },
+  "waters|watersheds": {
+   "decision": "coincidence",
+   "in": [
+    "land"
+   ]
+  },
+  "water|waterbeds": {
+   "decision": "same",
+   "in": [
+    "water",
+    "water/inhome"
+   ]
+  },
+  "water|waterproof": {
+   "decision": "same",
+   "in": [
+    "food"
+   ]
+  },
+  "water|watersheds": {
+   "decision": "same",
+   "in": [
+    "land"
+   ]
+  },
+  "water|waterways": {
+   "decision": "same",
+   "in": [
+    "grow"
+   ]
+  },
+  "when|whenever": {
+   "decision": "same",
+   "in": [
+    "hurt"
+   ]
+  },
+  "white|whiteout": {
+   "decision": "coincidence",
+   "in": [
+    "shelter"
+   ]
+  },
+  "who|whole": {
+   "decision": "coincidence",
+   "in": [
+    "food",
+    "grow",
+    "hurt/check"
+   ]
+  },
+  "wide|widely": {
+   "decision": "same",
+   "in": [
+    "power/generator"
+   ]
+  },
+  "wiki|wikibooks": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "energy"
+   ]
+  },
+  "wiki|wikipedia": {
+   "decision": "same",
+   "in": [
+    "grow",
+    "land"
+   ]
+  },
+  "wild|wilderness": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/signal",
+    "land"
+   ]
+  },
+  "wild|wildfire": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/no-car",
+    "disaster/smoke",
+    "disaster/wildfire",
+    "land",
+    "land/flood-fire",
+    "power",
+    "shelter",
+    "shelter/damaged",
+    "shelter/smoke"
+   ]
+  },
+  "wild|wildfires": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "land/flood-fire"
+   ]
+  },
+  "window|windowless": {
+   "decision": "same",
+   "in": [
+    "disaster/hurricane"
+   ]
+  },
+  "winds|windshield": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "wind|windlass": {
+   "decision": "same",
+   "in": [
+    "hurt"
+   ]
+  },
+  "wind|window": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/highrise-fire",
+    "disaster/home-fire",
+    "power/gas",
+    "shelter",
+    "shelter/co",
+    "shelter/heat"
+   ]
+  },
+  "wind|windowless": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/hurricane"
+   ]
+  },
+  "wind|windows": {
+   "decision": "coincidence",
+   "in": [
+    "disaster/hurricane",
+    "disaster/shelter-in-place",
+    "disaster/tornado",
+    "disaster/volcano",
+    "disaster/wildfire",
+    "food",
+    "food/cook",
+    "grow/when-to-plant",
+    "power",
+    "power/generator",
+    "shelter",
+    "shelter/inplace"
+   ]
+  },
+  "wind|windshield": {
+   "decision": "same",
+   "in": [
+    "energy"
+   ]
+  },
+  "wire|wireless": {
+   "decision": "coincidence",
+   "in": [
+    "comms",
+    "comms/alerts-radio"
+   ]
+  },
+  "with|within": {
+   "decision": "coincidence",
+   "in": [
+    "food/lowfood",
+    "hurt",
+    "hurt/sudden",
+    "power/long-outage"
+   ]
+  },
+  "with|without": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/local-radio",
+    "disaster",
+    "disaster/explosion",
+    "disaster/hurricane",
+    "disaster/no-car",
+    "energy",
+    "food",
+    "food/cook",
+    "grow",
+    "health",
+    "health/chronic",
+    "hurt",
+    "hurt/nohelp",
+    "hurt/sting",
+    "land",
+    "power",
+    "power/food-link",
+    "power/medical",
+    "preserve/nopower",
+    "repair",
+    "sanitation/hands",
+    "shelter",
+    "shelter/heat",
+    "shelter/heat-city"
+   ]
+  },
+  "won|wont": {
+   "decision": "same",
+   "in": [
+    "health/pregnant",
+    "repair/engine"
+   ]
+  },
+  "wood|woodworking": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "works|workshop": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "works|workspace": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "work|workbench": {
+   "decision": "same",
+   "in": [
+    "repair",
+    "repair/build"
+   ]
+  },
+  "work|workshop": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "work|workspace": {
+   "decision": "same",
+   "in": [
+    "repair"
+   ]
+  },
+  "worse|worsening": {
+   "decision": "same",
+   "in": [
+    "hurt",
+    "sanitation/diarrhea"
+   ]
+  },
+  "your|yourself": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/earthquake-after",
+    "disaster/smoke",
+    "disaster/volcano",
+    "grow",
+    "health",
+    "health/teeth",
+    "hurt/check",
+    "land",
+    "power",
+    "repair",
+    "shelter/smoke"
+   ]
+  },
+  "you|young": {
+   "decision": "coincidence",
+   "in": [
+    "disaster",
+    "grow",
+    "hurt/diarrhea"
+   ]
+  },
+  "you|your": {
+   "decision": "same",
+   "in": [
+    "comms",
+    "comms/alerts-radio",
+    "comms/ham",
+    "comms/navigate",
+    "comms/phones-down",
+    "comms/signal",
+    "disaster",
+    "disaster/avalanche",
+    "disaster/highrise-fire",
+    "disaster/home-fire",
+    "disaster/no-car",
+    "disaster/wildfire",
+    "energy",
+    "food",
+    "grow",
+    "grow/soil-unknown",
+    "health",
+    "health/pregnant",
+    "hurt",
+    "land",
+    "land/coast",
+    "land/flood-fire",
+    "land/quake",
+    "power",
+    "power/apartment",
+    "power/medical",
+    "preserve",
+    "repair",
+    "repair/plumbing",
+    "sanitation",
+    "shelter",
+    "shelter/co",
+    "shelter/damaged",
+    "shelter/smoke",
+    "water",
+    "water/apartment",
+    "water/inhome",
+    "water/outside",
+    "water/unsafe"
+   ]
+  },
+  "you|yourself": {
+   "decision": "same",
+   "in": [
+    "disaster",
+    "disaster/earthquake-after",
+    "disaster/smoke",
+    "disaster/volcano",
+    "grow",
+    "health",
+    "health/teeth",
+    "hurt/check",
+    "land",
+    "power",
+    "repair",
+    "shelter/smoke"
+   ]
+  }
+ }
+}

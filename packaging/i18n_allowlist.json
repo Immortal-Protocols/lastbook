@@ -1971,7 +1971,7 @@
   },
   {
    "file": "web/app.js",
-   "string": "a an and are can do does for from get got have how i if in is it its me my need no not of on or our so that the this to was we what when where which who why will with without you your won don can t s she her hers his him",
+   "string": "a an and are can do does for from get got have how i if in is it its me my need no not of on or our so that the this to want was we what when where which who why will with without you your won don can t s she her hers his him",
    "why": "Search-mode token or stop-word list compared in code; the page shows search.someWords / search.allWords instead."
   },
   {
@@ -2077,12 +2077,6 @@
    "string": "Writing the answer…",
    "pending": "#389",
    "why": "Visible text this PR does not wire yet; #389 of this stack wires it, and --check fails on this row once the literal is gone."
-  },
-  {
-   "file": "web/index.html",
-   "string": "Appearance: System",
-   "pending": "#388",
-   "why": "Visible upstream wording introduced since the original stack base; wire this exact text when updating the web and Setup layer."
   },
   {
    "file": "web/index.html",

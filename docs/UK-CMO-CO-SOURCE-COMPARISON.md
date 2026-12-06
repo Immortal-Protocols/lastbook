@@ -51,41 +51,52 @@ Read from `content/topics/shelter.json`, choice `co`:
 
 | Existing reading | Doc / page | What it already covers |
 | --- | --- | --- |
-| FEMA, "Avoid carbon monoxide poisoning in an outage" | `18bf4604bf28c4`, p. 2 | Generators, camp stoves and charcoal grills only outdoors and away from openings; never heat the home with a stove, oven, grill or dryer; install CO alarms |
-| Ready.gov, "Generator safety" | `f6becaef71ffd5` | Where to run a generator, CO detectors, keeping it dry, extension cords, refuelling only after it cools |
-| CERT 2019 annex, "If your CO alarm sounds or you smell gas" | `9681a68ebd07f5`, p. 60 | Move to fresh air and call for help from there; never run a generator indoors or in a garage |
+| FEMA, "Avoid carbon monoxide poisoning in an outage" | `18bf4604bf28c4`, p. 2 ([PDF p. 2](https://www.ready.gov/sites/default/files/2024-03/ready.gov_power-outage_hazard-info-sheet.pdf#page=2)) | Generators, camp stoves and charcoal grills outdoors, at least 20 feet from building openings (windows, doors, garages); never heat the home with a stovetop, oven, grill or dryer; install CO alarms |
+| Ready.gov, "Generator safety" (in the saved Winter Weather page) | `f6becaef71ffd5` ([page](https://www.ready.gov/winter-weather), last updated 3 Nov 2026) | Generators and fuel outdoors, at least 20 feet from windows, doors and attached garages; CO detectors on every level; keep dry; heavy-duty extension cords; refuel only after cooling |
+| CERT 2019 annex, "If your CO alarm sounds or you smell gas" | `9681a68ebd07f5`, p. 60 ([PDF p. 60](https://www.ready.gov/sites/default/files/2019.CERT_.HazardAnnexes.PM_.FINAL_.508c.pdf#page=60)) | Move to fresh air and call for help from there; never use a generator indoors, including garages; keep it at least 20 feet from any opening of a home or business |
 | IFRC 2025, "Signs of carbon monoxide poisoning" | `med-2e83e22162a9a006`, p. 353 | CO is colourless and odourless, where it comes from, and its typical symptoms |
 
 ## What the CMO record adds, and what overlaps
 
 New coverage for a UK reader:
 
-- An explicit, checkable setback: **at least 6 metres / 20 feet outdoors**, with the exhaust facing away from
-  windows or doors. None of the four readings gives a distance or an exhaust orientation; "away from openings"
-  (FEMA) and "where to run a generator" (Ready.gov) are less specific.
-- One unconditional rule that names **generators, camp stoves and barbecues** together, so no reader has to infer
-  that a barbecue or camping stove is covered by a generator warning.
-- A **UK source for a national power outage**, written as a broadcast script for radio, attributed to the four UK
-  CMOs as independent advisers, under OGL v3.0. The four existing readings are US federal or international
+- A **UK source for a national power outage**, a broadcast script attributed to the four UK CMOs as independent
+  advisers with input from UKHSA, under OGL v3.0. The four existing readings are US federal or international
   guidance; none is a UK source for this scenario.
+- One unconditional rule naming **generators, camp stoves and barbecues** together, with the "well ventilated"
+  clause confined to wood burners and approved portable heaters, so no reader has to infer that a barbecue or
+  camping stove is covered by a generator warning.
+- The **exhaust-facing-away** rule. Checked against the same four readings: FEMA p. 2 and the saved Ready.gov
+  Winter Weather page give a 20-foot setback from openings but no exhaust orientation; CERT p. 60 gives a 20-foot
+  setback and the indoor/garage ban but no exhaust orientation; IFRC p. 353 lists CO signs and symptoms only.
+  Exhaust orientation is the one generator-placement detail that remains distinct.
 
 Overlap, so nothing is gained by adding it:
 
-- "Never indoors, including a garage" is already in FEMA and CERT.
-- CO detectors/alarms are already in FEMA and Ready.gov.
-- CO symptoms and colourless/odourless warnings are already in IFRC; the CMO cold script gives hypothermia signs
-  but no CO symptom list, so it adds nothing to that reading.
-- "Move to fresh air and call for help" is already in CERT.
+- The **6 m / 20 ft setback is already in the library**. FEMA p. 2 says generators, camp stoves and charcoal grills
+  belong outdoors at least 20 feet from building openings; the saved Ready.gov page says 20 feet from windows,
+  doors and attached garages; CERT p. 60 says 20 feet from any opening of a home or business. My earlier claim that
+  none of the four readings gives a distance was wrong; `wonderdawg` caught it in the 5 December review.
+- Grouping **generators with camp stoves and charcoal grills** is also already in FEMA p. 2; the UK wording adds
+  barbecues and unconditional phrasing, not a new safety rule.
+- "Never indoors, including a garage" is already in FEMA and CERT; CO detectors/alarms in FEMA and Ready.gov;
+  colourless/odourless CO and symptoms in IFRC (the cold script's hypothermia signs add nothing there); "move to
+  fresh air and call for help" in CERT.
 
-Conclusion: the record is worth tracking as a UK comparison source for the exact passage and the 6 m / 20 ft rule.
-It does not replace any of the four readings, and this document does not propose copying it into the library or
-changing any gap entry.
+Conclusion: worth tracking as a UK comparison source for the exhaust orientation, the unconditional device list and
+the OGL-licensed attribution — not for a distance rule the library already carries. It does not replace any of the
+four readings, and this document does not propose copying it into the library or changing any gap entry.
 
 ## Checks run for this pull request
 
 - Publisher page re-read on 5 December 2026; publication date, section heading, verbatim CO lines and OGL notice
   confirmed there.
 - The four readings, their document ids and page numbers read from `content/topics/shelter.json` on `main`.
+- On 6 December 2026, with read-only tools, I checked the actual source pages behind those readings: the FEMA PDF
+  p. 2 confirms the 20-foot setback and the grouped devices; the CERT annex PDF p. 60 confirms 20 feet and the
+  indoor/garage ban; the saved Ready.gov Winter Weather page (last updated 3 Nov 2026) confirms 20 feet from
+  windows, doors and attached garages; IFRC p. 353 is a signs-and-symptoms reading. None states the exhaust
+  orientation. The overlap section above was corrected accordingly after the 5 December review comment.
 - Only this document was added; `content/gaps.json` and `content/topics/shelter.json` are byte-for-byte unchanged.
 - No code, packaging, setup, bridge, downloader or network behaviour was touched.
 

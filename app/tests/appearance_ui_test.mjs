@@ -70,6 +70,7 @@ function run(saved, dark, blocked = false, withFrame = false, withAppController 
     $: selector => selector === '#wframe' ? frame : null,
     $$: () => controls,
     toast: text => notices.push(text),
+    tr: (key, params, fallback) => fallback,
   };
   vm.createContext(context);
   vm.runInContext(bootstrap, context);

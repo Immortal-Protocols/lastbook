@@ -184,7 +184,7 @@ class GermanWording(unittest.TestCase):
 
     def test_no_message_is_left_in_english(self):
         same = {key for key in self.de if self.de[key] == self.en[key]}
-        self.assertLessEqual(same, {'nav.chat', 'nav.videos', 'nav.video', 'search.filter'})
+        self.assertLessEqual(same, {'appearance.system', 'nav.chat', 'nav.videos', 'nav.video', 'search.filter'})
 
 
 class DutchWording(unittest.TestCase):

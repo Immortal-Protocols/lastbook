@@ -213,6 +213,8 @@
   "setup.useFileYouHave": "Dùng tệp bạn đã có",
   "setup.whatYouHave": "Đây là những gì bạn đang có.",
   "setup.yourLocalMap": "Bản đồ chi tiết của bạn",
-  "appearance.summary": "Giao diện: {mode}",
-  "appearance.saveError": "Giao diện đã đổi cho lần truy cập này. Trình duyệt không lưu được thay đổi."
+  "appearance.saveError": "Giao diện đã đổi cho lần truy cập này. Trình duyệt không lưu được thay đổi.",
+  "appearance.current.system": "Giao diện: Theo hệ thống",
+  "appearance.current.light": "Giao diện: Sáng",
+  "appearance.current.dark": "Giao diện: Tối"
 }

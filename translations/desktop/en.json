@@ -1827,6 +1827,8 @@
   "search.announceEmpty": "No results for “{query}”",
   "chat.connectionLost": "The connection was lost before the answer finished.",
   "chat.retrievalFailed": " The library search did not work either.",
-  "appearance.summary": "Appearance: {mode}",
-  "appearance.saveError": "Appearance changed for this visit. This browser could not save it."
+  "appearance.saveError": "Appearance changed for this visit. This browser could not save it.",
+  "appearance.current.system": "Appearance: System",
+  "appearance.current.light": "Appearance: Light",
+  "appearance.current.dark": "Appearance: Dark"
 }

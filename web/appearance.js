@@ -7,23 +7,22 @@ const Appearance = (() => {
   const listeners = new Set();
   let onSaveError = null;
   function labelOf(choice) {
-    const id = valid(choice) ? choice : 'system';
-    const i18n = globalThis.LastbookI18n;
-    const label = i18n?.t?.('appearance.' + id) || LABELS[id];
-    return i18n?.t?.('appearance.summary', { mode: label }) || 'Appearance: ' + label;
+    return 'Appearance: ' + LABELS[valid(choice) ? choice : 'system'];
   }
   function controls(root = document) {
     const choice = document.documentElement.dataset.appearance || 'system';
     const full = labelOf(choice);
     root.querySelectorAll('[data-appearance]').forEach(el => {
       el.value = choice;
-      const group = el.querySelector?.('optgroup');
-      if (group) group.label = globalThis.LastbookI18n?.t?.('appearance.label') || 'Appearance';
       const wrap = typeof el.closest === 'function' ? el.closest('.top-appearance') : null;
       if (wrap) {
+        const key = 'appearance.current.' + choice;
         wrap.title = full;
-        if (wrap.dataset) wrap.dataset.choice = choice;
-        if (typeof el.setAttribute === 'function') el.setAttribute('aria-label', full);
+        wrap.dataset.choice = choice;
+        wrap.dataset.i18nTitle = key;
+        el.setAttribute('aria-label', full);
+        el.setAttribute('data-i18n-aria-label', key);
+        globalThis.LastbookI18n?.apply(wrap);
       }
     });
   }
@@ -64,7 +63,6 @@ const Appearance = (() => {
   });
   if (typeof document.addEventListener === 'function') {
     document.addEventListener('DOMContentLoaded', () => controls());
-    document.addEventListener('lastbook:languagechange', () => controls());
     document.addEventListener('change', e => {
       if (!e.target || typeof e.target.matches !== 'function' || !e.target.matches('[data-appearance]')) return;
       set(e.target.value);

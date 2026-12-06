@@ -4,7 +4,6 @@
   "appearance.light": "浅色",
   "appearance.dark": "深色",
   "appearance.saveError": "外观已针对本次访问更改。此浏览器无法保存。",
-  "appearance.summary": "外观：{mode}",
   "nav.skip": "跳到内容",
   "nav.sidebarToggle": "显示或隐藏侧边栏",
   "nav.sidebar": "侧边栏",
@@ -203,5 +202,8 @@
   "setup.why.smallToStart": "已选择 Small 作为入门选项。您也可以选择更大的资料库。",
   "setup.why.smallestNeeds": "最小的资料库 {title} 需要 {need} 可用空间，而这台电脑只有 {free}。",
   "setup.why.unknownMemory": "Lastbook 无法确定这台电脑的内存大小。",
-  "setup.withLocalAi": "和本地 AI 一起"
+  "setup.withLocalAi": "和本地 AI 一起",
+  "appearance.current.system": "外观：系统",
+  "appearance.current.light": "外观：浅色",
+  "appearance.current.dark": "外观：深色"
 }

@@ -1,10 +1,9 @@
 {
-  "appearance.label": "Darstellung",
+  "appearance.label": "Erscheinungsbild",
   "appearance.system": "System",
   "appearance.light": "Hell",
   "appearance.dark": "Dunkel",
-  "appearance.saveError": "Darstellung für diesen Besuch geändert. Der Browser konnte sie nicht speichern.",
-  "appearance.summary": "Darstellung: {mode}",
+  "appearance.saveError": "Erscheinungsbild für diesen Besuch geändert. Der Browser konnte sie nicht speichern.",
   "nav.skip": "Zum Inhalt springen",
   "nav.sidebarToggle": "Seitenleiste ein- oder ausblenden",
   "nav.sidebar": "Seitenleiste",
@@ -203,5 +202,8 @@
   "setup.why.smallToStart": "Small ist für den Einstieg ausgewählt. Sie können eine größere Bibliothek wählen.",
   "setup.why.smallestNeeds": "Die kleinste Bibliothek, {title}, benötigt {need} freien Speicherplatz. Auf diesem Computer sind {free} frei.",
   "setup.why.unknownMemory": "Lastbook konnte nicht feststellen, wie viel Arbeitsspeicher dieser Computer hat.",
-  "setup.withLocalAi": "mit der lokalen KI"
+  "setup.withLocalAi": "mit der lokalen KI",
+  "appearance.current.system": "Erscheinungsbild: System",
+  "appearance.current.light": "Erscheinungsbild: Hell",
+  "appearance.current.dark": "Erscheinungsbild: Dunkel"
 }

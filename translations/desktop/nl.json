@@ -213,6 +213,8 @@
   "setup.useFileYouHave": "Het bestand gebruiken dat je al hebt",
   "setup.whatYouHave": "Dit heb je nu.",
   "setup.yourLocalMap": "Kaart van je regio",
-  "appearance.summary": "Weergave: {mode}",
-  "appearance.saveError": "De weergave is voor dit bezoek gewijzigd. Je browser kon die niet opslaan."
+  "appearance.saveError": "De weergave is voor dit bezoek gewijzigd. Je browser kon die niet opslaan.",
+  "appearance.current.system": "Weergave: Systeem",
+  "appearance.current.light": "Weergave: Licht",
+  "appearance.current.dark": "Weergave: Donker"
 }

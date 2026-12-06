@@ -65,6 +65,12 @@ def _gb(n):
     return f'{n / 1e9:.0f} GB' if n >= 10e9 else f'{n / 1e9:.1f} GB'
 
 
+def _sizes(have, want):
+    """'5.0 GB, not the 7.7 GB'; in exact bytes when both round to the same GB, as a nearly finished download does."""
+    a, b = _gb(have), _gb(want)
+    return f'{a}, not the {b}' if float(a.split()[0]) != float(b.split()[0]) else f'{have:,} bytes, not the {want:,}'   # 10.0 GB is 10 GB
+
+
 def _sha256(path, control, progress):
     h, done = hashlib.sha256(), 0
     total = os.path.getsize(path)
@@ -1188,7 +1194,7 @@ class Setup:
             for f in pk['files']:
                 if f['name'] == name:
                     if p.stat().st_size != f['size']:
-                        return {'error': f'That file is {_gb(p.stat().st_size)}, not the {_gb(f["size"])} of the published {name}. The download may not have finished.', 'code': 'size'}
+                        return {'error': f'That file is {_sizes(p.stat().st_size, f["size"])} of the published {name}. The download may not have finished.', 'code': 'size'}
                     if not pk['available']:
                         return {'error': 'That library is not available in this version.', 'code': 'unavailable'}
                     self.sources[name] = str(p)
@@ -1197,7 +1203,7 @@ class Setup:
             for f in x['files']:
                 if f['name'] == name:
                     if p.stat().st_size != f['size']:
-                        return {'error': f'That file is {_gb(p.stat().st_size)}, not the {_gb(f["size"])} of the published {name}. The download may not have finished.', 'code': 'size'}
+                        return {'error': f'That file is {_sizes(p.stat().st_size, f["size"])} of the published {name}. The download may not have finished.', 'code': 'size'}
                     self.sources[name] = str(p)
                     if self.mode == 'manage':
                         return self.start(None, False, None, {name: str(p)}, explicit=True, map_id=x['id'])

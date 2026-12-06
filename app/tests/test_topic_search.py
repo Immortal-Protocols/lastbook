@@ -143,7 +143,8 @@ ALREADY_COVERED = {
     'bruise': ['hurt', 'bone'], 'sling': ['hurt', 'bone'], 'stretcher': ['hurt', 'nohelp'], 'stinger': ['hurt', 'sting'],
     'graze': ['hurt', 'closing'], 'spoilage': ['preserve', 'jarcheck'], 'distillation': ['water', 'chemical'],
     'honing': ['repair', 'dull'],
-    'fermentation': ['preserve', None], 'kombucha': ['preserve', None], 'radiological': ['disaster', None],
+    'fermentation': ['preserve', 'nopower'],   # was ['preserve', None] until the plural fix below
+    'kombucha': ['preserve', None], 'radiological': ['disaster', None],
 }
 # An emergency that happens to mention a new word still opens the urgent choice first, not the routine one the word was added to.
 URGENT_FIRST = {
@@ -530,6 +531,55 @@ NOT_LANDSLIDE = ['bulging can', 'bulging cans', 'can is bulging', 'bulging disc'
                  'cracks in the wall', 'cracked wall', 'cracks', 'cracks in the foundation']
 TOPS = sorted({*TOPS, *BULGING, *NOT_LANDSLIDE})
 
+# A plural reached the guide and then no choice, because a search word has to START a hay word: "generator" is in
+# three choices' labels, but "generators" starts none of them, so the plural lost all three. Same for "seeds"
+# against "seed" and, one letter further out, "fermentation" against the hint's "fermenting" and "distilling"
+# against "distillation". Each plural is in the hint of every choice its singular already reaches, so the two
+# forms answer alike -- for "generators" that is the carbon monoxide choice as well as the two about running one.
+PLURALS_REACH_THEIR_CHOICE = {
+    'generators': ['power', 'generator'], 'generator': ['power', 'generator'],
+    'seeds': ['grow', 'save-seed'], 'seed': ['grow', 'save-seed'],
+    'save seeds': ['grow', 'save-seed'], 'saving seeds': ['grow', 'save-seed'],
+    'fermentation': ['preserve', 'nopower'], 'fermenting': ['preserve', 'nopower'],
+    'distilling': ['water', 'chemical'], 'distillation': ['water', 'chemical'],
+    'generators indoors': ['shelter', 'co'],
+}
+# The plural must reach every choice the singular does, not just the best-scoring one. "generator" offers all
+# three; so must "generators", or someone asking about two of them loses the carbon monoxide page.
+GENERATORS_REACH_ALL_THREE = ['generators', 'two generators']
+# Urgent controls, in BOTH wordings. "not breathing" scores 2.5 on the breathing choice and "unable to breathe"
+# only 1.5. The first revision of this PR put every plural in a hint, and a hint word scores 1.5 -- enough to tie
+# the weak wording and win the tie, while the strong wording still looked right. All three of these returned the
+# plural's own choice then, "generators and unable to breathe" worst of all: that is exactly the search where a
+# person running a generator indoors needs the breathing choice. They are gated phrases with an "unless" list
+# now, so naming any breathing word switches them off entirely. A plural is NOT safe in a hint just because its
+# singular is already there -- the singular was never gated either, but the plural is the one being added. #591.
+PLURALS_YIELD_TO_BREATHING = {
+    'generators and not breathing': ['hurt', 'breathing'],
+    'generators and unable to breathe': ['hurt', 'breathing'],
+    'seeds and unable to breathe': ['hurt', 'breathing'],
+    'fermentation and unable to breathe': ['hurt', 'breathing'],
+    'distilling and unable to breathe': ['hurt', 'breathing'],
+}
+# Whole result lists, not just the first row. Asked for on review, after "open pollinated seeds" picked up an
+# unrelated sanitation:latrine row that an assertion on top[q][:1] could not see. The cause is worth writing down:
+# "open" and "pollinated" come from this choice's own hint, so they FIT the phrase but are not CONSUMED by it, and
+# a word a phrase does not consume is left over for every other guide to match -- the latrine hint says "open
+# ground". Naming them in "context" makes the phrase consume them. Each plural below must return exactly what its
+# singular returns, which is what this PR claims in its title.
+PLURAL_SAME_AS_SINGULAR = {
+    'generators': 'generator', 'seeds': 'seed', 'fermentation': 'fermenting', 'distilling': 'distillation',
+}
+PLURAL_WHOLE_LIST = {
+    'open pollinated seeds': [['grow', 'save-seed']],
+    'generators': [['power', 'generator'], ['repair', 'engine'], ['shelter', 'co']],
+    'two generators': [['power', 'generator'], ['repair', 'engine'], ['shelter', 'co']],
+    'seeds': [['grow', 'save-seed']],
+    'fermentation': [['preserve', 'nopower']],
+    'distilling': [['water', 'chemical']],
+}
+TOPS = sorted({*TOPS, *PLURALS_REACH_THEIR_CHOICE, *GENERATORS_REACH_ALL_THREE, *PLURALS_YIELD_TO_BREATHING, *PLURAL_WHOLE_LIST, *PLURAL_SAME_AS_SINGULAR, *PLURAL_SAME_AS_SINGULAR.values()})
+
 # #507: the can opener, and the CO alarm. The cooking choice cites a reading on "removing the label, cleaning and
 # opening a can before heating", and the carbon monoxide choice cites "install CO alarms", "CO detectors" and a
 # reading titled "If your CO alarm sounds or you smell gas". Neither set of words was matched: "open a can without
@@ -675,6 +725,23 @@ AIRWAY_UNDISTURBED = {
 }
 TOPS = sorted({*TOPS, *AIRWAY_WORDS, *AIRWAY_UNDISTURBED})
 
+# PR #549 regression guards (maintainer ask, 2026-11-29): the radio-frequencies choice must not
+# poach non-radio queries. Added round 4: 'rubber band' → Wounds, 'drainage channel' → empty.
+FREQ_REGRESSION = {
+    'radio frequencies': ['comms', 'frequencies'],
+    'frequency of earthquakes': ['disaster', 'earthquake-now'],
+    'urination frequency': (),   # no match — label form-matched "frequency"; dropped poaching word from label
+    'rubber band': ['hurt', None],   # not radio — bare 'band' in old label/hint/context matched incorrectly
+    'drainage channel': (),          # no match — bare 'channel' in old label/hint/context matched incorrectly
+    'side effects': (),           # no match — main returns no guide for this query
+    'type': (),                   # no match — main returns no guide for this query
+    'printer privileges': (),     # no match — poaching word removed from comms frequencies label/hint
+    'rules for chess': (),        # no match — 'rules' replaced with 'operating' on comms frequencies choice
+    'operating system': (),       # no match — 'operating' replaced with radio-specific wording (round 9)
+    'gmrs channel': ['comms', 'frequencies'],  # radio — must still open frequencies choice
+}
+TOPS = sorted({*TOPS, *FREQ_REGRESSION})
+
 CASES = {
     'stop': QSTOP, 'fold': list(FOLD), 'match': [m[:2] for m in MATCH], 'rank': ENGLISH, 'topics': TOPICS,
     'rankOwn': RANK_OWN, 'rankForms': [[q, FORM_TOPICS] for q in RANK_FORMS],
@@ -756,6 +823,16 @@ class TopicSearch(unittest.TestCase):
     def test_match(self):
         for r in self.modes:
             self.assertEqual([ok(e) for e in r['match']], [m[2] for m in MATCH])
+
+    def test_frequency_queries_route_correctly(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in FREQ_REGRESSION.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    if not first:
+                        self.assertEqual(top[q], [])   # no match expected
+                    else:
+                        self.assertEqual(top[q][:1], [first])
 
     def test_emergency_words_open_first_aid(self):
         for r in self.modes:
@@ -1000,6 +1077,27 @@ class TopicSearch(unittest.TestCase):
             for q, first in {**AIRWAY_WORDS, **AIRWAY_UNDISTURBED}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+
+    def test_a_plural_reaches_the_same_choices_as_its_singular(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**PLURALS_REACH_THEIR_CHOICE, **PLURALS_YIELD_TO_BREATHING}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in GENERATORS_REACH_ALL_THREE:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    for want in (['power', 'generator'], ['repair', 'engine'], ['shelter', 'co']):
+                        self.assertIn(want, top[q])
+
+    def test_a_plural_returns_the_whole_list_its_singular_returns(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, rows in PLURAL_WHOLE_LIST.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], rows)       # the whole list, so a stray row fails here
+            for plural, singular in PLURAL_SAME_AS_SINGULAR.items():
+                with self.subTest(q=plural, segmenter=r['segmenter']):
+                    self.assertEqual(top[plural], top[singular])
 
     def test_a_gas_smell_still_offers_the_gas_leak_choice(self):
         for r in self.modes:

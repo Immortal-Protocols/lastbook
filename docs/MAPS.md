@@ -64,6 +64,10 @@ Select **Map** in Lastbook and look up a place within the map's coverage to chec
 A class that is in the data but in no layer has no entry in the Layers panel, so it cannot be switched on. The engine
 already has a plain name for several of them (`HELP` in `server.py`: School, Dentist, Vet, Care home, Post office).
 
+Maps that contain `assembly_point` offer **Assembly points** under **Emergency help**. The layer shows mapped
+gathering sites, including unnamed sites, on the map and in Nearby. Use the site details and local emergency
+guidance to check its purpose and access.
+
 ### Places that are in the data and not shown
 
 The data holds more classes than `web/map.js` has layers for (`tools/build_map.py` lists the ones it keeps as

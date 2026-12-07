@@ -452,6 +452,9 @@
    "id": "diarrhea",
    "label": "Diarrhea, vomiting or dehydration",
    "hint": "Diarrhoea, throwing up or threw up, puking, stomach bug, loose motions, bad water, baby or older person dehydrated or drying out",
+   "phrases": ["rehydration", "rehydrate", "rehydrating", "rehydration drink", "rehydration salts"],
+   "context": ["home", "homemade", "make", "making", "how", "much", "give", "giving", "drink", "salt", "salts", "sugar", "oral", "child", "children", "baby", "recipe", "mix", "a", "the", "to", "for"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "med-8bd4770a63b99cc6",

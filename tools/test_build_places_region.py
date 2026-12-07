@@ -158,6 +158,64 @@ class BuildPlacesRegionTest(unittest.TestCase):
         assert r.returncode == 0, r.stderr
         assert 'left out: 1 shelter_type=public_transport, 1 unnamed shelter' in r.stdout, r.stdout
 
+    def test_any_script_in_the_data_survives_any_console(self):
+        # People write anything in OSM: every script, emoji, math signs. A console that cannot show a letter
+        # must not stop the build, and the map data must keep the letter as it was written.
+        skipped = [
+            '公共',                     # the case from review: Japanese/Chinese
+            '避难所',                   # Chinese, simplified
+            '대피소',                   # Korean (Hangul)
+            'ملجأ',                     # Arabic, right to left
+            'מקלט',                     # Hebrew, right to left
+            'आश्रय',                    # Devanagari, with combining vowel signs
+            'ที่พักพิง',                 # Thai, stacked marks
+            'убежище',                  # Cyrillic
+            'καταφύγιο',                # Greek
+            '🏕️',                      # emoji outside the basic plane, plus a variation selector
+            '👨‍👩‍👧',                    # emoji joined by zero-width joiners
+            '🇨🇱',                      # a flag: two regional-indicator letters
+            '∑≠√∞≤',                    # math operators
+            'café',                     # é as one letter: cp1252 can show this one
+            'café',               # é as e + combining accent
+            'zero​width',          # a zero-width space inside
+            '€™',                       # signs cp1252 has and Latin-1 does not
+        ]
+        named = [
+            '서울대학교병원', '東京都立病院', 'مستشفى الشفاء', 'Больница №1', '🏥 Clínica Ñuñoa',
+            'Σ≈∞ Health', 'Hôpital Saint‑Éloi', 'काठमाडौं अस्पताल', '🚑👨‍⚕️',
+        ]
+        nodes = []
+        for i, kind in enumerate(skipped):
+            nodes.append(f'<node id="{100 + i}" lat="-33.{i:04d}" lon="151.{i:04d}"><tag k="amenity" v="shelter"/>'
+                         f'<tag k="shelter_type" v={quoteattr(kind)}/></node>')
+        for i, name in enumerate(named):
+            nodes.append(f'<node id="{200 + i}" lat="-34.{i:04d}" lon="150.{i:04d}"><tag k="amenity" v="hospital"/>'
+                         f'<tag k="name" v={quoteattr(name)}/></node>')
+        osm = self.tmp / 'scripts.osm'
+        osm.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<osm version="0.6" generator="test">\n'
+                       + '\n'.join(nodes) + '\n</osm>\n', encoding='utf-8')
+
+        # 'strict' makes the console fail on the first letter it cannot show, as wonderdawg's test console did
+        for console in ('cp1252', 'ascii', 'utf-8'):
+            with self.subTest(console=console):
+                out = self.tmp / f'scripts-{console}'
+                cmd = [sys.executable, str(HERE / 'build_places_region.py'), str(osm), '--region', 'Australia',
+                       '--out', str(out)]
+                env = dict(os.environ, PYTHONIOENCODING=f'{console}:strict')
+                r = subprocess.run(cmd, capture_output=True, env=env)
+                stdout = r.stdout.decode(console)  # bytes in the console's own encoding, or this raises
+                self.assertEqual(r.returncode, 0, r.stderr.decode(console, 'backslashreplace'))
+                for kind in skipped:
+                    # a letter the console has is shown as itself, any other as its \u escape: never lost
+                    shown = kind.encode(console, 'backslashreplace').decode(console)
+                    self.assertIn(f'1 shelter_type={shown}', stdout)
+                db = sqlite3.connect(out / 'national.sqlite')
+                try:
+                    stored = sorted(n for (n,) in db.execute("SELECT name FROM poi WHERE cls='hospital'"))
+                finally:
+                    db.close()
+                self.assertEqual(stored, sorted(named))  # stored exactly as written, whatever the console
+
     def test_bbox_is_west_south_east_north(self):
         # the order the region specs use: a box round Sydney keeps it, and drops the town at -20/140
         r = build(self.osm, self.out, bbox='151,-33.89,151.4,-33.85')

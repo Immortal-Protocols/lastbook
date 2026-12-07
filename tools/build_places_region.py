@@ -207,6 +207,11 @@ def unique(db, table, cols):
 
 
 def main():
+    # OSM text can be in any script. A console that cannot show a letter prints it as \u escape instead of
+    # stopping the build; the data written to the databases is not touched.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(errors='backslashreplace')
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('pbf', help='.osm.pbf for the region (Geofabrik, BBBike, …)')
     ap.add_argument('--region', required=True, help='plain name for the detail line, e.g. Australia')

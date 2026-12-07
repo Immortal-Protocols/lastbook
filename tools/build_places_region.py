@@ -271,10 +271,10 @@ def main():
         ndb.executemany('INSERT OR IGNORE INTO poi(cls,name,lon,lat) VALUES (?,?,?,?)', h.pois)
         ndb.commit()
     if bbox and not (h.places or h.pois):
-        print('warning: nothing matched --bbox — it is west,south,east,north (lon first), not lat,lon',
+        print('warning: nothing matched --bbox - it is west,south,east,north (lon first), not lat,lon',
               file=sys.stderr)
     taught = '' if ndb is not None else '  (poi skipped)'
-    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  → {out / "places.sqlite"}')
+    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  -> {out / "places.sqlite"}')
 
 
 if __name__ == '__main__':

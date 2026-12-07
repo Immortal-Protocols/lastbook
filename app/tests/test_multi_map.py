@@ -183,6 +183,47 @@ class MultiMapTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(install.Refused):
                 install.add_map(self.lib, name, self._src('RJ', b'x'))
 
+    def test_map_manifest_requires_relative_members(self):
+        unit = self._src('CA', b'bytes')
+        manifest_path = unit / 'map-set.json'
+        manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+        manifest['files'] = {'/derived/geo/national.sqlite': 5}
+        manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+        with self.assertRaisesRegex(install.Refused, 'not part of a map'):
+            install.check_map(unit)
+
+    def test_rollback_stays_inside_both_map_directories(self):
+        source = make_library(self.tmp / 'backup', 'CA')
+        target = self.lib
+        outside = self.tmp / 'LastbookData-other'
+        places = 'derived/geo/places.sqlite'
+        atlas = 'library-data/geography/resources/atlas.sqlite'
+        outside_places = outside / 'places.sqlite'
+        outside_atlas = outside / 'geography/resources/atlas.sqlite'
+        outside_atlas.parent.mkdir(parents=True)
+        outside_places.write_bytes(b'outside places')
+        outside_atlas.write_bytes(b'outside atlas')
+        target.mkdir()
+        try:
+            (source / places).symlink_to(outside_places)
+            (target / 'library-data').symlink_to(outside, target_is_directory=True)
+        except OSError as e:
+            self.skipTest(f'Cannot create symlinks: {e}')
+        (source / atlas).parent.mkdir(parents=True)
+        (source / atlas).write_bytes(b'backup atlas')
+        prefix = 'derived/geo/national.sqlite'
+        (source / (prefix + '-wal')).write_bytes(b'pending transaction')
+
+        stuck = install._restore_map_files(source, target, [places, atlas, prefix, prefix + '-wal'])
+
+        self.assertEqual(len(stuck), 2)
+        self.assertEqual(outside_places.read_bytes(), b'outside places')
+        self.assertEqual(outside_atlas.read_bytes(), b'outside atlas')
+        self.assertEqual((source / atlas).read_bytes(), b'backup atlas')
+        self.assertFalse((target / places).exists())
+        self.assertEqual((target / prefix).read_bytes(), b'national-bytes')
+        self.assertEqual((target / (prefix + '-wal')).read_bytes(), b'pending transaction')
+
     def test_import_cannot_replace_the_bundled_map(self):
         self.base_pack(self.lib)
         with self.assertRaisesRegex(install.Refused, 'reserved'):
@@ -318,6 +359,47 @@ class ServerMultiMapTest(unittest.TestCase):
         self.server.setup_install.set_active(self.server.lastbook_paths.DATA, 'beta')
         self.assertEqual(self.server.setup_install.active_map(self.server.lastbook_paths.DATA), 'beta')
         self.assertEqual(self.server.maps_public()[0]['name'] in ('alpha', 'beta'), True)
+
+    def test_custom_map_zip_must_be_inside_the_open_library(self):
+        import zipfile
+
+        root = shorttemp.mkdtemp('map-import-')
+        self.addCleanup(shutil.rmtree, root)
+        lib = make_library(root / 'LastbookData', 'CA')
+        outside = make_library(root / 'LastbookData-other') / 'oregon.zip'
+        unit = make_map_unit(root / 'map-source', 'OR', b'oregon')
+        with zipfile.ZipFile(outside, 'w') as archive:
+            for path in unit.rglob('*'):
+                if path.is_file():
+                    archive.write(path, path.relative_to(unit))
+        setup = self.server.setup_api.Setup('manage', root / 'settings', root, current=lib)
+        handler = object.__new__(self.server.Handler)
+        handler.send_json = lambda payload, status=200: (status, payload)
+
+        requests = [str(outside), '../LastbookData-other/oregon.zip']
+        link = lib / 'linked.zip'
+        try:
+            link.symlink_to(outside)
+        except OSError:
+            pass  # Windows can disable symlinks for the test user.
+        else:
+            requests.append(str(link))
+
+        with mock.patch.object(self.server.lastbook_paths, 'DATA', lib), \
+             mock.patch.object(self.server.setup_api, 'SETUP', setup):
+            for file in requests:
+                with self.subTest(file=file):
+                    status, payload = handler.add_map_file({'file': file})
+                    self.assertEqual(status, 400)
+                    self.assertIn('library folder', payload['error'])
+                    self.assertEqual(install.map_dirs(lib), {'CA'})
+
+            shutil.copyfile(outside, lib / outside.name)
+            status, payload = handler.add_map_file({'file': outside.name})
+            self.assertEqual(status, 200)
+            self.assertEqual(payload['active'], 'OR')
+            self.assertEqual(install.map_dirs(lib), {'CA', 'OR'})
+            self.assertEqual((self.server.geo_dir() / 'national.sqlite').read_bytes(), b'oregon')
 
 
 class ServerPinsMapSwitchTest(unittest.TestCase):

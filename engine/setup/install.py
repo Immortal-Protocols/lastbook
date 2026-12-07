@@ -115,8 +115,7 @@ SQLITE_SIDES = ('-wal', '-shm', '-journal')     # SQLite's own files beside a da
 
 
 def map_member(rel, is_dir=False):
-    """Is this path (under LastbookData) one a state map zip may hold? docs/SETUP-API.md, State maps."""
-    rel = rel.strip('/')
+    """Is this relative path one a state map may hold? docs/SETUP-API.md, State maps."""
     if is_dir:
         return rel in MAP_DIRS
     return rel in MAP_FIXED or bool(MAP_SQLITE.fullmatch(rel))
@@ -683,14 +682,25 @@ def _move_map_files(src, dest, skip_atlas=True):
 
 
 def _restore_map_files(source, target, files):
+    source, target = os.path.realpath(source), os.path.realpath(target)
+    source_prefix = source.rstrip(os.sep) + os.sep
+    target_prefix = target.rstrip(os.sep) + os.sep
     stuck = []
     for rel in files:
-        src, dest = Path(source) / rel, Path(target) / rel
+        original = os.path.join(source, rel)
         try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
+            src = os.path.realpath(original)
+            dest = os.path.realpath(os.path.join(target, rel))
+            if not src.startswith(source_prefix) or src == source:
+                stuck.append(original)
+                continue
+            if not dest.startswith(target_prefix) or dest == target:
+                stuck.append(original)
+                continue
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
             os.replace(src, dest)
         except OSError:
-            stuck.append(str(src))
+            stuck.append(original)
     return stuck
 
 

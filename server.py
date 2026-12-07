@@ -1974,14 +1974,23 @@ class Handler(library.Handler):
             return self.internal_error()
 
     def add_map_file(self, req):
-        """Add a map from a .zip the person built (docs/MAPS.md): unpack it with the map guards, then add it."""
+        """Add a map from a .zip in the open library folder."""
         import shutil, tempfile, zipfile
         path = str(req.get('file') or '').strip()
         if not path:
             return self.send_json({'error': 'missing file'}, 400)
-        src = Path(path).expanduser()
-        if not src.is_file():
-            return self.send_json({'error': 'no such file'}, 400)
+        root = os.path.realpath(lastbook_paths.DATA)
+        prefix = root.rstrip(os.sep) + os.sep
+        try:
+            src = os.path.realpath(os.path.join(root, path))
+        except (OSError, ValueError):
+            return self.send_json({'error': 'Enter a valid path to a map .zip.'}, 400)
+        if not src.startswith(prefix) or src == root:
+            return self.send_json({'error': 'Choose a map .zip inside the open library folder.'}, 400)
+        if not src.lower().endswith('.zip') or not library.segments_ok(src[len(prefix):].replace(os.sep, '/')):
+            return self.send_json({'error': 'Enter a valid path to a map .zip.'}, 400)
+        if not os.path.isfile(src):
+            return self.send_json({'error': 'That map .zip was not found in the library folder.'}, 400)
         name = str(req.get('name') or '').strip()
         label = str(req.get('label') or '').strip()
         if not name:   # the map's own name, from its map-set.json

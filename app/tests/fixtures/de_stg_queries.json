@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "norm": "de-1",
+  "region": "DE-STG",
+  "index_filename": "DE-STG.sqlite",
+  "description": "Address and place-search expectations for Stuttgart, against the German (de-1) runtime merged in #79 and coordinated in #31. The eight address rows are synthetic, written for these cases: every street name is in the live DE-STG index, but several of the houses, postcodes and suburbs are not, so the rows are not Stuttgart data. tools/build_region_de_stg.py check covers the live index.",
+  "index_contract": {
+    "table": "addr(num TEXT, street TEXT, norm TEXT, city TEXT, state TEXT, zip TEXT, lat REAL, lon REAL, district TEXT)",
+    "indexes": ["addr_norm ON addr(norm, num)", "addr_zip ON addr(zip)"],
+    "meta": {"region": "DE-STG", "norm": "de-1", "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    "rules": [
+      "num is the house number without leading zeros, with a one-letter suffix in upper case (27A)",
+      "norm is normalize_de(street), scheme de-1",
+      "city is Stuttgart as tagged (addr:city, defaulting to Stuttgart inside the city boundary) and district the addr:suburb as tagged, empty when OpenStreetMap has none",
+      "zip is the mapped addr:postcode, empty when OpenStreetMap has none: a house with no mapped postcode is still found",
+      "state is DE-STG in every row; a bare DE is Delaware",
+      "a mapped number that is not one house (51/1) is skipped and counted in build.json, never truncated into another house",
+      "the index is a sidecar: map-set.json does not list it, as for the US state indexes"
+    ]
+  },
+  "address_rows": [
+    {"id": "koenig-28", "num": "28", "street": "Königstraße", "norm": "koenigstr", "city": "Stuttgart", "state": "DE-STG", "zip": "70173", "district": "", "lat": 48.7791, "lon": 9.1784, "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    {"id": "calwer-16", "num": "16", "street": "Calwer Straße", "norm": "calwer str", "city": "Stuttgart", "state": "DE-STG", "zip": "", "district": "", "lat": 48.7775, "lon": 9.1752, "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    {"id": "grieg-27a", "num": "27A", "street": "Griegstraße", "norm": "griegstr", "city": "Stuttgart", "state": "DE-STG", "zip": "70195", "district": "", "lat": 48.7788, "lon": 9.1274, "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    {"id": "grieg-27", "num": "27", "street": "Griegstraße", "norm": "griegstr", "city": "Stuttgart", "state": "DE-STG", "zip": "70195", "district": "", "lat": 48.7789, "lon": 9.1275, "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    {"id": "haupt-5-vaihingen", "num": "5", "street": "Hauptstraße", "norm": "hauptstr", "city": "Stuttgart", "state": "DE-STG", "zip": "70563", "district": "Vaihingen", "lat": 48.7296, "lon": 9.1118, "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    {"id": "haupt-5-untagged", "num": "5", "street": "Hauptstraße", "norm": "hauptstr", "city": "Stuttgart", "state": "DE-STG", "zip": "70563", "district": "", "lat": 48.7297, "lon": 9.1119, "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    {"id": "magstadter-2", "num": "2", "street": "Magstadter Straße", "norm": "magstadter str", "city": "Stuttgart", "state": "DE-STG", "zip": "70569", "district": "", "lat": 48.7548, "lon": 9.0876, "source": "© OpenStreetMap contributors (ODbL 1.0)"},
+    {"id": "waiblinger-7", "num": "7", "street": "Waiblinger Straße", "norm": "waiblinger str", "city": "Stuttgart", "state": "DE-STG", "zip": "70372", "district": "", "lat": 48.8037, "lon": 9.2179, "source": "© OpenStreetMap contributors (ODbL 1.0)"}
+  ],
+  "normalization_examples": [
+    {"input": "Königstraße", "expected": "koenigstr"},
+    {"input": "Koenigstrasse", "expected": "koenigstr"},
+    {"input": "KÖNIGSTRASSE", "expected": "koenigstr"},
+    {"input": "Königstr.", "expected": "koenigstr"},
+    {"input": "Calwer Straße", "expected": "calwer str"},
+    {"input": "Straße des 17. Juni", "expected": "str des 17 juni"},
+    {"input": "Griegstraße", "expected": "griegstr"},
+    {"input": "Magstadter Str.", "expected": "magstadter str"}
+  ],
+  "address_queries": [
+    {"query": "Königstraße 28", "expected_fixture_ids": ["koenig-28"], "lookup": {"norm": "koenigstr", "num": "28"}, "expected_name": "Königstraße 28", "expected_detail": "70173 Stuttgart"},
+    {"query": "koenigstrasse 28, 70173 Stuttgart", "expected_fixture_ids": ["koenig-28"], "lookup": {"norm": "koenigstr", "num": "28"}, "filter": {"zip": "70173", "place_prefix": "stuttgart"}, "expected_name": "Königstraße 28", "expected_detail": "70173 Stuttgart"},
+    {"query": "Königstr. 28", "expected_fixture_ids": ["koenig-28"], "lookup": {"norm": "koenigstr", "num": "28"}, "expected_name": "Königstraße 28"},
+    {"query": "28 Königstraße", "expected_fixture_ids": ["koenig-28"], "lookup": {"norm": "koenigstr", "num": "28"}, "expected_name": "Königstraße 28"},
+    {"query": "Calwer Straße 16, Stuttgart", "expected_fixture_ids": ["calwer-16"], "lookup": {"norm": "calwer str", "num": "16"}, "filter": {"place_prefix": "stuttgart"}, "expected_name": "Calwer Straße 16", "expected_detail": "Stuttgart"},
+    {"query": "Griegstraße 27a", "expected_fixture_ids": ["grieg-27a"], "lookup": {"norm": "griegstr", "num": "27A"}, "expected_name": "Griegstraße 27A"},
+    {"query": "Griegstrasse 27", "expected_fixture_ids": ["grieg-27"], "lookup": {"norm": "griegstr", "num": "27"}, "expected_name": "Griegstraße 27"},
+    {"query": "Hauptstraße 5 Vaihingen", "expected_fixture_ids": ["haupt-5-vaihingen"], "lookup": {"norm": "hauptstr", "num": "5"}, "filter": {"place_prefix": "vaihingen"}, "expected_name": "Hauptstraße 5", "expected_detail": "70563 Stuttgart-Vaihingen"},
+    {"query": "Hauptstraße 5, 70563 Stuttgart", "expected_fixture_ids": ["haupt-5-vaihingen", "haupt-5-untagged"], "lookup": {"norm": "hauptstr", "num": "5"}, "filter": {"zip": "70563", "place_prefix": "stuttgart"}},
+    {"query": "Magstadter Str. 2", "expected_fixture_ids": ["magstadter-2"], "lookup": {"norm": "magstadter str", "num": "2"}, "expected_name": "Magstadter Straße 2", "expected_detail": "70569 Stuttgart"},
+    {"query": "Waiblinger Straße 7 70372", "expected_fixture_ids": ["waiblinger-7"], "lookup": {"norm": "waiblinger str", "num": "7"}, "filter": {"zip": "70372"}, "expected_name": "Waiblinger Straße 7"}
+  ],
+  "no_house_queries": [
+    {"query": "Königstraße 29", "expected_fixture_ids": [], "lookup": {"norm": "koenigstr", "num": "29"}},
+    {"query": "Griegstraße 27b", "expected_fixture_ids": [], "lookup": {"norm": "griegstr", "num": "27B"}},
+    {"query": "Hauptstraße 5 Zuffenhausen", "expected_fixture_ids": [], "lookup": {"norm": "hauptstr", "num": "5"}, "filter": {"place_prefix": "zuffenhausen"}},
+    {"query": "Königstraße 28, 70569 Stuttgart", "expected_fixture_ids": [], "lookup": {"norm": "koenigstr", "num": "28"}, "filter": {"zip": "70569", "place_prefix": "stuttgart"}}
+  ],
+  "place_queries": [
+    {"query": "70173 Stuttgart", "must_not_be_address": true, "note": "a postcode and a place; number-first like a US address"},
+    {"query": "70173", "must_not_be_address": true},
+    {"query": "Stuttgart", "must_not_be_address": true},
+    {"query": "Vaihingen", "must_not_be_address": true},
+    {"query": "Route 66", "must_not_be_address": true, "note": "German shape, but no such house: the place search answers"}
+  ],
+  "runtime_requirements": [
+    "An index whose meta says norm = de-1 is searched only with that rule, and US indexes (no norm key) only with the US rule.",
+    "With DE-STG.sqlite installed, every answer from an existing US index stays identical, including its Overture Maps credit.",
+    "A bare DE query (77 Linden DE, 77 Linden Delaware) reads DE.sqlite only, never DE-STG.sqlite.",
+    "A result names the house the German way (Königstraße 28, 70173 Stuttgart) and credits the index meta source.",
+    "Only an exact house number is returned: 29 never falls back to 28, nor 27B to 27 or 27A."
+  ]
+}

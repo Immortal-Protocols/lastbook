@@ -235,7 +235,7 @@ for (const change of JSON.parse(process.argv[3])) {
   const work = part('working'), stages = work.children.find(n => n.classList.contains('wk-stages')), bar = work.children.find(n => n.classList.contains('wk-bar'));
   const steps = work.children.find(n => n.classList.contains('steps'));
   const ans = part('answer');
-  seen.push({ order: el.children.map(n => n.className), label: work.children[0].html, stages: stages.children.map(li => li.className),
+  seen.push({ order: el.children.map(n => n.className), label: work.children[0].html, i18n: work.children[0].getAttribute('data-i18n'), stages: stages.children.map(li => li.className),
     stageIds: [stages.id, ...stages.children.map(li => li.id)], bar: [bar.id, bar.className, bar.children[0].style.width],
     steps: steps ? steps.html : null, answer: ans ? ans.html : null,
     answerIds: ans ? ans.children.map(n => n.id) : null,
@@ -285,6 +285,16 @@ class Streaming(unittest.TestCase):
         self.assertEqual([s['bar'][1:] for s in seen], [['wk-bar', '40%'], ['wk-bar', '75%'], ['wk-bar run', '']])
         self.assertEqual(seen[0]['label'], 'Starting the local AI… 40%')
         self.assertEqual(seen[0]['stages'], ['', '', ''])
+
+    def test_a_processor_fallback_is_named_while_the_model_starts(self):
+        seen = self.run_steps([{'state': 'starting', 'pct': 10}, {'cpu': True, 'pct': None},
+                               {'state': 'thinking', 'pct': None}])
+        self.assertEqual(seen[0]['label'], 'Starting the local AI… 10%')
+        self.assertIsNone(seen[0]['i18n'])
+        self.assertEqual(seen[1]['label'], 'The graphics chip could not load the model. Starting on the processor…')
+        self.assertEqual(seen[1]['i18n'], 'chat.local.startingProcessor')
+        self.assertEqual(seen[2]['label'], 'Thinking…')
+        self.assertIsNone(seen[2]['i18n'])
 
     def test_a_reset_clears_the_draft_and_keeps_the_sources(self):
         # The model writes a little, then calls a tool: the server sends reset, and the draft must go while the tool runs.

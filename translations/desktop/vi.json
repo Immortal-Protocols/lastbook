@@ -169,5 +169,12 @@
   "setup.otherLibrary": "Mở thư mục thư viện khác",
   "setup.appUpdates": "Cập nhật ứng dụng",
   "setup.notifyUpdates": "Thông báo cho tôi khi có bản cập nhật ứng dụng",
-  "setup.notifyUpdatesHint": "Lastbook kiểm tra mỗi ngày một lần khi ứng dụng đang mở và có mạng."
+  "setup.notifyUpdatesHint": "Lastbook kiểm tra mỗi ngày một lần khi ứng dụng đang mở và có mạng.",
+  "chat.local.readyProcessor": "AI trên máy đã sẵn sàng · trên bộ xử lý",
+  "chat.local.availableProcessor": "AI trên máy có sẵn · chip đồ họa không tải được mô hình, nên câu hỏi tiếp theo dùng bộ xử lý",
+  "chat.local.startingProcessor": "Chip đồ họa không tải được mô hình. Đang khởi động trên bộ xử lý…",
+  "chat.local.startingProcessorPercent": "Chip đồ họa không tải được mô hình. Đang khởi động trên bộ xử lý {pct}%",
+  "chat.local.startingProcessorProgress": "Chip đồ họa không tải được mô hình. Đang khởi động trên bộ xử lý… {pct}%",
+  "about.local.runningProcessor": "AI trên máy: {name}, đang chạy trên bộ xử lý.",
+  "about.local.startingProcessor": "AI trên máy: {name}, đang khởi động trên bộ xử lý."
 }

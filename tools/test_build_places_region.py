@@ -6,12 +6,14 @@
 Needs pyosmium (a build-time dependency already used by tools/build_coast.py). Builds from a tiny OSM file,
 so it runs without any library or data folder. Everything is written under a temporary directory.
 """
+import os
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from xml.sax.saxutils import quoteattr
 
 HERE = Path(__file__).resolve().parent
 
@@ -79,7 +81,10 @@ def build(osm, out, bbox=None, fresh=False, no_poi=False):
         cmd.append('--fresh')
     if no_poi:
         cmd.append('--no-poi')
-    return subprocess.run(cmd, capture_output=True, text=True)
+    # The builder writes and this reads UTF-8, whatever the console here is set to; the console cases have
+    # their own test (test_any_script_in_the_data_survives_any_console).
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', env=env)
 
 
 class BuildPlacesRegionTest(unittest.TestCase):

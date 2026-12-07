@@ -205,7 +205,7 @@ enum InstallPlan {
         // 5. The local AI model.
         if let mo = InstallCatalog.model {
             let sup = aiSupport(env)
-            let placed = modelPlaced(root: env.root)
+            let placed = modelPlaced(root: env.root, entry: mo)
             let st: PlanItem.Status = placed ? .installed
                 : !sup.supported ? .unsupported(sup.note ?? "This iPad can’t run the local AI.")
                 : !wantAI ? .optedOut : mo.available ? .toDownload : .unavailable("The local AI isn’t on the download site right now.")
@@ -230,12 +230,14 @@ enum InstallPlan {
         }
     }
 
-    /// The model file, whole, where LocalAI looks for it (the library's models/ folder, the library, Documents).
-    static func modelPlaced(root: URL?) -> Bool {
+    /// The file of the model named in this row, whole, where LocalAI looks for it (the library's models/ folder, the
+    /// library, Documents). Only that model counts: another known model placed by hand does not make this row installed.
+    static func modelPlaced(root: URL?, entry: CatalogEntry) -> Bool {
+        guard entry.kind == .model, let file = entry.files.first else { return false }
         var places: [URL] = []
         if let root { places += [root.appendingPathComponent("models"), root] }
         places.append(Library.documents)
-        return places.contains { ZipInstall.size($0.appendingPathComponent(Gemma4.file)) == Gemma4.size }
+        return places.contains { folder in ZipInstall.size(folder.appendingPathComponent(file.name)) == file.size }
     }
 
     /// Complete: the library and the chosen state's map are installed and check out, and its addresses when they are published.

@@ -56,13 +56,14 @@ class Pages(unittest.TestCase):
         self.assertIn('unknown key', page)
 
     def test_each_country_folds_away_and_a_long_list_starts_folded(self):
-        self.assertIn('<details class="country" open>', self.review)       # the real list is short: open
         self.assertIn('id="collapse"', self.review)
-        base = json.loads((rules.DIR / 'CL.json').read_text(encoding='utf-8'))
+        base = json.loads((rules.DIR / 'CL.json').read_text(encoding='utf-8'))   # fixtures: the real list keeps growing
         with tempfile.TemporaryDirectory() as t:
-            for code in ('AA', 'BB', 'CC', 'DD'):
-                d = dict(base, code=code)
-                (Path(t) / f'{code}.json').write_text(json.dumps(d), encoding='utf-8')
+            for code in ('AA', 'BB', 'CC'):
+                (Path(t) / f'{code}.json').write_text(json.dumps(dict(base, code=code)), encoding='utf-8')
+            page = forms.build_review(Path(t))
+            self.assertEqual(page.count('<details class="country" open>'), 3)  # three countries: all start open
+            (Path(t) / 'DD.json').write_text(json.dumps(dict(base, code='DD')), encoding='utf-8')
             page = forms.build_review(Path(t))
             self.assertEqual(page.count('<details class="country">'), 4)    # four countries: all start folded
             self.assertNotIn('<details class="country" open>', page)

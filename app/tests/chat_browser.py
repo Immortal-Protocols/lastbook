@@ -76,6 +76,30 @@ class Chat(ux_harness.LibraryTest):
     def bot(self, page):
         return page.locator('.msg.bot').last
 
+    def test_resize_before_app_loads_does_not_break_chat(self):
+        self.online()
+        page = self.open(width=390, height=1400, phone=True)
+        page.evaluate("async () => { for (const r of await navigator.serviceWorker.getRegistrations()) await r.unregister() }")
+        held = []
+        page.route('**/ui/app.js*', lambda route: held.append(route))
+        self.addCleanup(page.unroute_all, behavior='ignoreErrors')
+        page.goto(self.origin + '/?resize-before-app#/ask?about=doc:manual:1', wait_until='commit')
+        page.wait_for_function("typeof Chat !== 'undefined'")
+        deadline = time.monotonic() + 8
+        while not held and time.monotonic() < deadline:
+            page.wait_for_timeout(10)
+        self.assertEqual(len(held), 1)
+        self.assertEqual(page.evaluate('typeof $'), 'undefined')
+        page.evaluate("dispatchEvent(new Event('resize'))")
+        held.pop().continue_()
+        page.wait_for_load_state('load')
+        expect(page.locator('.chat-empty')).to_be_visible()
+        page.set_viewport_size({'width': 390, 'height': 400})
+        page.locator('.chat-empty .lead').evaluate("el => el.style.removeProperty('display')")
+        expect(page.locator('.chat-empty .lead')).not_to_have_attribute('style', 'display: none;')
+        page.evaluate("dispatchEvent(new Event('resize'))")
+        expect(page.locator('.chat-empty .lead')).to_have_attribute('style', 'display: none;')
+
     # 1. Enter while an answer is written
     def test_enter_twice_does_not_stop_the_answer(self):
         self.online()

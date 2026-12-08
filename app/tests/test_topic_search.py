@@ -485,6 +485,49 @@ SLIDES_UNDISTURBED = {
 }
 TOPS = sorted({*TOPS, *SLIDES_AND_ERUPTIONS, *SLIDES_UNDISTURBED})
 
+# "concussion" reached the hurt guide and stopped there, and "concussed" found nothing at all (#592). Two forms were
+# worse than guide-only: "signs of concussion" opened Sudden illness and "bad concussion" opened Shock. The word is
+# the choice's own cited reading: med-443ae5cfaa6ecc68 p24 is titled "Concussion vs severe brain injury", and
+# med-2e83e22162a9a006 p312's note is the IFRC concussion screening questions. Phrases with an "unless" list, never
+# hint words (#591): [guide, choice] that comes first.
+CONCUSSION = {
+    'concussion': ['hurt', 'head'], 'concussed': ['hurt', 'head'], 'concussions': ['hurt', 'head'],
+    'mild concussion': ['hurt', 'head'], 'concussion symptoms': ['hurt', 'head'],
+    'possible concussion': ['hurt', 'head'], 'suspected concussion': ['hurt', 'head'],
+    'do i have a concussion': ['hurt', 'head'], 'think i have a concussion': ['hurt', 'head'],
+    'signs of concussion': ['hurt', 'head'],        # opened Sudden illness before
+    'bad concussion': ['hurt', 'head'],             # opened Shock before
+    'concussion fall': ['hurt', 'head'],            # opened Broken bone before
+    'concussion after a fall': ['hurt', 'head'],
+}
+# What the phrases must not disturb. Naming any breathing word switches them off, so an urgent search keeps its
+# earlier answer in both wordings: "not breathing" scores above the phrase, and "unable to breathe" scores level
+# with it, which is the wording a new word can tie and win (#591). Every other hazard named beside a concussion
+# keeps its own answer, so the phrase consumes no hazard word (the trap in #577). "unresponsive" and "cpr" are in
+# the unless list, so those two stay on the guide rather than moving to the head choice.
+CONCUSSION_UNDISTURBED = {
+    'concussion and not breathing': ['hurt', 'breathing'],
+    'concussion and unable to breathe': ['hurt', 'breathing'],
+    'concussion cant breathe': ['hurt', 'breathing'],
+    'mild concussion not breathing': ['hurt', 'breathing'],
+    'signs of concussion unable to breathe': ['hurt', 'breathing'],
+    'concussion and unconscious': ['hurt', 'breathing'],
+    'concussion and choking': ['hurt', 'breathing'],
+    'concussion unresponsive': ['hurt', None], 'concussion cpr': ['hurt', None],
+    'concussion and bleeding': ['hurt', 'bleeding'], 'concussion and broken bone': ['hurt', 'bone'],
+    'concussion and broken leg': ['hurt', 'bone'], 'concussion or broken bone': ['hurt', 'bone'],
+    'broken bone from a fall': ['hurt', 'bone'], 'concussion and burn': ['hurt', 'burn'],
+    'concussion and allergic reaction': ['hurt', 'allergy'], 'concussion and shock': ['hurt', 'shock'],
+    'head injury': ['hurt', 'head'], 'hit my head': ['hurt', 'head'], 'blow to the head': ['hurt', 'head'],
+    # The context words on their own, measured rather than assumed: a context word only lets the phrase keep a
+    # neighbour, so none of these is a way into the head choice.
+    'fall': ['hurt', 'bone'], 'fell': ['hurt', 'head'], 'signs': ['hurt', 'sudden'],
+    'sign': ['comms', 'signal'], 'bad': ['disaster', 'smoke'], 'after': ['disaster', 'earthquake-after'],
+}
+# Context words that found nothing before and must still find nothing.
+CONCUSSION_STILL_NOTHING = ['mild', 'possible', 'suspected', 'symptoms', 'symptom', 'think', 'maybe', 'worried']
+TOPS = sorted({*TOPS, *CONCUSSION, *CONCUSSION_UNDISTURBED, *CONCUSSION_STILL_NOTHING})
+
 # Three short words that start a longer word, from the list in #333 and the benchmark in #430: "rat" starts
 # "rattlesnake" in the snakebite hint, and "out" starts "outage" in the fridge-and-freezer choice. Phrases on the
 # choice that answers each search fix them without touching the matching: [guide, choice] that comes first.
@@ -1086,6 +1129,16 @@ class TopicSearch(unittest.TestCase):
             for q, first in {**GUIDE_ONLY_FIXED, **BREATHING_STILL_FIRST, **BANDAGE_STAYS_PUT}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+
+    def test_the_concussion_says_which_choice(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**CONCUSSION, **CONCUSSION_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in CONCUSSION_STILL_NOTHING:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], [])
 
     def test_avalanche_landslide_and_volcano(self):
         for r in self.modes:

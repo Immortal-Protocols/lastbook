@@ -121,6 +121,17 @@ class FlevolandFixture(unittest.TestCase):
             with self.subTest(form=case['form'], query=case['query']):
                 self.assertEqual(self.found(case['query']), case['expected_fixture_ids'])
 
+    def test_a_separated_house_letter_after_the_postcode_finds_only_that_house(self):
+        """'1309 ZX 12 a' is 12A, as '1309ZX12A' is: not every number 12, and a place after it still narrows (#654)."""
+        joined = self.found('1309ZX12A')
+        self.assertEqual(joined, ['proef-12a'])
+        for query in ('1309 ZX 12 a', '1309 ZX 12 a Almere', '1309zx 12 A almere', '1309 ZX 12A Almere'):
+            with self.subTest(query=query):
+                self.assertEqual(self.found(query), joined)
+        self.assertEqual(self.found('1309 ZX 12 b'), [])                 # no 12B: nothing, not 12 or 12A
+        self.assertEqual(self.found('1309 ZX 12 a Lelystad'), [])        # 12A is in Almere
+        self.assertEqual(self.found('8307 XZ 3 ts'), [])                 # 'ts' is not a letter: read as a place, as before
+
     def test_each_hit_is_a_street_address_credited_to_the_index(self):
         for hit in find_addresses('Proefstraat 12', self.geo):
             self.assertEqual((hit['kind'], hit['source'], hit['onMap']), ('Street address', NL_SOURCE, True))
@@ -210,7 +221,7 @@ class BesideUsAndGermanIndexes(unittest.TestCase):
                 patch.object(server, 'WATERDB', root / 'no-water.sqlite'), patch.object(server, 'home_area', return_value=None):
             self.assertEqual([(hit['name'], hit['source']) for hit in server.places('123 Main Street Fresno')],
                              [('123 Main Street', 'Overture Maps')])
-            for query in ('Burgemeester Oefenlaan 7, Lelystad', '8245 XZ 7', '1309ZX12A'):
+            for query in ('Burgemeester Oefenlaan 7, Lelystad', '8245 XZ 7', '1309ZX12A', '1309 ZX 12 a', '1309 ZX 12 a Almere'):
                 with self.subTest(query=query):
                     hit, = server.places(query)
                     self.assertEqual((hit['kind'], hit['source']), ('Street address', NL_SOURCE))

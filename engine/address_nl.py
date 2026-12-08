@@ -58,6 +58,8 @@ def readings(query):
     if m:
         code, number, letter, addition = (m.group(1) + m.group(2)).upper(), m.group(3), m.group(4), m.group(5)
         rest = (m.group(6) or '').split()
+        if rest and not letter and not addition and re.fullmatch(r'[A-Za-z]', rest[0]):
+            letter, rest = rest[0], rest[1:]                       # '1309 ZX 12 a', as in 'Dorpsstraat 12 a'
         if rest and rest[0].lower() in ADDITIONS and not addition:
             addition, rest = rest[0], rest[1:]
         return [([], number, letter, addition, code, rest)]

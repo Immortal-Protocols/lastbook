@@ -57,12 +57,8 @@ def readings(query):
     m = re.fullmatch(POSTCODE.pattern + r' ?' + HOUSE.pattern + r'(?: (.+))?', text)
     if m:
         code, number, letter, addition = (m.group(1) + m.group(2)).upper(), m.group(3), m.group(4), m.group(5)
-        rest = (m.group(6) or '').split()
-        if rest and not letter and not addition and re.fullmatch(r'[A-Za-z]', rest[0]):
-            letter, rest = rest[0], rest[1:]                       # '1309 ZX 12 a', as in 'Dorpsstraat 12 a'
-        if rest and rest[0].lower() in ADDITIONS and not addition:
-            addition, rest = rest[0], rest[1:]
-        return [([], number, letter, addition, code, rest)]
+        return [([], number, letter, addition, code, rest)
+                for letter, addition, rest in after_number(letter, addition, (m.group(6) or '').split())]
     words, out = text.split(), []
     for i, word in enumerate(words):
         house = HOUSE.fullmatch(word)
@@ -71,17 +67,32 @@ def readings(query):
         if re.fullmatch(r'[0-9]{4}', word) and i + 1 < len(words) and re.fullmatch(r'[A-Za-z]{2}', words[i + 1]):
             continue                                               # the digits of a postcode, not a house number
         street, rest = words[:i], words[i + 1:]
-        number, letter, addition = house.group(1), house.group(2), house.group(3)
-        if rest and not letter and not addition and re.fullmatch(r'[A-Za-z]', rest[0]):
-            letter, rest = rest[0], rest[1:]                       # 'Dorpsstraat 12 a'
+        for letter, addition, after in after_number(house.group(2), house.group(3), rest):
+            code = ''
+            joined = ' '.join(after)
+            pc = re.match(POSTCODE.pattern + r'\b', joined)
+            if pc:
+                code, after = (pc.group(1) + pc.group(2)).upper(), joined[pc.end():].split()
+            out.append((street, house.group(1), letter, addition, code, after))
+    return out
+
+
+def after_number(letter, addition, rest):
+    """The ways to read the words after a house number, each (letter, addition, the words left), likeliest first. A
+    single letter there is the house letter ('12 a' is 12A); when it is also an addition ('12 i' can be 12I or 12-I),
+    the addition is the next reading, so find() still finds 12-I where the street has no 12I."""
+    out = []
+    if rest and not letter and not addition and re.fullmatch(r'[A-Za-z]', rest[0]):
+        out.append((rest[0], None, rest[1:]))                      # 'Dorpsstraat 12 a', '1309 ZX 12 a'
+        if rest[0].lower() not in ADDITIONS:
+            rest = []                                              # no other reading of it
+    if rest or not out:
         if rest and not addition and rest[0].lower() in ADDITIONS:
-            addition, rest = rest[0], rest[1:]                     # 'Dorpsstraat 12 hs'
-        code = ''
-        joined = ' '.join(rest)
-        pc = re.match(POSTCODE.pattern + r'\b', joined)
-        if pc:
-            code, rest = (pc.group(1) + pc.group(2)).upper(), joined[pc.end():].split()
-        out.append((street, number, letter, addition, code, rest))
+            addition, rest = rest[0], rest[1:]                     # 'Dorpsstraat 12 hs', '12 i'
+        out.append((letter, addition, rest))
+    for i, (first, second, words) in enumerate(out):              # a letter can still have an addition: '12 a hs'
+        if first and not second and words and words[0].lower() in ADDITIONS:
+            out[i] = (first, words[0], words[1:])
     return out
 
 

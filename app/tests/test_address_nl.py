@@ -1,6 +1,6 @@
 """Dutch addresses (engine/address_nl.py, indexes whose meta norm is nl-1): the Flevoland pilot asked for in #31.
 
-The Dutch rows are the six invented Flevoland addresses of app/tests/fixtures/nl_fl_queries.json (their streets and
+The Dutch rows are the seven invented Flevoland addresses of app/tests/fixtures/nl_fl_queries.json (their streets and
 postcodes are not in the BAG); the US rows are invented here; the German rows are the DE-BE fixture. The checks are the
 ones in #31: a Dutch query gives one BAG result, every US and German answer is the same before and after the Dutch index
 is installed, and taking the index away again leaves the map's files as they were.
@@ -132,6 +132,19 @@ class FlevolandFixture(unittest.TestCase):
         self.assertEqual(self.found('1309 ZX 12 a Lelystad'), [])        # 12A is in Almere
         self.assertEqual(self.found('8307 XZ 3 ts'), [])                 # 'ts' is not a letter: read as a place, as before
 
+    def test_a_separated_i_is_still_the_addition_where_the_street_has_no_letter_i(self):
+        """'12 i' reads as 12I first and, with no 12I in the index, as the addition of 12-I, as '12-I' does (#654). The
+        place stays in the query, so the answer is 12-I in Almere only."""
+        written = self.found('Proefstraat 12-I')
+        self.assertEqual(written, ['proef-12-i'])
+        for query in ('1309 ZX 12 i Almere', '1309zx 12 I almere', 'Proefstraat 12 i Almere', '1309 ZX 12-I Almere'):
+            with self.subTest(query=query):
+                self.assertEqual(self.found(query), written)
+        for query in ('1309 ZX 12 i Lelystad', 'Proefstraat 12 i Lelystad'):
+            with self.subTest(query=query):
+                self.assertEqual(self.found(query), [])
+        self.assertEqual(self.found('1309 ZX 12 a Almere'), ['proef-12a'])   # a letter that is no addition: only 12A
+
     def test_each_hit_is_a_street_address_credited_to_the_index(self):
         for hit in find_addresses('Proefstraat 12', self.geo):
             self.assertEqual((hit['kind'], hit['source'], hit['onMap']), ('Street address', NL_SOURCE, True))
@@ -221,7 +234,8 @@ class BesideUsAndGermanIndexes(unittest.TestCase):
                 patch.object(server, 'WATERDB', root / 'no-water.sqlite'), patch.object(server, 'home_area', return_value=None):
             self.assertEqual([(hit['name'], hit['source']) for hit in server.places('123 Main Street Fresno')],
                              [('123 Main Street', 'Overture Maps')])
-            for query in ('Burgemeester Oefenlaan 7, Lelystad', '8245 XZ 7', '1309ZX12A', '1309 ZX 12 a', '1309 ZX 12 a Almere'):
+            for query in ('Burgemeester Oefenlaan 7, Lelystad', '8245 XZ 7', '1309ZX12A', '1309 ZX 12 a', '1309 ZX 12 a Almere',
+                          '1309 ZX 12 i Almere'):
                 with self.subTest(query=query):
                     hit, = server.places(query)
                     self.assertEqual((hit['kind'], hit['source']), ('Street address', NL_SOURCE))

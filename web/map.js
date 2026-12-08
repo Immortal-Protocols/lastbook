@@ -6,6 +6,7 @@ const MapView = (() => {
   const MINZ = 3, MAXZ = 19, DATAZ = 17;
   let HOME = null;   // a household's own opening place, from web/home-area.json: a local file never packaged. "Set as my area" wins over it.
   const IN_WINDOW = location.protocol === 'lastbook:' || location.hostname === 'lastbook.invalid';
+  const CAN_MANAGE_MAPS = IN_WINDOW || ['127.0.0.1', 'localhost', '::1'].includes(location.hostname);
   const US = [-124.8, 24.4, -66.9, 49.4];  // lower 48
   const FULL = ['<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>'];   // full screen, and leave it
   const C = { land: '#f2efe6', ocean: '#aad3df', water: '#aad3df', wet: '#cfe3d4', beach: '#f4e7b6',
@@ -123,6 +124,7 @@ const MapView = (() => {
       <div class="mapelev" id="melev" hidden></div><div class="mapscale" id="mscale"></div><div class="mapattr">© OpenStreetMap contributors · Microsoft buildings · USGS · USDA · NOAA · USACE · CDFW · CalGEM · Natural Earth</div>
     </div>
     <div class="maptools">
+      <section class="panel"><h2>Map</h2><p class="small muted" style="margin:0 0 8px">All installed maps are drawn together. Detail continues across their borders.</p><div class="list small" id="maplist" style="padding:0"><li class="muted">Loading…</li></div>${CAN_MANAGE_MAPS ? '<label for="mapfile" class="small muted" style="display:block;margin:10px 0 4px">Add a custom map .zip from your library folder.</label><div style="display:flex;gap:6px"><input id="mapfile" type="text" placeholder="path to a map .zip" style="flex:1;min-width:0"><button class="btn plain" id="mapadd">Add</button></div><div id="mapaddmsg" class="small muted" style="margin-top:4px"></div>' : ''}</section>
       <section class="panel"><h2>Nearest to the map center</h2><p class="small muted" style="margin:0 0 4px">For the layers you have on. Straight-line distance, not by road.</p><div class="nearres" id="near" aria-live="polite"></div></section>
       <section class="panel"><h2>Your area</h2><p class="small muted" style="margin:0 0 8px">The home button returns here. Saved on this device only.</p><button class="btn plain" id="sethome">Make the map center my area</button>${navigator.geolocation && isSecureContext ? ' <button class="btn plain" id="gps">Use my location</button>' : ''}</section>
       <section class="panel"><h2>What this map covers</h2><ul class="list small" id="mdata"><li class="muted">Loading…</li></ul></section>
@@ -177,37 +179,58 @@ const MapView = (() => {
     st.onKey = e => { if (e.key === 'Escape' && st) { if (!$('layers').hidden) { if ($('layers').contains(document.activeElement)) $('layers-btn').focus(); $('layers').hidden = true; $('layers-btn').setAttribute('aria-expanded', 'false') } else if (!$('pres').hidden) $('pres').hidden = true; else if (!$('card').hidden) closeCard(); else if ($('mapwrap').classList.contains('max')) toggleFull() } };
     document.addEventListener('keydown', st.onKey);
     layerCount();
-    const view = st;   // this view's own answer: a request of a view that has been left or reopened changes nothing
+    const view = st, opening = net;   // a request made before a switch or navigation no longer describes this view
     // Tiles wait for the details to name the map, but not for long: if they stall, the map draws without the version,
     // and asks again with it once the details come
-    setTimeout(() => { if (st === view && st.ver === undefined) { st.ver = ''; draw() } }, 2000);
+    setTimeout(() => { if (st === view && net === opening && st.ver === undefined) { st.ver = ''; draw() } }, 2000);
     get('/api/map/info').then(r => { if (!r.ok) throw Error(r.status); return r.json() }).then(info => {   // a failed answer is no map's details
-      if (st !== view) return;
+      if (st !== view || net !== opening) return;
       if (st.ver === '' && info.version) renew(info.version);   // drawn while the details stalled: ask again by version
-      st.national = info.national; st.ver = info.version || ''; st.aerialDetail = info.aerial_detail; st.aerialRev = info.aerial_rev; st.terrainCircle = info.terrain_circle;
       describe(info); if (openWhole) fit(wholeMap(), 0.92, true); coverage(); draw();
-      $('mdata').innerHTML = info.datasets.map(d => `<li class="row" style="display:block"><b>${escH(d.label)}</b><span class="muted">${escH(d.status)}</span>${d.bytes ? ` · ${(d.bytes / 1073741824).toFixed(1)} GB` : ''}</li>`).join('') +
-        (st.have && !st.have.size ? '' : `<li class="row small muted" style="display:block">${st.have ? '' : 'Not drawn yet: forest types. '}Resource layers are records — fish, wells, mines and crops show where they were recorded or mapped, not proof of what is there now.</li>`);
-    }).catch(() => { if (st !== view) return; st.ver = ''; $('mdata').innerHTML = '<li class="muted">Map details unavailable.</li>'; if (openWhole && st) { st.guess = true; fit(US, 0.92, true); st.guess = { lat: st.lat, lon: st.lon, z: st.z } } draw() });   // guess: a stand-in for the whole map, not a place to come back to
+    }).catch(() => { if (st !== view || net !== opening) return; st.ver = ''; $('mdata').innerHTML = '<li class="muted">Map details unavailable.</li>'; if (openWhole && st) { st.guess = true; fit(US, 0.92, true); st.guess = { lat: st.lat, lon: st.lon, z: st.z } } draw() });   // guess: a stand-in for the whole map, not a place to come back to
     // When map data changes (national build, water import), quietly refresh visible tiles; old tiles stay up until new ones arrive.
     st.nationalTimer = setInterval(async () => {
-      if (!st) return;
-      try { const info = await get('/api/map/info').then(r => r.json()); if (!st) return; st.national = info.national; coverage();
-        if (info.aerial_rev !== st.aerialRev) { st.aerialRev = info.aerial_rev; st.aerialDetail = info.aerial_detail; for (const v of st.aerial?.values() || []) v.close?.(); st.aerial = new Map(); draw() }  // new sharp photos: new URLs
-        if ((info.version || '') !== st.ver) { renew(info.version || ''); st.pinBox = null; draw(); loadPins() } } catch { }
+      if (st !== view || st.switching) return;
+      const request = net;
+      try { const info = await get('/api/map/info').then(r => { if (!r.ok) throw Error(r.status); return r.json() });
+        if (st !== view || net !== request) return;
+        if (st.ver === undefined) { describe(info); coverage(); draw(); nearby(); loadPins(); return }  // recover missing details after a switch
+        st.national = info.national; coverage();
+        if (info.aerial_rev !== st.aerialRev) { st.aerialRev = info.aerial_rev; st.aerialDetails = info.aerial_details || (info.aerial_detail ? [info.aerial_detail] : []); for (const v of st.aerial?.values() || []) v.close?.(); st.aerial = new Map(); st.aerialPending = 0; draw() }  // new sharp photos: new URLs
+        if ((info.version || '') !== st.ver) { renew(info.version || ''); describe(info); mapPicker(); coverage(); st.pinBox = null; draw(); loadPins() } } catch { }
     }, 60000);
+    mapPicker();
+    $('mapadd')?.addEventListener('click', async () => {
+      const file = $('mapfile')?.value.trim(), msg = $('mapaddmsg');
+      if (!file) { if (msg) msg.textContent = 'Enter the path to a map .zip first.'; return }
+      if (msg) msg.textContent = 'Adding…';
+      try { const d = await fetch('/api/maps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file }) }).then(r => r.json());
+        if (d.error) throw new Error(d.error);
+        if (msg) msg.textContent = 'Added.'; if ($('mapfile')) $('mapfile').value = ''; refreshMaps(view); }
+      catch (e) { if (msg) msg.textContent = e.message; }
+    });
     if (!openWhole) { draw(); settle() }
   }
   // What this map really holds, when the server says (an older one sends none of this, and everything stays offered).
   function describe(info) {
-    if (info.aerial === false) { st.noAerial = true; st.style.aerial = false; $('map-photo')?.remove() }
+    st.national = info.national; st.ver = info.version || ''; st.aerialDetails = info.aerial_details || (info.aerial_detail ? [info.aerial_detail] : []);
+    st.aerialRev = info.aerial_rev; st.terrainCircles = info.terrain_circles || (info.terrain_circle ? [info.terrain_circle] : []); st.bounds = info.bounds;
+    st.noAerial = info.aerial === false;
+    $('map-photo').hidden = st.noAerial;
+    if (st.noAerial && st.style.aerial) {
+      st.style.aerial = false;
+      $('map-photo').setAttribute('aria-pressed', 'false'); $('map-photo').classList.remove('on');
+    }
+    $('mdata').innerHTML = info.datasets.map(d => `<li class="row" style="display:block"><b>${escH(d.label)}</b><span class="muted">${escH(d.status)}</span>${d.bytes ? ` · ${(d.bytes / 1073741824).toFixed(1)} GB` : ''}</li>`).join('') +
+      (info.layers && !info.layers.length ? '' : `<li class="row small muted" style="display:block">${info.layers ? '' : 'Not drawn yet: forest types. '}Resource layers are records — fish, wells, mines and crops show where they were recorded or mapped, not proof of what is there now.</li>`);
     st.noContours = info.contours === false;
-    if (!info.layers) return;
-    st.have = new Set(info.layers); st.bounds = info.bounds;
+    st.have = info.layers ? new Set(info.layers) : null;
+    $('near').closest('section').hidden = !!st.have && !st.have.size;
+    const whole = $('map-us');
+    whole.textContent = info.bounds ? 'All' : 'US'; whole.title = info.bounds ? 'Whole map' : 'Whole US';
+    whole.setAttribute('aria-label', info.bounds ? 'Whole map' : 'Whole United States');
     st.on = new Set([...st.on].filter(id => offered(LAYERS.find(l => l.id === id))));
     layerCount();
-    if (!st.have.size) $('near').closest('section').hidden = true;
-    if (info.bounds) { const b = $('map-us'); b.textContent = 'All'; b.title = 'Whole map'; b.setAttribute('aria-label', 'Whole map') }
   }
   const offered = l => !st.have || (l && l.cls.some(c => st.have.has(c)));
   function toastMap(m) { if (typeof toast === 'function') toast(m) }
@@ -262,6 +285,39 @@ const MapView = (() => {
     if (msg != null) st.pinMsg = msg;
     const parts = [st.pinMsg, st.coverNote].filter(Boolean);
     el.innerHTML = parts.map(escH).join('<br>'); el.hidden = !parts.length;
+  }
+
+  // Installed maps are drawn together. Installation and removal still use the setup flows.
+  async function mapPicker() {
+    const box = $('maplist'), view = st; if (!box) return;
+    let d; try { d = await get('/api/maps').then(r => r.json()) } catch { if (st === view) box.innerHTML = '<li class="muted">Map list unavailable.</li>'; return }
+    if (st !== view) return;
+    const maps = d.maps || [];
+    box.innerHTML = maps.length ? `<li class="row">Detailed maps: ${maps.map(m => escH(m.label || m.name)).join(', ')}</li>` : '<li class="muted">Base map only.</li>';
+  }
+
+  async function refreshMaps(view) {
+    if (st !== view || view.switching) return;
+    view.switching = true;
+    net.abort(); net = new AbortController();
+    try {
+      resetMapTiles(); view.ver = undefined;
+      const info = await get('/api/map/info').then(r => { if (!r.ok) throw Error('Could not load map details.'); return r.json() });
+      if (st === view) describe(info);
+    } catch (e) {
+      if (st === view) { view.ver = ''; toastMap(e.message) }
+    } finally {
+      if (st === view) { view.switching = false; mapPicker(); coverage(); draw(); nearby(); loadPins() }
+    }
+  }
+
+  function resetMapTiles() {
+    // Discard tiles and pending callbacks when installed coverage changes.
+    st.tiles = new Map(); st.pending = new Set(); st.gen++;
+    for (const cache of [st.crops, st.aerial]) for (const bitmap of cache?.values() || []) bitmap?.close?.();
+    st.crops = null; st.aerial = new Map(); st.aerialPending = 0;
+    st.dem = new Map(); st.demPending = new Set(); st.demNone = new Map();
+    st.pins = []; st.pinBox = null; st.listAt = null;
   }
 
   // ---------------------------------------------------------------- layers ----
@@ -401,10 +457,10 @@ const MapView = (() => {
     const k = tileKey(z, x, y), t = st.tiles.get(k);
     const stale = !t || (t.gen < st.gen) || (t.failed && Date.now() - t.at > 5000) || (t.canvas && t.photo !== !!st.style.aerial);
     if (stale && st.ver !== undefined && !st.pending.has(k) && st.pending.size < 8) {   // ver: once the map info has said which map, so no tile of another map is reused
-      st.pending.add(k); const gen = st.gen, state = st;
+      st.pending.add(k); const gen = st.gen, state = st, pending = st.pending;
       get('/api/map/tile/' + k + (st.ver ? '?v=' + st.ver : gen ? '?g=' + gen : '')).then(r => { if (!r.ok) throw Error(r.status); return r.json() })
-        .then(d => { if (st !== state) return; st.pending.delete(k); st.tiles.delete(k); st.tiles.set(k, { ...render(d, z), gen, photo: !!st.style.aerial }); prune(); draw() })
-        .catch(() => { if (st === state) { st.pending.delete(k); if (!t?.canvas) st.tiles.set(k, { failed: true, at: Date.now(), gen }); draw() } });
+        .then(d => { if (st !== state || st.pending !== pending) return; pending.delete(k); st.tiles.delete(k); st.tiles.set(k, { ...render(d, z), gen, photo: !!st.style.aerial }); prune(); draw() })
+        .catch(() => { if (st === state && st.pending === pending) { pending.delete(k); if (!t?.canvas && !st.switching) st.tiles.set(k, { failed: true, at: Date.now(), gen }); draw() } });
     }
     return t;
   }
@@ -460,7 +516,7 @@ const MapView = (() => {
     }
   }
   function paint() {
-    if (!st) return;
+    if (!st || st.switching) return;
     const cv = st.cv, R = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
     if (!w || !h) return;
     if (cv.width !== Math.round(w * R) || cv.height !== Math.round(h * R)) { cv.width = Math.round(w * R); cv.height = Math.round(h * R) }
@@ -471,7 +527,7 @@ const MapView = (() => {
     const V = { w, h, tz, ts, cx, cy };
     if (world) { g.fillStyle = C.land; g.strokeStyle = '#aab5a5'; g.lineWidth = .7; outline(g, world, V) }
     if (geography) { g.strokeStyle = '#a3aca1'; g.lineWidth = 1; outline(g, geography, V) }
-    if (st.style.aerial) aerialLayer(g, V);
+    if (st.style.aerial && st.ver !== undefined) aerialLayer(g, V);
     const x0 = Math.floor(cx - w / 2 / ts), x1 = Math.floor(cx + w / 2 / ts), y0 = Math.max(0, Math.floor(cy - h / 2 / ts)), y1 = Math.min(2 ** tz - 1, Math.floor(cy + h / 2 / ts));
     const order = []; for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) order.push([tx, ty]);
     order.sort((a, b) => Math.hypot(a[0] + .5 - cx, a[1] + .5 - cy) - Math.hypot(b[0] + .5 - cx, b[1] + .5 - cy));  // centre tiles load first
@@ -583,9 +639,10 @@ const MapView = (() => {
   // zoom 4-12 nationwide (30 m), zoom 13-17 from 1 m lidar inside the detail area (/api/map/info terrain_detail = [w, s, e, n]).
   const TZ0 = 4, TZN = 12, TZD = 17;
   const tzMax = (lat, lon) => {  // lidar zooms only inside the built circle (/api/map/info terrain_circle = [lat, lon, km])
-    const c = st.terrainCircle; if (!c) return TZN;
-    const dy = (lat - c[0]) * 111.32, dx = (lon - c[1]) * 111.32 * Math.cos(c[0] * Math.PI / 180);
-    return Math.hypot(dx, dy) <= c[2] ? TZD : TZN;
+    return (st.terrainCircles || []).some(c => {
+      const dy = (lat - c[0]) * 111.32, dx = (lon - c[1]) * 111.32 * Math.cos(c[0] * Math.PI / 180);
+      return Math.hypot(dx, dy) <= c[2];
+    }) ? TZD : TZN;
   };
   function demTile(z, x, y) {
     const k = tileKey(z, x, y); let t = st.dem.get(k);
@@ -714,7 +771,11 @@ const MapView = (() => {
     } else if (st.aerialPending >= 12) return undefined;
     st.aerial.set(k, LOADING); st.aerialPending++;
     const state = st, cache = st.aerial;  // the cache is replaced when sharp photos are added (st.aerialRev): drop answers for the old one
-    get(`/api/map/aerial/${k}${z >= 17 && st.aerialRev ? '?r=' + encodeURIComponent(st.aerialRev) : ''}`).then(r => { if (r.status !== 200 && r.status !== 204) throw Error(r.status); return r.status === 200 ? r.blob() : null })
+    const query = new URLSearchParams();
+    if (st.ver) query.set('v', st.ver);
+    if (z >= 17 && st.aerialRev) query.set('r', st.aerialRev);
+    const suffix = query.toString();
+    get(`/api/map/aerial/${k}${suffix ? '?' + suffix : ''}`).then(r => { if (r.status !== 200 && r.status !== 204) throw Error(r.status); return r.status === 200 ? r.blob() : null })
       .then(b => b && createImageBitmap(b))
       .then(img => {
         if (st !== state || st.aerial !== cache) return img?.close?.();
@@ -722,13 +783,13 @@ const MapView = (() => {
         for (const [old, v] of st.aerial) { if (st.aerial.size <= 500) break; if (v === LOADING) continue; v.close?.(); st.aerial.delete(old) }
       })
       .catch(() => { if (st === state && st.aerial === cache) { st.aerial.delete(k); st.aerial.set(k, { none: true, failed: true, at: Date.now() }) } })
-      .finally(() => { if (st === state) { st.aerialPending--; draw() } });
+      .finally(() => { if (st === state && st.aerial === cache) { st.aerialPending--; draw() } });
     return undefined;
   }
   function aerialLayer(g, V) {
     st.aerial = st.aerial || new Map(); st.aerialPending = st.aerialPending || 0;
     // zoom 17-19 photos exist only in the full-detail areas (/api/map/info aerial_detail = [w, s, e, n])
-    const b = st.aerialDetail, detail = b && st.lon >= b[0] && st.lon <= b[2] && st.lat >= b[1] && st.lat <= b[3];
+    const detail = (st.aerialDetails || []).some(b => st.lon >= b[0] && st.lon <= b[2] && st.lat >= b[1] && st.lat <= b[3]);
     // one zoom finer on high-density screens, so a photo pixel is about one screen pixel instead of two
     const tz = Math.max(0, Math.min(detail ? 19 : 16, Math.floor(st.z + Math.log2(Math.min(2, devicePixelRatio || 1)) + 0.01))), ts = 256 * 2 ** (st.z - tz), cx = lon2x(st.lon, tz), cy = lat2y(st.lat, tz), w = V.w, h = V.h;
     const x0 = Math.floor(cx - w / 2 / ts), x1 = Math.floor(cx + w / 2 / ts), y0 = Math.max(0, Math.floor(cy - h / 2 / ts)), y1 = Math.min(2 ** tz - 1, Math.floor(cy + h / 2 / ts));
@@ -759,7 +820,7 @@ const MapView = (() => {
       if (t === undefined && st.ver !== undefined) {
         st.crops.set(k, null); const state = st, cache = st.crops;
         get(`/api/map/crops/${k}.png${st.ver ? '?v=' + st.ver : ''}`).then(r => r.status === 200 ? r.blob() : null).then(b => b && createImageBitmap(b))
-          .then(img => { if (st === state && st.crops === cache && img) { st.crops.set(k, img); if (st.crops.size > 300) st.crops.delete(st.crops.keys().next().value); draw() } }).catch(() => { });
+          .then(img => { if (st !== state || st.crops !== cache) return img?.close?.(); if (img) { cache.set(k, img); if (cache.size > 300) { const old = cache.keys().next().value; cache.get(old)?.close?.(); cache.delete(old) } draw() } }).catch(() => { });
         continue;
       }
       if (t) g.drawImage(t, w / 2 + (tx - cx) * ts, h / 2 + (ty - cy) * ts, ts + 0.5, ts + 0.5);

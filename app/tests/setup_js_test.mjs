@@ -22,7 +22,7 @@ function page(answers) {
   const ctx = vm.createContext({
     document: { querySelector: el, documentElement: { classList: { contains: () => false } } },
     location: { hash: '' }, navigator: { platform: 'MacIntel' }, CSS: { escape: s => s }, Object, JSON, Promise, Set, Math, Number, String, Array, Error, Boolean, RegExp, isFinite,
-    scrollTo() { }, addEventListener() { }, clearTimeout() { },
+    scrollTo() { }, addEventListener() { }, clearTimeout() { }, ResizeObserver: class { observe() { } disconnect() { } },   // the manage screen fits its sidebar
     setTimeout: (f, ms) => { timers.push(f); return timers.length },
     fetch: async (url, opts) => {
       const name = url.replace('/api/setup/', ''), body = opts && opts.body ? JSON.parse(opts.body) : undefined;
@@ -147,6 +147,30 @@ const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else
   const note = p.el('#haveNote').textContent;   // wonderdawg on #465: say which action uses it, since a library zip does not
   check('the note names the button that uses the map', note.includes('“Download and install”, once your state is chosen'));
   check('and says a library zip does not', note.includes('A library zip') && !note.includes('will be used.'));
+}
+
+{   // #610: installed maps are all drawn together, so picking one that is not the active map has nothing to add or switch
+  const ks = { id: 'KS', title: 'Kansas', available: true, files: [], installed_bytes: 1e9, download_bytes: 5e8 };
+  const current = { pack: 'small', map: 'base', folder: '/x/LastbookData', installed_maps: [{ id: 'KS', title: 'Kansas' }], address_indexes: ['KS'], model: null };
+  const p = page({ state: state({ mode: 'manage', current, manifest: { packs: [pack], models: [], maps: [ks] } }) });
+  const box = { getBoundingClientRect: () => ({ top: 0, bottom: 0 }), style: { setProperty() { } } };   // the manage screen's map sidebar
+  p.el('#main').querySelector = q => q === 'h1' ? { focus() { } } : q === '.s-map-content' || q === '.s-map-sidebar' ? box : null;
+  await flush();
+  p.el('#libraryUpdate').onclick(); await flush();
+  const b = p.el('#start');
+  check('an installed map offers no switch', !b.textContent.includes('Show selected map'));
+  check('the button says Nothing to add and is disabled', b.textContent === 'Nothing to add' && b.disabled === true);
+  check('and Start does not ask to activate a map', (b.onclick && b.onclick(), true) && !p.calls.some(c => c[0] === 'activate-map'));
+}
+
+{   // #610: the last step of a map download adds the map beside the others
+  const running = { state: 'downloading', items: [{ kind: 'map', id: 'MO', state: 'activating' }], overall: {} };
+  const line = { textContent: '' };
+  const bar = { classList: { contains: () => true }, firstChild: { style: {} }, setAttribute() { }, removeAttribute() { } };
+  const p = page({ state: () => state({ job: running, current: { pack: 'small', map: 'KS', folder: '/x/LastbookData' } }), job: running });
+  p.el('#main').querySelector = q => q === 'h1' ? { focus() { } } : q.startsWith('[data-item=') ? { querySelector: f => (f === '[data-f=line]' ? line : bar) } : null;
+  await flush();
+  check('a map being put in place says Adding the map', line.textContent === 'Adding the map');
 }
 
 process.exit(bad ? 1 : 0);

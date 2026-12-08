@@ -143,8 +143,9 @@ def year_of(r):
     return m.group(0) if m else None
 
 
-def public(r, full=False):
-    """The fields the front end needs, with friendly labels. Never includes local auth or worker state."""
+def public(r, full=False, cat=None):
+    """The fields the front end needs, with friendly labels. Never includes local auth or worker state.
+    cat: the catalog, when the caller already has it, so a list of many videos checks its file once, not once a video."""
     if not r:
         return None
     t, _ = trust(r)
@@ -153,9 +154,10 @@ def public(r, full=False):
            'pages': r.get('pages') or r.get('slides'), 'duration': r.get('duration'), 'year': year_of(r),
            'trust': t, 'bytes': r.get('bytes')}
     if r['kind'] == 'video':
-        tx = catalog()['video_tx'].get(r['path'])
+        cat = cat or catalog()
+        tx = cat['video_tx'].get(r['path'])
         out['transcript'] = bool(tx or r.get('captions'))
-        th = catalog()['thumbs'].get(r['path'])
+        th = cat['thumbs'].get(r['path'])
         out['thumb'] = th if th and (LIB / th).is_file() else None
     if (r.get('searchability') or '').startswith('image-only'):
         out['imageOnly'] = True
@@ -329,7 +331,7 @@ def query_groups(q):
             phrase_groups += g if isinstance(g[0], list) else [g]
             q = re.sub(rx, ' ', q)
     words = [w.lower() for w in re.findall(r"[\w'-]+", q)]
-    words = [w.strip("'") for w in words if w.strip("'")]
+    words = [w.strip("'") for w in words if re.search(r'[^\W_]', w)]   # a word has a letter or digit: a lone - or _ would be an empty term
     content = [w for w in words if w not in STOP] or ([] if phrase_groups else words)
     groups = []
     for w in content:
@@ -519,52 +521,56 @@ def vrow_of(r):
     return 'courses'
 
 
-def vcard(r):
-    p = public(r)
+def vcard(r, cat):
+    p = public(r, cat=cat)
     return {k: p.get(k) for k in ('id', 'title', 'publisher', 'duration', 'thumb', 'transcript', 'trust', 'year')}
 
 
-def vsort(r):
+def vsort(r, cat):
     t = trust(r)[1]
-    return (-t, not catalog()['video_tx'].get(r['path']) and not r.get('captions'), not catalog()['thumbs'].get(r['path']), r['title'])
+    return (-t, not cat['video_tx'].get(r['path']) and not r.get('captions'), not cat['thumbs'].get(r['path']), r['title'])
 
 
-def guide_videos():
+def guide_videos(cat):
     out, seen = [], set()
     for t in topics():
         items = [i for c in t.get('choices', []) for i in c.get('read', [])] + t.get('learn', []) + t.get('prepare', []) + \
             [i for st in t.get('route', []) for i in st.get('read', [])]
         for i in items:
-            r = catalog()['by_id'].get(i.get('doc') or '')
+            r = cat['by_id'].get(i.get('doc') or '')
             if r and r['kind'] == 'video' and r['id'] not in seen:
                 seen.add(r['id'])
-                out.append(dict(vcard(r), guide=t['id'], guideTitle=t.get('title')))
+                out.append(dict(vcard(r, cat), guide=t['id'], guideTitle=t.get('title')))
     return out
 
 
 def videos_home():
-    rows = {}
-    for r in catalog()['by_id'].values():
+    cat, rows = catalog(), {}
+    for r in cat['by_id'].values():
         if r['kind'] == 'video':
             rows.setdefault(vrow_of(r), []).append(r)
-    res = [{'id': 'guides', 'title': 'Picked for the guides', 'note': 'Chosen to go with the survival guides', 'count': len(guide_videos()), 'items': guide_videos()[:16]}]
+    guides = guide_videos(cat)
+    res = [{'id': 'guides', 'title': 'Picked for the guides', 'note': 'Chosen to go with the survival guides', 'count': len(guides), 'items': guides[:16]}]
     for vid, title, _ in VROWS:
-        rs = sorted(rows.get(vid, []), key=vsort)
+        rs = sorted(rows.get(vid, []), key=lambda r: vsort(r, cat))
         if VROW_NOTE.get(vid, '').startswith('Hobbyist'):
             rs.sort(key=lambda r: r.get('upload_date') or '', reverse=True)  # channels: newest first, not A–Z
         if rs:
-            res.append({'id': vid, 'title': title, 'note': VROW_NOTE.get(vid), 'count': len(rs), 'items': [vcard(r) for r in rs[:16]]})
+            res.append({'id': vid, 'title': title, 'note': VROW_NOTE.get(vid), 'count': len(rs), 'items': [vcard(r, cat) for r in rs[:16]]})
     return res
 
 
 def videos_list(row, q='', length='', sort='', offset=0, limit=48):
+    cat = catalog()
     if row == 'guides':
-        rs = [catalog()['by_id'][v['id']] for v in guide_videos()]
+        rs = [cat['by_id'][v['id']] for v in guide_videos(cat)]
     else:
         rs = [r for r in catalog()['by_id'].values() if r['kind'] == 'video' and (row in ('', 'all') or vrow_of(r) == row)]
     if q:
-        words = q.lower().split()
-        rs = [r for r in rs if all(w in (r['title'] + ' ' + r.get('publisher', '')).lower() for w in words)]
+        # the words as typed, or as the search reads them: no stop words, a plural finds its singular, a few other words
+        words, (_, groups) = q.lower().split(), query_groups(q)
+        text = lambda r: (r['title'] + ' ' + r.get('publisher', '')).lower()
+        rs = [r for r in rs if all(w in text(r) for w in words) or all(any(w in text(r) for w in g) for g in groups)]
     d = lambda r: r.get('duration') or 0
     if length == 'short':
         rs = [r for r in rs if d(r) and d(r) < 600]
@@ -579,23 +585,24 @@ def videos_list(row, q='', length='', sort='', offset=0, limit=48):
     elif sort == 'az':
         rs.sort(key=lambda r: r['title'].lower())
     elif row != 'guides':
-        rs.sort(key=vsort)
+        rs.sort(key=lambda r: vsort(r, cat))
     title = dict((v[0], v[1]) for v in VROWS).get(row, 'Picked for the guides' if row == 'guides' else 'All videos')
-    return {'title': title, 'note': VROW_NOTE.get(row), 'total': len(rs), 'items': [vcard(r) for r in rs[offset:offset + limit]],
+    return {'title': title, 'note': VROW_NOTE.get(row), 'total': len(rs), 'items': [vcard(r, cat) for r in rs[offset:offset + limit]],
             'more': len(rs) > offset + limit}
 
 
 def videos_related(vid, limit=12):
-    v = catalog()['by_id'].get(vid)
+    cat = catalog()
+    v = cat['by_id'].get(vid)
     if not v:
         return []
     row = vrow_of(v)
-    same_pub = [r for r in catalog()['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and r.get('publisher') == v.get('publisher')]
-    same_row = [r for r in catalog()['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and vrow_of(r) == row and r.get('publisher') != v.get('publisher')]
+    same_pub = [r for r in cat['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and r.get('publisher') == v.get('publisher')]
+    same_row = [r for r in cat['by_id'].values() if r['kind'] == 'video' and r['id'] != vid and vrow_of(r) == row and r.get('publisher') != v.get('publisher')]
     words = set(w for w in re.findall(r'[a-z]{4,}', v['title'].lower()))
     score = lambda r: -len(words & set(re.findall(r'[a-z]{4,}', r['title'].lower())))
-    out = sorted(same_row, key=lambda r: (score(r), vsort(r)))[:limit // 2] + sorted(same_pub, key=lambda r: (score(r), r['title']))[:limit]
-    return [vcard(r) for r in out[:limit]]
+    out = sorted(same_row, key=lambda r: (score(r), vsort(r, cat)))[:limit // 2] + sorted(same_pub, key=lambda r: (score(r), r['title']))[:limit]
+    return [vcard(r, cat) for r in out[:limit]]
 
 
 def prewarm_previews():
@@ -663,7 +670,7 @@ def vtt_cues(path):
         cur = {'t': t, 'text': ''}
         for line in lines:
             txt = html.unescape(re.sub(r'<[^>]+>', '', line)).strip()
-            if txt and not cur['text'].endswith(txt):
+            if txt and not (cur['text'].endswith(txt) and (cur['text'] == txt or cur['text'][-len(txt) - 1].isspace())):
                 cur['text'] = (cur['text'] + ' ' + txt).strip()
         cues.append(cur)
     # auto captions repeat lines across cues; drop repeats and merge into ~sentence chunks
@@ -1058,7 +1065,7 @@ TILE_POI = {'hospital', 'clinic', 'doctors', 'pharmacy', 'chemist', 'fire_statio
 HELP = {'hospital': 'Hospital', 'clinic': 'Clinic', 'doctors': 'Doctor', 'pharmacy': 'Pharmacy', 'chemist': 'Pharmacy',
         'dentist': 'Dentist', 'fire_station': 'Fire station', 'police': 'Police', 'drinking_water': 'Drinking water tap',
         'fountain': 'Fountain (not necessarily drinkable)', 'water_tower': 'Water tower', 'water_works': 'Water works',
-        'spring': 'Spring (untested)', 'toilet': 'Public toilet', 'shelter': 'Shelter (structure)',
+        'spring': 'Spring (untested)', 'water_well': 'Water well / hand pump (untested)', 'toilet': 'Public toilet', 'shelter': 'Shelter (structure)',
         'community_centre': 'Community centre', 'town_hall': 'Town hall', 'school': 'School', 'library': 'Library',
         'supermarket': 'Supermarket', 'convenience': 'Convenience store', 'doityourself': 'Hardware / DIY store',
         'hardware': 'Hardware store', 'garden_centre': 'Garden centre', 'post_office': 'Post office',
@@ -1342,6 +1349,7 @@ def haversine(la1, lo1, la2, lo2):
 
 
 WATER_WORDS = {'lake', 'lakes', 'reservoir', 'res', 'dam', 'pond', 'ponds'}
+NOTFALLTREFFPUNKT = re.compile(r'\bnotfall[\s\u2010-\u2015-]*treffpunkt\b', re.IGNORECASE)
 
 
 def near_bonus(near, lat, lon):
@@ -1407,27 +1415,43 @@ def water_places(q, limit=10, near=None):
 
 def places(q, limit=20, near=None):
     if address_search.is_address_query(q):
-        return address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
+        found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
+        if found or not address_search.is_german_postcode_query(q, HERE / 'derived' / 'geo'):
+            return found    # '10117 Berlin' is number-first too, but a place where a German index knows it
+    elif address_search.is_german_address_query(q):
+        # 'Unter den Linden 77' and 'Route 66' look alike: an address only when an installed index has that house
+        found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
+        if found:
+            return found
     if not PLACEDB.exists():
         return []
-    db = sqlite3.connect(ro_uri(PLACEDB), uri=True)
-    words = re.findall(r'\w+', q)
+    words = re.findall(r'\w+', NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', q))
     if not words:
         return []
+    assembly_lookup = 'notfalltreffpunkt' in words
+    # Keep both the assembly term and any qualifier. A partial match can pan to the wrong place.
+    word_groups = (words,) if assembly_lookup else word_sets(words)
     rows = []
     full = False
-    for ws in word_sets(words):
-        if full and len(ws) < len(words):
-            break  # every word matched somewhere: no need to loosen
-        if not ws:
-            continue
-        rows += db.execute('SELECT p.name,p.kind,p.detail,p.lat,p.lon,p.rank,p.source FROM place_fts f JOIN place p ON p.id=f.rowid '
-                           'WHERE place_fts MATCH ? ORDER BY p.rank, bm25(place_fts) LIMIT 200',
-                           (' '.join('"%s"*' % w.replace('"', '') for w in ws),)).fetchall()
-        if len(ws) == len(words):
-            full = bool(rows)
+    db = sqlite3.connect(ro_uri(PLACEDB), uri=True)
+    try:  # closed here, so the file can be removed or replaced afterwards (Windows refuses while it is open)
+        for ws in word_groups:
+            if full and len(ws) < len(words):
+                break  # every word matched somewhere: no need to loosen
+            if not ws:
+                continue
+            match = ' AND '.join('("notfalltreffpunkt"* OR "notfall treffpunkt"*)' if w == 'notfalltreffpunkt'
+                                 else f'"{w}"*' for w in ws)
+            rows += db.execute('SELECT p.name,p.kind,p.detail,p.lat,p.lon,p.rank,p.source FROM place_fts f JOIN place p ON p.id=f.rowid '
+                               'WHERE place_fts MATCH ? ORDER BY p.rank, bm25(place_fts) LIMIT 200',
+                               (match,)).fetchall()
+            if len(ws) == len(words):
+                full = bool(rows)
+    finally:
+        db.close()
     rows = list(dict.fromkeys(rows))
     def norm(t):
+        t = NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', t)
         return ' '.join(re.sub(r'\bsaint\b', 'st', re.sub(r'[^\w ]+', ' ', t.lower())).split())
     ql = norm(q)
     nat = national_mapdb()
@@ -1457,7 +1481,7 @@ def places(q, limit=20, near=None):
                     'onMap': bool(pack_info()) or 32.5 < lat < 35.9 and -121.4 < lon < -114.1})
         if len(out) >= limit:
             break
-    water = water_places(q, near=near)
+    water = [] if assembly_lookup else water_places(q, near=near)
     if water:  # a query that names a water word puts lakes and dams first; otherwise towns lead
         out = (water + out) if set(w.lower() for w in re.findall(r'\w+', q)) & WATER_WORDS else (out[:8] + water + out[8:])
     return out[:limit + len(water)]

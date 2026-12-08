@@ -196,7 +196,8 @@ const MapView = (() => {
         if (st !== view || net !== request) return;
         if (st.ver === undefined) { describe(info); coverage(); draw(); nearby(); loadPins(); return }  // recover missing details after a switch
         st.national = info.national; coverage();
-        if ((info.version || '') !== st.ver) { refreshMaps(view) } } catch { }
+        if (info.aerial_rev !== st.aerialRev) { st.aerialRev = info.aerial_rev; st.aerialDetails = info.aerial_details || (info.aerial_detail ? [info.aerial_detail] : []); for (const v of st.aerial?.values() || []) v.close?.(); st.aerial = new Map(); st.aerialPending = 0; draw() }  // new sharp photos: new URLs
+        if ((info.version || '') !== st.ver) { renew(info.version || ''); describe(info); mapPicker(); coverage(); st.pinBox = null; draw(); loadPins() } } catch { }
     }, 60000);
     mapPicker();
     $('mapadd')?.addEventListener('click', async () => {

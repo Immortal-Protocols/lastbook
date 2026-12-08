@@ -1418,8 +1418,9 @@ def places(q, limit=20, near=None):
         found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
         if found or not address_search.is_german_postcode_query(q, HERE / 'derived' / 'geo'):
             return found    # '10117 Berlin' is number-first too, but a place where a German index knows it
-    elif address_search.is_german_address_query(q):
-        # 'Unter den Linden 77' and 'Route 66' look alike: an address only when an installed index has that house
+    elif address_search.is_german_address_query(q) or address_search.is_dutch_postcode_address_query(q):
+        # 'Unter den Linden 77' and 'Route 66' look alike: an address only when an installed index has that house.
+        # Dutch street-first addresses have this shape too ('Dorpsstraat 12a'); '1309ZX12A' is asked here as well.
         found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
         if found:
             return found

@@ -485,6 +485,52 @@ SLIDES_UNDISTURBED = {
 }
 TOPS = sorted({*TOPS, *SLIDES_AND_ERUPTIONS, *SLIDES_UNDISTURBED})
 
+# The repair guide's own words, from #592: every "faucet" and every "sharpen"/"sharpening" form reached the guide
+# and stopped at its choices. Both words are in the choices' cited reading titles, not in their labels: the
+# plumbing choice is labelled "A tap drips", the British word, while its reading is "Repairing a standard washer
+# faucet"; the dull-tools choice says "honing" while two of its readings are "How sharpening and honing work" and
+# "Grinders and sharpening stones". Phrases with an "unless" list, never hint words (#591): [guide, choice] first.
+FAUCET_AND_SHARPENING = {
+    'faucet': ['repair', 'plumbing'], 'faucets': ['repair', 'plumbing'],
+    'leaky faucet': ['repair', 'plumbing'], 'dripping faucet': ['repair', 'plumbing'],
+    'faucet dripping': ['repair', 'plumbing'], 'fix a faucet': ['repair', 'plumbing'],
+    'sharpening': ['repair', 'dull'], 'sharpen': ['repair', 'dull'],
+    'knife sharpening': ['repair', 'dull'], 'sharpening a knife': ['repair', 'dull'],
+    'sharpen a knife': ['repair', 'dull'], 'how to sharpen a knife': ['repair', 'dull'],
+    'sharpening stone': ['repair', 'dull'],
+}
+# "goggles" is deliberately left on the guide. It is already a guard pinned to ['repair', None] beside "bandage",
+# "gauze" and "toothpaste", and the only place it appears is a reading's note, never a title -- an item word alone
+# does not say which choice. Pinned here too so the phrases above cannot pull it in.
+GOGGLES_STAYS_PUT = ['goggles']
+# What the phrases must not disturb. A breathing word switches them off. Cutting yourself while sharpening is a
+# bleeding emergency, not a sharpening question, and a gas smell beside a leak is still the gas choice -- so no
+# context word is consumed away from the choice it belongs to (the trap in #577).
+FAUCET_UNDISTURBED = {
+    'faucet and not breathing': ['hurt', 'breathing'],
+    'faucet and unable to breathe': ['hurt', 'breathing'],
+    'sharpening and not breathing': ['hurt', 'breathing'],
+    'sharpening and unable to breathe': ['hurt', 'breathing'],
+    'cut myself sharpening a knife': ['hurt', 'bleeding'],
+    'sharpening knife cut bleeding': ['hurt', 'bleeding'],
+    'faucet leak and gas smell': ['power', 'gas'],
+    'tap': ['repair', 'plumbing'], 'dripping tap': ['repair', 'plumbing'],
+    'toilet keeps running': ['repair', 'plumbing'], 'dull knife': ['repair', 'dull'],
+    'honing': ['repair', 'dull'], 'knives': ['repair', 'dull'],
+    # The context words on their own, measured rather than assumed.
+    'axe': ['repair', 'dull'], 'chisel': ['repair', 'dull'], 'saw': ['repair', 'dull'],
+    'blade': ['repair', 'dull'], 'blades': ['repair', 'dull'], 'edge': ['repair', 'dull'],
+    'hoe': ['repair', 'dull'], 'tool': ['repair', 'first-tools'], 'tools': ['repair', 'first-tools'],
+    'fix': ['repair', 'plumbing'], 'repair': ['repair', 'weld'], 'drip': ['repair', 'plumbing'],
+    'drips': ['repair', 'plumbing'], 'dripping': ['repair', 'plumbing'],
+    'leaking': ['preserve', 'jarcheck'], 'leak': ['preserve', 'jarcheck'],
+    'broken': ['hurt', 'bone'],
+}
+# Context words that found nothing before and must still find nothing.
+FAUCET_STILL_NOTHING = ['leaky', 'kitchen', 'sink', 'washer', 'knife', 'stone']
+TOPS = sorted({*TOPS, *FAUCET_AND_SHARPENING, *FAUCET_UNDISTURBED, *FAUCET_STILL_NOTHING,
+               *GOGGLES_STAYS_PUT})
+
 # Three short words that start a longer word, from the list in #333 and the benchmark in #430: "rat" starts
 # "rattlesnake" in the snakebite hint, and "out" starts "outage" in the fridge-and-freezer choice. Phrases on the
 # choice that answers each search fix them without touching the matching: [guide, choice] that comes first.
@@ -1086,6 +1132,19 @@ class TopicSearch(unittest.TestCase):
             for q, first in {**GUIDE_ONLY_FIXED, **BREATHING_STILL_FIRST, **BANDAGE_STAYS_PUT}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+
+    def test_the_faucet_and_the_sharpening_stone(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**FAUCET_AND_SHARPENING, **FAUCET_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in FAUCET_STILL_NOTHING:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], [])
+            for q in GOGGLES_STAYS_PUT:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [['repair', None]])   # still the guide, on purpose
 
     def test_avalanche_landslide_and_volcano(self):
         for r in self.modes:

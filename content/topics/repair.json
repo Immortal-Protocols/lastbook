@@ -64,6 +64,9 @@
    "id": "dull",
    "label": "My blades and edge tools are dull",
    "hint": "Chisels, axes, saws, knives, hoes, honing",
+   "phrases": ["sharpening", "sharpen", "sharpens", "sharpened", "sharpening stone", "knife sharpening"],
+   "context": ["knife", "knives", "axe", "axes", "chisel", "chisels", "saw", "saws", "hoe", "blade", "blades", "tool", "tools", "stone", "stones", "edge", "a", "the", "my", "how", "to"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "mfg2-7e54a5d6ccd6e584",
@@ -88,6 +91,9 @@
    "id": "plumbing",
    "label": "A tap drips or the toilet keeps running",
    "hint": "Basic plumbing fixes, leaking toilet or tap",
+   "phrases": ["faucet", "faucets"],
+   "context": ["leaky", "leaking", "leak", "drip", "drips", "dripping", "fix", "fixing", "repair", "repairing", "broken", "kitchen", "sink", "washer", "a", "the", "my", "how", "to"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "eng-cc45c31a68f597a7",

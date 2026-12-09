@@ -12,7 +12,14 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v6
 
@@ -26,17 +33,35 @@ jobs:
         with:
           node-version: "lts/*"
 
-      - name: Install system packages
+      - name: Install system packages (Linux)
+        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y poppler-utils
 
-      - name: Install Python packages
+      - name: Install system packages (macOS)
+        if: runner.os == 'macOS'
+        run: brew install poppler
+
+      - name: Install system packages (Windows)
+        if: runner.os == 'Windows'
+        run: choco install poppler -y
+
+      - name: Install Python packages (Linux)
+        if: runner.os == 'Linux'
         run: python -m pip install -r packaging/linux/requirements_linux.txt
 
+      - name: Install Python packages (macOS)
+        if: runner.os == 'macOS'
+        run: python -m pip install -r packaging/requirements_macos.txt
+
+      - name: Install Python packages (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pip install -r packaging/requirements_app.txt
+
       - name: Unit tests
-        run: python3 -B -m unittest app.tests.test_readable app.tests.test_bridge app.tests.test_setup app.tests.test_data_folder app.tests.test_what_ships app.tests.test_update app.tests.test_address_search app.tests.test_topic_search app.tests.test_chat_steps app.tests.test_appearance_ui app.tests.test_validate_topics app.tests.test_libq app.tests.test_video_transcripts app.tests.test_video_moments app.tests.test_video_watched app.tests.test_library_extract app.tests.test_shell_macos app.tests.test_run_source_linux app.tests.test_i18n_catalogs app.tests.test_page_tables app.tests.test_battery app.tests.test_build_region_de_be app.tests.test_build_region_pt_30 app.tests.test_cancellable_body app.tests.test_chat_tables app.tests.test_download_writes app.tests.test_emergency_numbers app.tests.test_encyclopedias app.tests.test_encyclopedias_real app.tests.test_export_reading_catalog app.tests.test_guide_contrast app.tests.test_headless_setup app.tests.test_large_reading_catalog app.tests.test_llm_local app.tests.test_local_ai_first_load_copy app.tests.test_local_ai_start_timeout app.tests.test_local_ai_zero_progress app.tests.test_notes app.tests.test_reading_catalog_browse app.tests.test_retrieval app.tests.test_search_eval_stats app.tests.test_setup_stub app.tests.test_spain_maps app.tests.test_speak app.tests.test_stage_linux app.tests.test_test_list app.tests.test_topic_search_emergency app.tests.test_topic_search_prefix app.tests.test_update_macos app.tests.test_videos_search app.tests.test_videos_speed app.tests.test_wiki_routes
+        run: python -B -m unittest app.tests.test_readable app.tests.test_bridge app.tests.test_setup app.tests.test_data_folder app.tests.test_what_ships app.tests.test_update app.tests.test_address_search app.tests.test_topic_search app.tests.test_chat_steps app.tests.test_appearance_ui app.tests.test_validate_topics app.tests.test_libq app.tests.test_video_transcripts app.tests.test_video_moments app.tests.test_video_watched app.tests.test_library_extract app.tests.test_shell_macos app.tests.test_run_source_linux app.tests.test_i18n_catalogs app.tests.test_page_tables app.tests.test_battery app.tests.test_build_region_de_be app.tests.test_build_region_pt_30 app.tests.test_cancellable_body app.tests.test_chat_tables app.tests.test_download_writes app.tests.test_emergency_numbers app.tests.test_encyclopedias app.tests.test_encyclopedias_real app.tests.test_export_reading_catalog app.tests.test_guide_contrast app.tests.test_headless_setup app.tests.test_large_reading_catalog app.tests.test_llm_local app.tests.test_local_ai_first_load_copy app.tests.test_local_ai_start_timeout app.tests.test_local_ai_zero_progress app.tests.test_notes app.tests.test_reading_catalog_browse app.tests.test_retrieval app.tests.test_search_eval_stats app.tests.test_setup_stub app.tests.test_spain_maps app.tests.test_speak app.tests.test_stage_linux app.tests.test_test_list app.tests.test_topic_search_emergency app.tests.test_topic_search_prefix app.tests.test_update_macos app.tests.test_videos_search app.tests.test_videos_speed app.tests.test_wiki_routes
 
       - name: Localization catalogues
-        run: python3 -B packaging/i18n_catalogs.py --check
+        run: python -B packaging/i18n_catalogs.py --check
 
       - name: Localization engine tests
         run: node --test app/tests/i18n_core_test.cjs

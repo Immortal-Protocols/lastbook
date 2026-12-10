@@ -16,7 +16,7 @@ Licence: MIT, like the rest of this repository (see [`/LICENSE`](../../LICENSE))
   1. Choose your state (required; no location lookup).
   2. Choose a library size (`Small / Medium / All`), with download, installed, and peak space shown and sizes that cannot fit disabled with an explanation.
   3. Toggle local AI (auto-selects the best tier for the phone's RAM: Gemma 4 E2B on 8 GB phones, Gemma 4 12B on 12–16 GB phones, Gemma 4 26B on 24+ GB devices, or pick a custom `.gguf` file with GGUF magic validation).
-  4. Choose storage location (external app storage, internal app storage, or custom folder via All Files Access).
+  4. Choose storage location (external app storage or internal app storage).
   5. Foreground service (`InstallService`) runs `downloading → checking → unpacking → finishing` with Pause, Resume, Cancel, SHA-256 verification, and automatic recovery if interrupted (`install-job.json`).
 
 ## Build and test

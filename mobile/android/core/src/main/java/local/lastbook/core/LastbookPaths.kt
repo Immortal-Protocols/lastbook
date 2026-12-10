@@ -4,9 +4,9 @@ import android.content.Context
 import java.io.File
 
 /**
- * Where the library, downloads and settings live. The default is app-specific external storage, which needs no
- * permission and keeps atomic renames on one volume. A person may choose another folder; that choice is remembered
- * in settings.json in the app's internal files directory.
+ * Where the library, downloads and settings live. The two app storage locations are app-specific external storage
+ * (default) and internal app storage; neither requires storage permissions and both keep atomic renames on one volume.
+ * The chosen path is remembered in library-path.txt inside the app's internal settings directory.
  */
 class LastbookPaths(private val context: Context) {
     val settingsDir: File = File(context.filesDir, "settings").apply { mkdirs() }
@@ -14,6 +14,9 @@ class LastbookPaths(private val context: Context) {
 
     val defaultRoot: File
         get() = File(context.getExternalFilesDir(null) ?: context.filesDir, "LastbookData")
+
+    val internalRoot: File
+        get() = File(context.filesDir, "LastbookData")
 
     var root: File
         get() = settingsFile.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }?.let(::File) ?: defaultRoot

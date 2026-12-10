@@ -3,11 +3,8 @@ package local.lastbook.android.ui
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
-import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -33,7 +30,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -115,22 +111,10 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     var progress by remember { mutableStateOf<InstallProgress?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
-    var confirmFolder by remember { mutableStateOf(false) }
 
     val maps = remember { catalog.maps.sortedBy { it.title } }
     val stateTitle = maps.firstOrNull { it.id == stateId }?.title ?: "Choose your state"
 
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) {
-            val f = treeToFile(context, uri)
-            if (f != null) {
-                LastbookCore.paths.root = f
-                rootPath = f.absolutePath
-            } else {
-                error = "That folder can't be used directly. Choose a folder on this phone's internal storage."
-            }
-        }
-    }
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -364,29 +348,13 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                     ) { Text("External app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     OutlinedButton(
                         onClick = {
-                            val internalRoot = File(context.filesDir, "LastbookData")
+                            val internalRoot = LastbookCore.paths.internalRoot
                             LastbookCore.paths.root = internalRoot
                             rootPath = internalRoot.absolutePath
                         },
                         modifier = Modifier.weight(1f),
                         contentPadding = buttonPadding
                     ) { Text("Internal app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    OutlinedButton(
-                        onClick = {
-                            if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-                                error = "Allow all files access to choose a folder, or use app storage."
-                                runCatching {
-                                    context.startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${context.packageName}")))
-                                }
-                            } else folderPicker.launch(null)
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = buttonPadding
-                    ) {
-                        Icon(Icons.Default.Folder, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Folder", maxLines = 1)
-                    }
                 }
             }
 
@@ -560,18 +528,6 @@ private fun stateLabel(p: InstallProgress): String = when (p.state) {
     ItemState.DONE -> "Done"
     ItemState.FAILED -> p.error ?: "Failed"
     else -> p.message
-}
-
-private fun treeToFile(context: android.content.Context, uri: Uri): File? {
-    val docId = runCatching { android.provider.DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
-    val parts = docId.split(':', limit = 2)
-    val volume = parts.getOrNull(0) ?: return null
-    val path = parts.getOrNull(1) ?: ""
-    val base = when (volume) {
-        "primary" -> Environment.getExternalStorageDirectory()
-        else -> File("/storage/$volume")
-    }
-    return File(base, path)
 }
 
 private fun queryName(context: android.content.Context, uri: Uri): String? = runCatching {

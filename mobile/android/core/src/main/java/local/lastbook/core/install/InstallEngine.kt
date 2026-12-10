@@ -57,7 +57,8 @@ class InstallEngine(
         val hasLib = root != null && Library.looksLikeLibrary(root)
         val currentPack = installedPack(root)
         val currentMap = installedMap(root)
-        val free = (root?.parentFile ?: paths.defaultRoot.parentFile ?: context.filesDir).usableSpace
+        val targetRoot = root ?: paths.root
+        val free = (targetRoot.parentFile ?: paths.defaultRoot.parentFile ?: context.filesDir).usableSpace
         val totalRam = totalMemory()
         val items = ArrayList<PlanItem>()
 
@@ -259,7 +260,7 @@ class InstallEngine(
     }
 
     private fun activatePack(newLib: File) {
-        val target = library.root ?: paths.defaultRoot
+        val target = paths.root
         target.parentFile?.mkdirs()
         var old: File? = null
         if (target.exists()) {

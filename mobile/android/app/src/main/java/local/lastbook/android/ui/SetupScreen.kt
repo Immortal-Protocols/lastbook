@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
@@ -39,8 +41,10 @@ import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -72,6 +76,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import local.lastbook.core.LastbookCore
+import local.lastbook.core.Library
 import local.lastbook.core.install.CatalogEntry
 import local.lastbook.core.install.InstallProgress
 import local.lastbook.core.install.ItemState
@@ -104,7 +109,8 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     var customName by remember { mutableStateOf<String?>(null) }
     var showStatePicker by remember { mutableStateOf(false) }
     var showModelMenu by remember { mutableStateOf(false) }
-    var rootPath by remember { mutableStateOf(LastbookCore.paths.root.absolutePath) }
+    var targetRoot by remember { mutableStateOf(LastbookCore.library.root ?: LastbookCore.paths.root) }
+    var modelsVersion by remember { mutableStateOf(0) }
     var plan by remember { mutableStateOf<Plan?>(null) }
     var running by remember { mutableStateOf(false) }
     var paused by remember { mutableStateOf(false) }
@@ -125,7 +131,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     }
 
     fun buildPlan(): Plan {
-        val p = LastbookCore.installer.plan(packId, stateId, wantAI, if (customUri != null) null else modelId)
+        val p = LastbookCore.installer.plan(packId, stateId, wantAI, if (customUri != null) null else modelId, targetRoot = targetRoot)
         plan = p
         return p
     }
@@ -133,6 +139,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     fun startInstall() {
         error = null; done = false; paused = false
         val p = buildPlan()
+        val destRoot = p.targetRoot ?: targetRoot
         if (stateId == null) { error = "Choose your state first."; return }
         if (!p.fits) { error = "There is not enough room: this needs ${bytes(p.peakBytes)} free and there is ${bytes(p.freeBytes)}."; return }
         running = true
@@ -143,7 +150,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
         }
         InstallService.start(context)
         LastbookCore.paths.installJobFile.writeText(JSONObject(mapOf(
-            "pack" to packId, "state" to stateId, "model" to (modelId ?: ""), "ai" to wantAI
+            "pack" to packId, "state" to stateId, "model" to (modelId ?: ""), "ai" to wantAI, "target" to destRoot.absolutePath
         )).toString())
         scope.launch {
             try {
@@ -152,7 +159,8 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                     if (paused) throw kotlinx.coroutines.CancellationException("paused")
                 }, isCancelled = { paused })
                 if (customUri != null) {
-                    withContext(Dispatchers.IO) { copyCustomModel(context, customUri!!, customName!!) }
+                    withContext(Dispatchers.IO) { copyCustomModel(context, customUri!!, customName!!, destRoot) }
+                    if (Library.looksLikeLibrary(destRoot)) LastbookCore.paths.root = destRoot
                 }
                 LastbookCore.paths.installJobFile.delete()
                 LastbookCore.reloadLibrary()
@@ -172,17 +180,29 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
 
     val hasPending = remember { LastbookCore.paths.installJobFile.isFile }
 
+    BackHandler(enabled = manage && !running && progress == null) { onDone() }
+
     if (running || (progress != null && !done)) {
         ProgressScreen(
             plan = plan, progress = progress, paused = paused,
             onPause = { paused = true },
-            onResume = { paused = false; error = null; val p = plan ?: buildPlan(); running = true; scope.launch {
+            onResume = { paused = false; error = null; val p = plan ?: buildPlan(); val destRoot = p.targetRoot ?: targetRoot; running = true; InstallService.start(context); scope.launch {
                 try {
                     LastbookCore.installer.run(p, { progress = it; if (paused) throw kotlinx.coroutines.CancellationException("paused") }, isCancelled = { paused })
-                    LastbookCore.paths.installJobFile.delete(); LastbookCore.reloadLibrary(); running = false; done = true
-                } catch (e: kotlinx.coroutines.CancellationException) { running = false } catch (e: Exception) { running = false; error = e.message ?: "Install failed." }
+                    if (customUri != null) {
+                        withContext(Dispatchers.IO) { copyCustomModel(context, customUri!!, customName!!, destRoot) }
+                        if (Library.looksLikeLibrary(destRoot)) LastbookCore.paths.root = destRoot
+                    }
+                    LastbookCore.paths.installJobFile.delete(); LastbookCore.reloadLibrary(); InstallService.stop(context); running = false; done = true
+                } catch (e: kotlinx.coroutines.CancellationException) { running = false; InstallService.stop(context) } catch (e: Exception) { running = false; InstallService.stop(context); error = e.message ?: "Install failed." }
             } },
-            onCancel = { paused = true; running = false; progress = null },
+            onCancel = {
+                paused = true
+                running = false
+                progress = null
+                LastbookCore.paths.installJobFile.delete()
+                InstallService.stop(context)
+            },
             onDone = onDone,
             error = error,
         )
@@ -199,7 +219,16 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text(if (manage) "Library and downloads" else "Set up Lastbook") })
+        TopAppBar(
+            title = { Text(if (manage) "Library and downloads" else "Set up Lastbook") },
+            navigationIcon = {
+                if (manage) {
+                    IconButton(onClick = onDone) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            },
+        )
     }) { pad ->
         Column(
             Modifier.fillMaxSize().padding(pad).verticalScroll(rememberScrollState()).padding(20.dp),
@@ -221,6 +250,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                                 val o = JSONObject(LastbookCore.paths.installJobFile.readText())
                                 packId = o.optString("pack", packId); stateId = o.optString("state").takeIf { it.isNotEmpty() }
                                 wantAI = o.optBoolean("ai", true); modelId = o.optString("model").takeIf { it.isNotEmpty() }
+                                o.optString("target").takeIf { it.isNotEmpty() }?.let { targetRoot = File(it) }
                             }
                             startInstall()
                         }) { Text("Resume install") }
@@ -237,14 +267,11 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
             }
 
             Section("Library size") {
+                val freeAtTarget = LastbookCore.installer.freeSpaceFor(targetRoot)
+                val targetHasLib = Library.looksLikeLibrary(targetRoot)
+                val targetInstalledPack = if (targetHasLib) LastbookCore.installer.installedPack(targetRoot) else null
                 for (p in packs) {
-                    val item = LastbookCore.installer.plan(p.id, stateId, false, null).items.firstOrNull { it.key.startsWith("pack:") }
-                    val peak = plan?.takeIf { it.packId == p.id }?.peakBytes ?: run {
-                        val free = LastbookCore.paths.root.parentFile?.usableSpace ?: 0
-                        (p.downloadBytes + p.installedBytes)
-                    }
-                    val free = LastbookCore.paths.root.parentFile?.usableSpace ?: 0
-                    val fits = p.downloadBytes + 2_000_000_000L <= free || (LastbookCore.library.root != null && LastbookCore.installer.installedPack() == p.id)
+                    val fits = p.downloadBytes + 2_000_000_000L <= freeAtTarget || targetInstalledPack == p.id
                     Row(
                         Modifier.fillMaxWidth().clickable(enabled = fits) { packId = p.id }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.Top,
@@ -317,7 +344,9 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                             TextButton(onClick = { customUri = null; customName = null; modelId = best?.id }) { Text("Remove") }
                         }
                     }
-                    val existingModels = File(rootPath, "models").listFiles()?.filter { it.isFile && it.name.endsWith(".gguf") }.orEmpty()
+                    val existingModels = remember(targetRoot, modelsVersion) {
+                        File(targetRoot, "models").listFiles()?.filter { it.isFile && it.name.endsWith(".gguf") }.orEmpty()
+                    }
                     for (mf in existingModels) {
                         val isCatalog = catalog.models.any { it.files.any { f -> f.name == mf.name } }
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -327,7 +356,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                                 mf.delete()
                                 if (LastbookCore.chat.selectedModelFile() == mf.name) LastbookCore.chat.setSelectedModel(null)
                                 LastbookCore.chat.release()
-                                rootPath = LastbookCore.paths.root.absolutePath
+                                modelsVersion++
                             }) { Text("Delete") }
                         }
                     }
@@ -335,30 +364,41 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
             }
 
             Section("Where to save it") {
-                Text(rootPath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(targetRoot.absolutePath, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     val buttonPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-                    OutlinedButton(
-                        onClick = {
-                            LastbookCore.paths.root = LastbookCore.paths.defaultRoot
-                            rootPath = LastbookCore.paths.defaultRoot.absolutePath
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = buttonPadding
-                    ) { Text("External app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    OutlinedButton(
-                        onClick = {
-                            val internalRoot = LastbookCore.paths.internalRoot
-                            LastbookCore.paths.root = internalRoot
-                            rootPath = internalRoot.absolutePath
-                        },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = buttonPadding
-                    ) { Text("Internal app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    val externalRoot = LastbookCore.paths.defaultRoot
+                    val internalRoot = LastbookCore.paths.internalRoot
+                    if (targetRoot.absolutePath == externalRoot.absolutePath) {
+                        FilledTonalButton(
+                            onClick = { targetRoot = externalRoot },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = buttonPadding,
+                        ) { Text("External app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { targetRoot = externalRoot },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = buttonPadding,
+                        ) { Text("External app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    if (targetRoot.absolutePath == internalRoot.absolutePath) {
+                        FilledTonalButton(
+                            onClick = { targetRoot = internalRoot },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = buttonPadding,
+                        ) { Text("Internal app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    } else {
+                        OutlinedButton(
+                            onClick = { targetRoot = internalRoot },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = buttonPadding,
+                        ) { Text("Internal app", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
                 }
             }
 
-            val preview = LastbookCore.installer.plan(packId, stateId, wantAI, if (customUri != null) null else modelId)
+            val preview = LastbookCore.installer.plan(packId, stateId, wantAI, if (customUri != null) null else modelId, targetRoot = targetRoot)
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("What will be installed", fontWeight = FontWeight.SemiBold)
@@ -537,8 +577,8 @@ private fun queryName(context: android.content.Context, uri: Uri): String? = run
     }
 }.getOrNull()
 
-private fun copyCustomModel(context: android.content.Context, uri: Uri, name: String) {
-    val dir = LastbookCore.paths.root.resolve("models").apply { mkdirs() }
+private fun copyCustomModel(context: android.content.Context, uri: Uri, name: String, targetRoot: File) {
+    val dir = targetRoot.resolve("models").apply { mkdirs() }
     val safeName = if (name.endsWith(".gguf", ignoreCase = true)) name else "$name.gguf"
     val dst = File(dir, safeName)
     context.contentResolver.openInputStream(uri)?.use { input ->

@@ -60,6 +60,7 @@ class LastbookUiTest {
 
         val libraryPathFile = File(LastbookCore.paths.settingsDir, "library-path.txt")
         val previousLibraryPath = libraryPathFile.takeIf { it.isFile }?.readText()
+        val initialRoot = LastbookCore.paths.root.absolutePath
         try {
             composeRule.setContent {
                 LastbookTheme {
@@ -71,10 +72,14 @@ class LastbookUiTest {
             composeRule.onNodeWithText("Internal app").performScrollTo().assertIsDisplayed()
             composeRule.onAllNodesWithText("Folder").assertCountEquals(0)
 
+            // Selecting Internal app updates Setup's target destination without overwriting the active library path before install.
             composeRule.onNodeWithText("Internal app").performClick()
-            assertEquals(LastbookCore.paths.internalRoot.absolutePath, LastbookCore.paths.root.absolutePath)
-            composeRule.onNodeWithText("External app").performClick()
-            assertEquals(LastbookCore.paths.defaultRoot.absolutePath, LastbookCore.paths.root.absolutePath)
+            composeRule.onNodeWithText(LastbookCore.paths.internalRoot.absolutePath).performScrollTo().assertIsDisplayed()
+            assertEquals(initialRoot, LastbookCore.paths.root.absolutePath)
+
+            composeRule.onNodeWithText("External app").performScrollTo().performClick()
+            composeRule.onNodeWithText(LastbookCore.paths.defaultRoot.absolutePath).performScrollTo().assertIsDisplayed()
+            assertEquals(initialRoot, LastbookCore.paths.root.absolutePath)
         } finally {
             if (previousLibraryPath != null) {
                 libraryPathFile.parentFile?.mkdirs()

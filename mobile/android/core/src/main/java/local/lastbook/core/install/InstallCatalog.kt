@@ -11,6 +11,7 @@ import local.lastbook.core.str
 import local.lastbook.core.toStringMap
 import local.lastbook.core.truthy
 import org.json.JSONObject
+import java.io.File
 
 data class CatalogFile(val name: String, val url: String, val size: Long, val sha256: String, val kind: String)
 
@@ -109,6 +110,7 @@ data class Plan(
     val modelId: String?,
     val items: List<PlanItem>,
     val freeBytes: Long,
+    val targetRoot: File? = null,
 ) {
     val toDo: List<PlanItem> get() = items.filter { it.state == ItemState.TO_DOWNLOAD }
     val downloadBytes: Long get() = items.sumOf { if (it.state == ItemState.TO_DOWNLOAD) it.downloadBytes else 0 }

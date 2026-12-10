@@ -13,7 +13,7 @@ class Library(val paths: LastbookPaths) {
 
     /** Call after an install or when the chosen folder changes. */
     fun locate(): Boolean {
-        val candidates = listOfNotNull(paths.root, paths.defaultRoot)
+        val candidates = listOfNotNull(paths.root, paths.defaultRoot, paths.internalRoot).distinct()
         root = candidates.firstOrNull { looksLikeLibrary(it) }
         Catalog.reset()
         return root != null

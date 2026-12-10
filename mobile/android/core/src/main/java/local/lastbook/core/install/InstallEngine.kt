@@ -52,13 +52,24 @@ class InstallEngine(
         return f.isFile && f.length() == entry.files.first().size
     }
 
-    fun plan(packId: String, stateId: String?, wantAI: Boolean, modelId: String?): Plan {
-        val root = library.root
-        val hasLib = root != null && Library.looksLikeLibrary(root)
-        val currentPack = installedPack(root)
-        val currentMap = installedMap(root)
-        val targetRoot = root ?: paths.root
-        val free = (targetRoot.parentFile ?: paths.defaultRoot.parentFile ?: context.filesDir).usableSpace
+    fun freeSpaceFor(dir: File): Long {
+        val existing = generateSequence(dir) { it.parentFile }.firstOrNull { it.exists() }
+            ?: paths.defaultRoot.parentFile
+            ?: context.filesDir
+        return existing.usableSpace
+    }
+
+    fun plan(
+        packId: String,
+        stateId: String?,
+        wantAI: Boolean,
+        modelId: String?,
+        targetRoot: File = paths.root,
+    ): Plan {
+        val hasLib = Library.looksLikeLibrary(targetRoot)
+        val currentPack = if (hasLib) installedPack(targetRoot) else null
+        val currentMap = if (hasLib) installedMap(targetRoot) else null
+        val free = freeSpaceFor(targetRoot)
         val totalRam = totalMemory()
         val items = ArrayList<PlanItem>()
 
@@ -78,7 +89,7 @@ class InstallEngine(
             items += PlanItem("map:$stateId", CatalogEntry.Kind.MAP, "${map?.title ?: stateId} map", map, true, mapState,
                 note = if (mapState == ItemState.UNAVAILABLE) "The ${map?.title ?: stateId} map is not on the download site yet." else null)
             val addr = catalog.address(stateId)
-            val addrState = if (hasLib && addressInstalled(stateId, root)) ItemState.INSTALLED
+            val addrState = if (hasLib && addressInstalled(stateId, targetRoot)) ItemState.INSTALLED
                 else if (addr?.available == true) ItemState.TO_DOWNLOAD else ItemState.UNAVAILABLE
             items += PlanItem("addresses:$stateId", CatalogEntry.Kind.ADDRESSES, "${addr?.title ?: stateId} street addresses", addr, true, addrState,
                 note = if (addrState == ItemState.UNAVAILABLE) "Street addresses are not published yet; town, ZIP and place search still work." else null)
@@ -86,12 +97,12 @@ class InstallEngine(
 
         if (modelId != null && wantAI) {
             val model = catalog.model(modelId)
-            val installed = model != null && hasLib && modelInstalled(model, root)
+            val installed = model != null && hasLib && modelInstalled(model, targetRoot)
             items += planModelItem(modelId, model, installed, totalRam)
         } else {
             items += PlanItem("model:none", CatalogEntry.Kind.MODEL, "Local AI", null, false, ItemState.OPTED_OUT)
         }
-        return Plan(packId, stateId, if (wantAI) modelId else null, items, free)
+        return Plan(packId, stateId, if (wantAI) modelId else null, items, free, targetRoot = targetRoot)
     }
 
     companion object {
@@ -122,10 +133,11 @@ class InstallEngine(
     }.getOrDefault(Runtime.getRuntime().maxMemory())
 
     suspend fun run(plan: Plan, onProgress: (InstallProgress) -> Unit, isCancelled: () -> Boolean = { false }) = withContext(Dispatchers.IO) {
+        val targetRoot = plan.targetRoot ?: paths.root
         val items = plan.items.filter { it.state == ItemState.TO_DOWNLOAD }
         val overallTotal = items.sumOf { it.downloadBytes }
         var overallDone = 0L
-        val work = paths.workDir().apply { mkdirs() }
+        val work = paths.workDir(targetRoot).apply { mkdirs() }
         val downloads = File(work, "downloads").apply { mkdirs() }
 
         for (item in items) {
@@ -160,19 +172,19 @@ class InstallEngine(
                         emit(ItemState.UNPACKING, "Unpacking the library")
                         val newLib = installPack(dests.first(), work)
                         emit(ItemState.FINISHING, "Putting the library in place")
-                        activatePack(newLib)
+                        activatePack(newLib, targetRoot)
                     }
                     CatalogEntry.Kind.MAP -> {
                         emit(ItemState.UNPACKING, "Unpacking the map")
-                        installMap(dests.first(), entry.id)
+                        installMap(dests.first(), entry.id, targetRoot, work)
                     }
                     CatalogEntry.Kind.ADDRESSES -> {
                         emit(ItemState.UNPACKING, "Unpacking street addresses")
-                        installAddresses(dests.first(), entry.id)
+                        installAddresses(dests.first(), entry.id, targetRoot, work)
                     }
                     CatalogEntry.Kind.MODEL -> {
                         emit(ItemState.FINISHING, "Adding the local AI")
-                        installModel(dests.first(), entry)
+                        installModel(dests.first(), entry, targetRoot)
                     }
                     CatalogEntry.Kind.VIDEO_COPIES -> Unit
                 }
@@ -186,6 +198,9 @@ class InstallEngine(
                 emit(ItemState.FAILED, e.message ?: "Install failed", e.message ?: "Install failed")
                 throw e
             }
+        }
+        if (Library.looksLikeLibrary(targetRoot)) {
+            paths.root = targetRoot
         }
         library.locate()
     }
@@ -259,8 +274,7 @@ class InstallEngine(
         return out
     }
 
-    private fun activatePack(newLib: File) {
-        val target = paths.root
+    private fun activatePack(newLib: File, target: File) {
         target.parentFile?.mkdirs()
         var old: File? = null
         if (target.exists()) {
@@ -287,9 +301,10 @@ class InstallEngine(
         library.locate()
     }
 
-    private fun installMap(zipFile: File, stateId: String) {
-        val root = library.root ?: throw IllegalStateException("Install a library first.")
-        val tmp = File(paths.workDir(), "unpack-map").apply { deleteRecursively(); mkdirs() }
+    private fun installMap(zipFile: File, stateId: String, targetRoot: File, work: File) {
+        if (!Library.looksLikeLibrary(targetRoot)) throw IllegalStateException("Install a library first.")
+        val root = targetRoot
+        val tmp = File(work, "unpack-map").apply { deleteRecursively(); mkdirs() }
         var mapSetName: String? = null
         ZipFile(zipFile).use { z ->
             for (e in safeEntries(z)) {
@@ -323,9 +338,10 @@ class InstallEngine(
         library.locate()
     }
 
-    private fun installAddresses(zipFile: File, stateId: String) {
-        val root = library.root ?: throw IllegalStateException("Install a library first.")
-        val tmp = File(paths.workDir(), "unpack-addresses").apply { deleteRecursively(); mkdirs() }
+    private fun installAddresses(zipFile: File, stateId: String, targetRoot: File, work: File) {
+        if (!Library.looksLikeLibrary(targetRoot)) throw IllegalStateException("Install a library first.")
+        val root = targetRoot
+        val tmp = File(work, "unpack-addresses").apply { deleteRecursively(); mkdirs() }
         val rel = "derived/geo/addresses/$stateId.sqlite"
         var found: File? = null
         ZipFile(zipFile).use { z ->
@@ -348,8 +364,9 @@ class InstallEngine(
         tmp.deleteRecursively()
     }
 
-    private fun installModel(src: File, entry: CatalogEntry) {
-        val root = library.root ?: throw IllegalStateException("Install a library first.")
+    private fun installModel(src: File, entry: CatalogEntry, targetRoot: File) {
+        if (!Library.looksLikeLibrary(targetRoot)) throw IllegalStateException("Install a library first.")
+        val root = targetRoot
         val name = entry.files.first().name
         val dst = File(root, "models/$name"); dst.parentFile?.mkdirs()
         src.copyTo(dst, overwrite = true)

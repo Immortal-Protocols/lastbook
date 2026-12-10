@@ -34,9 +34,7 @@ final class VideoProgress: ObservableObject {
     }
     /// Keeps the newest VideoResume.historyLimit videos, always including this one.
     func save(_ id: String, _ e: Entry) {
-        var next = all
-        next[id] = e
-        all = VideoResume.newest(next, keep: id, updated: { $0.updated })
+        all = VideoResume.saving(id, e, in: all, updated: \.updated)
         persist()
     }
     func forget(_ id: String) { all[id] = nil; persist() }

@@ -21,19 +21,29 @@ enum VideoResume {
     /// How many videos' progress this iPad keeps, as desktop's setVprog() does.
     static let historyLimit = 60
 
-    /// The `limit` most recently updated entries of `all`. `keep`, the video just saved, always stays, even if the clock
-    /// went back and others look newer. Equal times are broken by id, so the result never depends on dictionary order.
-    static func newest<E>(_ all: [String: E], limit: Int = historyLimit, keep: String? = nil,
-                          updated: (E) -> Date) -> [String: E] {
+    /// `all` with `entry` saved as the most recent video, cut to the newest `limit`. If the clock went back and others
+    /// look newer, the entry's time moves just past theirs. So videos keep the order they were watched in, and the ones
+    /// saved after the clock change are not dropped before older ones.
+    static func saving<E>(_ id: String, _ entry: E, in all: [String: E], limit: Int = historyLimit,
+                          updated: WritableKeyPath<E, Date>) -> [String: E] {
+        var next = all, e = entry
+        next[id] = nil
+        if let newest = next.values.map({ $0[keyPath: updated] }).max(), newest >= e[keyPath: updated] {
+            e[keyPath: updated] = newest.addingTimeInterval(0.001)
+        }
+        next[id] = e
+        return Self.newest(next, limit: limit, updated: { $0[keyPath: updated] })
+    }
+
+    /// The `limit` most recently updated entries of `all`. Equal times are broken by id, so the result never depends on
+    /// dictionary order.
+    static func newest<E>(_ all: [String: E], limit: Int = historyLimit, updated: (E) -> Date) -> [String: E] {
         guard limit > 0 else { return [:] }
         if all.count <= limit { return all }
-        var out: [String: E] = [:]
-        if let keep, let e = all[keep] { out[keep] = e }
-        let others = all.filter { $0.key != keep }.sorted {
+        let sorted = all.sorted {
             let a = updated($0.value), b = updated($1.value)
             return a != b ? a > b : $0.key < $1.key
         }
-        for (id, e) in others.prefix(limit - out.count) { out[id] = e }
-        return out
+        return Dictionary(uniqueKeysWithValues: sorted.prefix(limit).map { ($0.key, $0.value) })
     }
 }

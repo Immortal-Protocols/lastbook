@@ -1,0 +1,148 @@
+import Foundation
+
+// Mac test tool: when a started video is offered again (Engine/VideoResume.swift), and that "Continue watching" keeps
+// only the videos the open library holds, as desktop's web/app.js canResume() and resumable() do, and that the iPad
+// keeps progress for the newest 60 videos, as setVprog() does. Tiny fixture
+// libraries made under build/video-resume/test/; no real pack, simulator or device.
+//
+//   tools/build_videoresumetest.sh && build/videoresumetest
+//
+// Each check prints PASS or FAIL. Exit 0 when every check passes, 1 otherwise.
+
+let here = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "build/video-resume/test")
+let fm = FileManager.default
+try? fm.removeItem(at: here)
+try fm.createDirectory(at: here, withIntermediateDirectories: true)
+
+var passed = 0, failed: [String] = []
+func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
+    if ok { passed += 1; print("PASS  \(name)") } else { failed.append(name); print("FAIL  \(name)  — \(detail())") }
+    fflush(stdout)
+}
+
+// ------------------------------------------------------------------ canResume ----
+// (time, duration, expected, what)
+let rules: [(Double, Double, Bool, String)] = [
+    (0, 600, false, "not started"),
+    (15, 600, false, "exactly 15 s in is not far enough"),
+    (15.5, 600, true, "just past 15 s"),
+    (300, 600, true, "halfway"),
+    (579.5, 600, true, "just over 20 s left"),
+    (580, 600, false, "exactly 20 s left is the end"),
+    (600, 600, false, "at the end"),
+    (900, 600, false, "past the stated duration"),
+    (16, 30, false, "a short video has no middle to resume"),
+    (16, 0, true, "duration 0 is unknown: only the 15 s rule"),
+    (16, -1, true, "a negative duration is unknown"),
+    (16, .nan, true, "a duration that is not a number is unknown (desktop's !dur)"),
+    (16, .infinity, true, "an infinite duration is unknown"),
+    (10, 0, false, "unknown duration still needs 15 s"),
+    (-30, 600, false, "a negative time"),
+    (.nan, 600, false, "a time that is not a number"),
+    (.infinity, 600, false, "an infinite time"),
+    (.infinity, 0, false, "an infinite time with an unknown duration"),
+]
+for (t, d, want, what) in rules {
+    let got = VideoResume.canResume(at: t, duration: d)
+    check("canResume t=\(t) d=\(d): \(what)", got == want, "got \(got), want \(want)")
+}
+
+// ------------------------------------------------------------------ held, with a given check ----
+let some: Set<String> = ["b", "d"]
+check("held keeps order and drops what the check refuses", VideoResume.held(["d", "a", "b", "c"], holds: some.contains) == ["d", "b"])
+check("held of nothing is nothing", VideoResume.held([], holds: { _ in true }).isEmpty)
+check("held with no video held is empty", VideoResume.held(["a", "b"], holds: { _ in false }).isEmpty)
+check("held keeps repeated ids as given", VideoResume.held(["b", "b"], holds: some.contains) == ["b", "b"])
+
+// ------------------------------------------------------------------ held, against the open library's catalog ----
+/// A LastbookData folder whose catalog lists these video ids, and optional video-exclusions.json.
+func library(_ name: String, videos: [String], excluded: [String] = []) throws -> URL {
+    let root = here.appendingPathComponent(name).appendingPathComponent("LastbookData")
+    let lib = root.appendingPathComponent("library-data")
+    try fm.createDirectory(at: lib, withIntermediateDirectories: true)
+    let recs: [[String: Any]] = videos.map { ["id": $0, "kind": "video", "path": "videos/\($0).mp4", "title": "Video \($0)"] }
+    try JSONSerialization.data(withJSONObject: recs).write(to: lib.appendingPathComponent("catalog.json"))
+    if !excluded.isEmpty {
+        let ex: [String: Any] = ["videos": Dictionary(uniqueKeysWithValues: excluded.map { ($0, "test") })]
+        try JSONSerialization.data(withJSONObject: ex).write(to: lib.appendingPathComponent("video-exclusions.json"))
+    }
+    return root
+}
+
+let small = try library("Small", videos: ["v1", "v2"])
+let medium = try library("Medium", videos: ["v2", "v3", "v4"], excluded: ["v4"])
+let history = ["v1", "v2", "v3", "v4", "gone"]   // newest first, from every library this iPad has opened
+
+Library.shared.useForTesting(small)
+check("Small library: only its own started videos", VideoResume.held(history) == ["v1", "v2"], "\(VideoResume.held(history))")
+
+Library.shared.useForTesting(medium)
+check("after switching to Medium: Small's v1 leaves the list, Medium's v3 joins", VideoResume.held(history) == ["v2", "v3"],
+      "\(VideoResume.held(history))")
+check("a video the library excludes is not offered", !VideoResume.held(history).contains("v4"))
+
+Library.shared.useForTesting(here.appendingPathComponent("Missing/LastbookData"))
+check("no readable catalog: nothing is offered", VideoResume.held(history).isEmpty, "\(VideoResume.held(history))")
+
+// ------------------------------------------------------------------ newest: the kept history ----
+// Entries are their own update times (seconds since 2001), so `updated` is the identity.
+let at = { (s: Double) in Date(timeIntervalSinceReferenceDate: s) }
+func ids(_ d: [String: Date]) -> [String] { d.keys.sorted() }
+func history(_ n: Int) -> [String: Date] { Dictionary(uniqueKeysWithValues: (0..<n).map { (String(format: "v%03d", $0), at(Double($0))) }) }
+
+check("the limit is desktop's 60", VideoResume.historyLimit == 60)
+check("60 videos: all kept", VideoResume.newest(history(60), updated: { $0 }).count == 60)
+check("empty history stays empty", VideoResume.newest([String: Date](), updated: { $0 }).isEmpty)
+let kept61 = VideoResume.newest(history(61), updated: { $0 })
+check("61 videos: the oldest one goes", kept61.count == 60 && kept61["v000"] == nil && kept61["v060"] != nil, "\(ids(kept61).prefix(3))")
+let kept200 = VideoResume.newest(history(200), updated: { $0 })
+check("200 videos: the newest 60 stay", ids(kept200) == (140..<200).map { String(format: "v%03d", $0) }, "\(ids(kept200).prefix(3))")
+check("a smaller limit", ids(VideoResume.newest(history(5), limit: 2, updated: { $0 })) == ["v003", "v004"])
+check("a limit of 0 keeps nothing", VideoResume.newest(history(5), limit: 0, updated: { $0 }).isEmpty)
+check("a negative limit keeps nothing", VideoResume.newest(history(5), limit: -1, updated: { $0 }).isEmpty)
+
+// ------------------------------------------------------------------ saving ----
+/// One save, as VideoProgress.save() makes it, at this clock time.
+func save(_ id: String, _ t: Double, in d: [String: Date], limit: Int = VideoResume.historyLimit) -> [String: Date] {
+    VideoResume.saving(id, at(t), in: d, limit: limit, updated: \.self)
+}
+func newestFirst(_ d: [String: Date]) -> [String] { d.sorted { $0.value > $1.value }.map(\.key) }
+
+check("the first save", save("a", 5, in: [:]) == ["a": at(5)])
+let normal = save("a", 1_000, in: history(60))
+check("with the clock right, a save keeps its own time and the oldest goes",
+      normal.count == 60 && normal["a"] == at(1_000) && normal["v000"] == nil && normal["v001"] != nil)
+check("saving a kept video again drops nothing", ids(save("v000", 1_000, in: history(60))) == ids(history(60)))
+check("a save at the same time as another comes after it", newestFirst(save("z", 5, in: ["a": at(5)])) == ["z", "a"])
+
+// The clock goes back: 60 entries dated ahead of it. Videos watched since then stay, and the oldest of the 60 go.
+let ahead = history(60).mapValues { $0.addingTimeInterval(1_000) }
+let savedA = save("a", 0, in: ahead)
+check("clock back, one save: it stays, at 60", savedA.count == 60 && savedA["a"] != nil && savedA["v000"] == nil)
+let savedB = save("b", 4, in: savedA)
+check("clock back, two saves: both stay, at 60",
+      savedB.count == 60 && savedB["a"] != nil && savedB["b"] != nil && savedB["v000"] == nil && savedB["v001"] == nil
+          && savedB["v002"] != nil, "\(newestFirst(savedB).prefix(3))")
+check("clock back: the newest come first", Array(newestFirst(savedB).prefix(3)) == ["b", "a", "v059"], "\(newestFirst(savedB).prefix(3))")
+let backToA = save("a", 8, in: savedB)
+check("clock back: going back to the first video puts it first", Array(newestFirst(backToA).prefix(2)) == ["a", "b"] && backToA.count == 60)
+var repeated = savedB
+for t in 0..<100 { repeated = save("b", Double(4 + 4 * t), in: repeated) }
+check("clock back: the saves while one video plays do not push its time on", repeated["b"] == savedB["b"])
+let caughtUp = save("c", 5_000, in: backToA)
+check("once the clock catches up, a save keeps its own time", caughtUp["c"] == at(5_000) && caughtUp.count == 60)
+var sixty = ahead
+for n in 0..<60 { sixty = save(String(format: "w%02d", n), Double(n), in: sixty) }
+check("clock back, 60 saves: exactly those 60 stay", ids(sixty) == (0..<60).map { String(format: "w%02d", $0) })
+check("a limit of 1 holds only the video just saved", ids(save("a", 0, in: ahead, limit: 1)) == ["a"])
+
+// Equal times: broken by id, so the same history always keeps the same videos.
+// 50 tied keys, rebuilt 20 times: without the tie-break, hash order would almost surely pick other keys at least once.
+let tiedKeys = (0..<50).map { String(format: "t%02d", $0) }
+let tiedRuns = (0..<20).map { _ in
+    ids(VideoResume.newest(Dictionary(uniqueKeysWithValues: tiedKeys.shuffled().map { ($0, at(5)) }), limit: 3, updated: { $0 }))
+}
+check("equal times keep the lowest ids, every time", tiedRuns.allSatisfy { $0 == ["t00", "t01", "t02"] }, "\(Set(tiedRuns.map { "\($0)" }))")
+
+print("\npassed \(passed)  failed \(failed.count)")
+exit(failed.isEmpty ? 0 : 1)

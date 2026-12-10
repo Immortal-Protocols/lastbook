@@ -17,4 +17,23 @@ enum VideoResume {
     static func held(_ ids: [String], holds: (String) -> Bool = { Catalog.shared.get($0) != nil }) -> [String] {
         ids.filter(holds)
     }
+
+    /// How many videos' progress this iPad keeps, as desktop's setVprog() does.
+    static let historyLimit = 60
+
+    /// The `limit` most recently updated entries of `all`. `keep`, the video just saved, always stays, even if the clock
+    /// went back and others look newer. Equal times are broken by id, so the result never depends on dictionary order.
+    static func newest<E>(_ all: [String: E], limit: Int = historyLimit, keep: String? = nil,
+                          updated: (E) -> Date) -> [String: E] {
+        guard limit > 0 else { return [:] }
+        if all.count <= limit { return all }
+        var out: [String: E] = [:]
+        if let keep, let e = all[keep] { out[keep] = e }
+        let others = all.filter { $0.key != keep }.sorted {
+            let a = updated($0.value), b = updated($1.value)
+            return a != b ? a > b : $0.key < $1.key
+        }
+        for (id, e) in others.prefix(limit - out.count) { out[id] = e }
+        return out
+    }
 }

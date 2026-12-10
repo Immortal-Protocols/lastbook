@@ -26,13 +26,23 @@ final class VideoProgress: ObservableObject {
     @Published private(set) var all: [String: Entry] = [:]
     private let key = "lb.design.videoProgress"
     init() {
-        if let d = UserDefaults.standard.data(forKey: key), let v = try? JSONDecoder().decode([String: Entry].self, from: d) { all = v }
+        // A history saved before the limit existed is trimmed here and written back at once.
+        if let d = UserDefaults.standard.data(forKey: key), let v = try? JSONDecoder().decode([String: Entry].self, from: d) {
+            all = VideoResume.newest(v, updated: { $0.updated })
+            if all.count < v.count { persist() }
+        }
     }
+    /// Keeps the newest VideoResume.historyLimit videos, always including this one.
     func save(_ id: String, _ e: Entry) {
-        all[id] = e
+        var next = all
+        next[id] = e
+        all = VideoResume.newest(next, keep: id, updated: { $0.updated })
+        persist()
+    }
+    func forget(_ id: String) { all[id] = nil; persist() }
+    private func persist() {
         if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: key) }
     }
-    func forget(_ id: String) { all[id] = nil; if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: key) } }
     /// Started, not finished, and in the open library: worth offering again. Newest first.
     var continuing: [(String, Entry)] {
         let started = all.filter { VideoResume.canResume(at: $0.value.t, duration: $0.value.d) }

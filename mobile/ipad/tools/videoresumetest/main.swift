@@ -101,16 +101,40 @@ check("a smaller limit", ids(VideoResume.newest(history(5), limit: 2, updated: {
 check("a limit of 0 keeps nothing", VideoResume.newest(history(5), limit: 0, updated: { $0 }).isEmpty)
 check("a negative limit keeps nothing", VideoResume.newest(history(5), limit: -1, updated: { $0 }).isEmpty)
 
-// The video just saved stays even when the clock went back and 60 others look newer.
-var clockBack = history(60).mapValues { $0.addingTimeInterval(1_000) }
-clockBack["now"] = at(0)
-let keptNow = VideoResume.newest(clockBack, keep: "now", updated: { $0 })
-check("the video just saved stays when the clock went back", keptNow.count == 60 && keptNow["now"] != nil && keptNow["v000"] == nil,
-      "\(ids(keptNow).prefix(3))")
-check("without keep, that older video goes", VideoResume.newest(clockBack, updated: { $0 })["now"] == nil)
-check("keep of an id not in the history changes nothing",
-      ids(VideoResume.newest(history(61), keep: "absent", updated: { $0 })) == ids(kept61))
-check("a limit of 1 with keep holds only that video", ids(VideoResume.newest(history(5), limit: 1, keep: "v000", updated: { $0 })) == ["v000"])
+// ------------------------------------------------------------------ saving ----
+/// One save, as VideoProgress.save() makes it, at this clock time.
+func save(_ id: String, _ t: Double, in d: [String: Date], limit: Int = VideoResume.historyLimit) -> [String: Date] {
+    VideoResume.saving(id, at(t), in: d, limit: limit, updated: \.self)
+}
+func newestFirst(_ d: [String: Date]) -> [String] { d.sorted { $0.value > $1.value }.map(\.key) }
+
+check("the first save", save("a", 5, in: [:]) == ["a": at(5)])
+let normal = save("a", 1_000, in: history(60))
+check("with the clock right, a save keeps its own time and the oldest goes",
+      normal.count == 60 && normal["a"] == at(1_000) && normal["v000"] == nil && normal["v001"] != nil)
+check("saving a kept video again drops nothing", ids(save("v000", 1_000, in: history(60))) == ids(history(60)))
+check("a save at the same time as another comes after it", newestFirst(save("z", 5, in: ["a": at(5)])) == ["z", "a"])
+
+// The clock goes back: 60 entries dated ahead of it. Videos watched since then stay, and the oldest of the 60 go.
+let ahead = history(60).mapValues { $0.addingTimeInterval(1_000) }
+let savedA = save("a", 0, in: ahead)
+check("clock back, one save: it stays, at 60", savedA.count == 60 && savedA["a"] != nil && savedA["v000"] == nil)
+let savedB = save("b", 4, in: savedA)
+check("clock back, two saves: both stay, at 60",
+      savedB.count == 60 && savedB["a"] != nil && savedB["b"] != nil && savedB["v000"] == nil && savedB["v001"] == nil
+          && savedB["v002"] != nil, "\(newestFirst(savedB).prefix(3))")
+check("clock back: the newest come first", Array(newestFirst(savedB).prefix(3)) == ["b", "a", "v059"], "\(newestFirst(savedB).prefix(3))")
+let backToA = save("a", 8, in: savedB)
+check("clock back: going back to the first video puts it first", Array(newestFirst(backToA).prefix(2)) == ["a", "b"] && backToA.count == 60)
+var repeated = savedB
+for t in 0..<100 { repeated = save("b", Double(4 + 4 * t), in: repeated) }
+check("clock back: the saves while one video plays do not push its time on", repeated["b"] == savedB["b"])
+let caughtUp = save("c", 5_000, in: backToA)
+check("once the clock catches up, a save keeps its own time", caughtUp["c"] == at(5_000) && caughtUp.count == 60)
+var sixty = ahead
+for n in 0..<60 { sixty = save(String(format: "w%02d", n), Double(n), in: sixty) }
+check("clock back, 60 saves: exactly those 60 stay", ids(sixty) == (0..<60).map { String(format: "w%02d", $0) })
+check("a limit of 1 holds only the video just saved", ids(save("a", 0, in: ahead, limit: 1)) == ["a"])
 
 // Equal times: broken by id, so the same history always keeps the same videos.
 // 50 tied keys, rebuilt 20 times: without the tie-break, hash order would almost surely pick other keys at least once.

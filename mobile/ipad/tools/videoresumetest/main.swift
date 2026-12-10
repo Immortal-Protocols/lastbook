@@ -1,7 +1,8 @@
 import Foundation
 
 // Mac test tool: when a started video is offered again (Engine/VideoResume.swift), and that "Continue watching" keeps
-// only the videos the open library holds, as desktop's web/app.js canResume() and resumable() do. Tiny fixture
+// only the videos the open library holds, as desktop's web/app.js canResume() and resumable() do, and that the iPad
+// keeps progress for the newest 60 videos, as setVprog() does. Tiny fixture
 // libraries made under build/video-resume/test/; no real pack, simulator or device.
 //
 //   tools/build_videoresumetest.sh && build/videoresumetest
@@ -82,6 +83,42 @@ check("a video the library excludes is not offered", !VideoResume.held(history).
 
 Library.shared.useForTesting(here.appendingPathComponent("Missing/LastbookData"))
 check("no readable catalog: nothing is offered", VideoResume.held(history).isEmpty, "\(VideoResume.held(history))")
+
+// ------------------------------------------------------------------ newest: the kept history ----
+// Entries are their own update times (seconds since 2001), so `updated` is the identity.
+let at = { (s: Double) in Date(timeIntervalSinceReferenceDate: s) }
+func ids(_ d: [String: Date]) -> [String] { d.keys.sorted() }
+func history(_ n: Int) -> [String: Date] { Dictionary(uniqueKeysWithValues: (0..<n).map { (String(format: "v%03d", $0), at(Double($0))) }) }
+
+check("the limit is desktop's 60", VideoResume.historyLimit == 60)
+check("60 videos: all kept", VideoResume.newest(history(60), updated: { $0 }).count == 60)
+check("empty history stays empty", VideoResume.newest([String: Date](), updated: { $0 }).isEmpty)
+let kept61 = VideoResume.newest(history(61), updated: { $0 })
+check("61 videos: the oldest one goes", kept61.count == 60 && kept61["v000"] == nil && kept61["v060"] != nil, "\(ids(kept61).prefix(3))")
+let kept200 = VideoResume.newest(history(200), updated: { $0 })
+check("200 videos: the newest 60 stay", ids(kept200) == (140..<200).map { String(format: "v%03d", $0) }, "\(ids(kept200).prefix(3))")
+check("a smaller limit", ids(VideoResume.newest(history(5), limit: 2, updated: { $0 })) == ["v003", "v004"])
+check("a limit of 0 keeps nothing", VideoResume.newest(history(5), limit: 0, updated: { $0 }).isEmpty)
+check("a negative limit keeps nothing", VideoResume.newest(history(5), limit: -1, updated: { $0 }).isEmpty)
+
+// The video just saved stays even when the clock went back and 60 others look newer.
+var clockBack = history(60).mapValues { $0.addingTimeInterval(1_000) }
+clockBack["now"] = at(0)
+let keptNow = VideoResume.newest(clockBack, keep: "now", updated: { $0 })
+check("the video just saved stays when the clock went back", keptNow.count == 60 && keptNow["now"] != nil && keptNow["v000"] == nil,
+      "\(ids(keptNow).prefix(3))")
+check("without keep, that older video goes", VideoResume.newest(clockBack, updated: { $0 })["now"] == nil)
+check("keep of an id not in the history changes nothing",
+      ids(VideoResume.newest(history(61), keep: "absent", updated: { $0 })) == ids(kept61))
+check("a limit of 1 with keep holds only that video", ids(VideoResume.newest(history(5), limit: 1, keep: "v000", updated: { $0 })) == ["v000"])
+
+// Equal times: broken by id, so the same history always keeps the same videos.
+// 50 tied keys, rebuilt 20 times: without the tie-break, hash order would almost surely pick other keys at least once.
+let tiedKeys = (0..<50).map { String(format: "t%02d", $0) }
+let tiedRuns = (0..<20).map { _ in
+    ids(VideoResume.newest(Dictionary(uniqueKeysWithValues: tiedKeys.shuffled().map { ($0, at(5)) }), limit: 3, updated: { $0 }))
+}
+check("equal times keep the lowest ids, every time", tiedRuns.allSatisfy { $0 == ["t00", "t01", "t02"] }, "\(Set(tiedRuns.map { "\($0)" }))")
 
 print("\npassed \(passed)  failed \(failed.count)")
 exit(failed.isEmpty ? 0 : 1)

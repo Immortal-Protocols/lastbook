@@ -22,7 +22,9 @@ jobs:
       - name: Check image contents
         run: bash packaging/docker/check_image.sh
 
-      - name: Build
+      # Builds on the main branch can both read and write to the cache
+      - name: Build (main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
@@ -30,3 +32,13 @@ jobs:
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      # Builds for PRs can read from the cache but not write to it
+      - name: Build (PR)
+        if: github.event_name != 'push' || github.ref != 'refs/heads/main'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: packaging/docker/Dockerfile
+          push: false
+          cache-from: type=gha

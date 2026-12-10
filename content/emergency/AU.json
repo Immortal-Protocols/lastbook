@@ -1,0 +1,251 @@
+{
+  "country": "Australia",
+  "code": "AU",
+  "calling_code": "+61",
+  "languages": [
+    "en"
+  ],
+  "general": "000",
+  "services": [
+    {
+      "kind": "general",
+      "name": "Triple Zero",
+      "number": "000",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.infrastructure.gov.au/media-communications/phone/triple-zero",
+      "free": false,
+      "free_source": "https://privatehealth.gov.au/health_insurance/what_is_covered/ambulance.htm",
+      "keywords": {
+        "en": [
+          "emergency",
+          "triple zero",
+          "ambulance",
+          "fire",
+          "police"
+        ]
+      },
+      "when": "Someone is seriously hurt or needs urgent medical help, life or property is in danger, or a serious accident or crime has just happened. The operator asks for police, fire or ambulance. If it is not safe to speak, or you cannot speak, press 55 when asked. A mobile can call 000 on any available network, even without an active SIM; with no coverage on any network it cannot. Most phone services on the NBN do not work in a power cut. Some VoIP services can call 000. 000 cannot be reached by text message, and 911 does not work in Australia. The call is free, but Medicare does not cover ambulance costs; some states and concession cards do.",
+      "source": [
+        "https://www.acma.gov.au/emergency-calls",
+        "https://www.infrastructure.gov.au/media-communications/phone/triple-zero",
+        "https://www.infrastructure.gov.au/media-communications/phone/triple-zero/how-call-triple-zero-000"
+      ],
+      "url": "https://www.infrastructure.gov.au/media-communications/phone/triple-zero",
+      "area_whole_country": true,
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    },
+    {
+      "kind": "general",
+      "name": "112 (mobile phones only)",
+      "number": "112",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile"
+      ],
+      "works_from_source": "https://www.infrastructure.gov.au/media-communications/phone/triple-zero/using-other-emergency-numbers",
+      "free": false,
+      "free_source": "https://privatehealth.gov.au/health_insurance/what_is_covered/ambulance.htm",
+      "keywords": {
+        "en": [
+          "emergency",
+          "mobile",
+          "ambulance",
+          "fire",
+          "police"
+        ]
+      },
+      "when": "The international emergency number, from a mobile phone only. It reaches the same service as 000, with no priority over it. It needs no SIM card or passcode, but a mobile network must be available. It does not work from a landline or by satellite, or by text message. The call is free, but Medicare does not cover ambulance costs.",
+      "source": [
+        "https://www.infrastructure.gov.au/media-communications/phone/triple-zero/using-other-emergency-numbers",
+        "https://www.acma.gov.au/emergency-calls"
+      ],
+      "url": "https://www.infrastructure.gov.au/media-communications/phone/triple-zero/using-other-emergency-numbers",
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "National Relay Service emergency calls (TTY)",
+      "number": "106",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "landline"
+      ],
+      "works_from_source": "https://www.infrastructure.gov.au/media-communications/phone/triple-zero/using-other-emergency-numbers",
+      "free": false,
+      "free_source": "https://privatehealth.gov.au/health_insurance/what_is_covered/ambulance.htm",
+      "keywords": {
+        "en": [
+          "emergency",
+          "deaf",
+          "hard of hearing",
+          "speech",
+          "tty",
+          "teletypewriter",
+          "relay"
+        ]
+      },
+      "when": "Police, fire or ambulance for people who are deaf or have a hearing or speech difficulty. It works only from a TTY (teletypewriter), on a landline, not from an ordinary phone and not by text message. The National Relay Service has other ways to reach 000, such as SMS Relay: text 0423 677 767 and ask for 000.",
+      "source": [
+        "https://www.acma.gov.au/emergency-calls",
+        "https://www.infrastructure.gov.au/media-communications/phone/triple-zero/using-other-emergency-numbers",
+        "https://www.accesshub.gov.au/about-the-nrs/nrs-call-numbers-and-links"
+      ],
+      "url": "https://www.accesshub.gov.au/about-the-nrs/nrs-call-numbers-and-links",
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "State Emergency Service (SES)",
+      "number": "132 500",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "ses",
+          "flood",
+          "storm",
+          "tsunami",
+          "state emergency service"
+        ]
+      },
+      "when": "Help in a flood, storm or tsunami when no life is in danger. If a life is in danger, call 000. Calls to 000 cannot be passed on to the SES.",
+      "source": [
+        "https://www.acma.gov.au/emergency-calls",
+        "https://www.infrastructure.gov.au/media-communications/phone/triple-zero"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Poisons Information Centre",
+      "number": "13 11 26",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "poison",
+          "poisoning",
+          "overdose",
+          "wrong medicine"
+        ]
+      },
+      "when": "Someone may have been poisoned, taken an overdose or had the wrong medicine. Call at once: do not wait for symptoms. 24 hours a day, 7 days a week. If the person is unconscious or not breathing, call 000.",
+      "source": [
+        "https://www.health.gov.au/contacts/poisons-information-centre",
+        "https://www.poisonsinfo.nsw.gov.au/"
+      ],
+      "url": "https://www.poisonsinfo.nsw.gov.au/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Lifeline",
+      "number": "13 11 14",
+      "how": [
+        "call",
+        "chat"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "suicide",
+          "crisis",
+          "lifeline",
+          "mental health",
+          "helpline"
+        ]
+      },
+      "when": "A personal crisis or thoughts of suicide. 24 hours a day, 7 days a week, by phone, by chat at lifeline.org.au, or by text to 0477 13 11 14.",
+      "source": [
+        "https://www.health.gov.au/contacts/lifeline",
+        "https://www.lifeline.org.au/131114"
+      ],
+      "url": "https://www.lifeline.org.au/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "13YARN",
+      "number": "13 92 76",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile"
+      ],
+      "works_from_source": "https://www.health.gov.au/contacts/13yarn",
+      "free": null,
+      "keywords": {
+        "en": [
+          "suicide",
+          "crisis",
+          "13yarn",
+          "yarn",
+          "aboriginal",
+          "torres strait islander",
+          "indigenous",
+          "helpline"
+        ]
+      },
+      "when": "Crisis support for Aboriginal and Torres Strait Islander people, from an Aboriginal or Torres Strait Islander crisis supporter. 24 hours a day, 7 days a week, from any mobile or pay phone.",
+      "source": [
+        "https://www.health.gov.au/contacts/13yarn",
+        "https://www.13yarn.org.au/"
+      ],
+      "url": "https://www.13yarn.org.au/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    },
+    {
+      "kind": "police",
+      "name": "Police Assistance Line (not urgent)",
+      "number": "131 444",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "police",
+          "non-emergency",
+          "report a crime"
+        ]
+      },
+      "when": "The police when it is not urgent. If it is urgent, call 000.",
+      "source": [
+        "https://www.infrastructure.gov.au/media-communications/phone/triple-zero",
+        "https://www.afp.gov.au/about-us/contact-us"
+      ],
+      "checked_on": "2026-12-11",
+      "verified": "official"
+    }
+  ]
+}

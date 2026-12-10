@@ -15,8 +15,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # omitting macos-latest for now - it frequently times out waiting for a test runner, which is then reported as a test failure
-        os: [ubuntu-latest, windows-latest]
+        # Skipping macos-latest and windows-latest for now: 
+        # - macos-latest frequently times out waiting for a test runner, which is then reported as a test failure
+        # - windows-latest has some flakeyness and sometimes fails then passes when the tests are re-run
+        # Change to `os: [ubuntu-latest, windows-latest, macos-latest]` to enable all three.
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:

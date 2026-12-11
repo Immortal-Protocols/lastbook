@@ -565,7 +565,10 @@ class Download:
             else:
                 raise OSError(f'HTTP {r.status}')
             etag = new_etag or etag
+            prev = _load_meta(self.meta)
             meta = {'url': self.url, 'size': self.size, 'sha256': self.sha256, 'etag': etag, 'bytes_done': start}
+            if start and isinstance(prev.get('recovery'), str):
+                meta['recovery'] = prev['recovery']    # the reason outlives the range that followed it, while the partial it describes survives (#208 review)
             _save_meta(self.meta, meta)
             saved = time.time()
             with open(self.part, 'r+b', buffering=0) as f:

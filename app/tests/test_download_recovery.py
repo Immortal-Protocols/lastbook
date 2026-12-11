@@ -94,7 +94,35 @@ class Recovery(fixture.Base):
         self.assertEqual(self.ranges(), [f'bytes={n}-', f'bytes={n}-', 'bytes=0-1048575', 'bytes=524350-1572925',
                                          'bytes=1048699-2097274', f'bytes={n}-'])
         self.assertEqual(sleeps, [1])                     # the ask after the first 200, and nothing else
-        self.assertEqual(self.noted(), [('samples_match', n)])
+        notes = self.noted()
+        self.assertEqual(notes[0], ('samples_match', n))
+        self.assertEqual([r for r, _ in notes[1:]], ['samples_match'] * (len(notes) - 1))   # the reason survives every later checkpoint
+
+    def test_the_recovery_reason_survives_the_next_accepted_range(self):
+        """After samples_match is noted, the first accepted range rewrites the .json (bytes_done moves). The reason for
+        the recovery must still be in the on-disk checkpoint at that moment, not just in the ladder's last write (#208
+        review: _fetch replaces the metadata before it reads the response body)."""
+        n = len(self.partial)
+        self.files.ignore_once[NAME] = 2
+        d = self.dl()
+        self.seed(d)
+        on_disk_after_first_new_bytes = []
+        sleeps, self.saved = [], []
+        d.control.sleep = sleeps.append
+        real = download._save_meta
+
+        def watched(path, meta):
+            real(path, meta)
+            if meta.get('bytes_done', 0) > n and not on_disk_after_first_new_bytes:
+                # the first checkpoint written after new bytes arrived on the resumed range: read it as it sits on disk
+                on_disk_after_first_new_bytes.append(json.loads(Path(path).read_text()))
+
+        with quiet_waits(), mock.patch.object(download, '_save_meta', watched):
+            self.result = d.run()
+
+        self.assertEqual(on_disk_after_first_new_bytes[0].get('recovery'), 'samples_match',
+                         'the checkpoint on disk lost the recovery reason when _fetch rewrote it')
+        self.assertGreater(on_disk_after_first_new_bytes[0]['bytes_done'], n)   # new bytes had arrived
 
     def test_a_sampled_stretch_that_differs_starts_over(self):
         """The server's copy is not the one the bytes here came from: the file starts over, and the copy the server has now
@@ -111,7 +139,8 @@ class Recovery(fixture.Base):
         self.assertEqual(log[2], 'bytes=0-1048575')                          # a stretch of what is here, compared
         self.assertEqual(log[3:], [None])                                    # then the whole file, from 0
         self.assertEqual(sleeps, [1])
-        self.assertEqual(self.noted(), [('samples_differ', 0)])
+        self.assertEqual([r for r, _ in self.noted()], ['samples_differ'])   # the ladder's note
+        self.assertEqual(self.noted()[-1][1], 0)                             # recorded at the restart point
 
     def test_a_sample_answered_with_the_whole_file_keeps_the_part(self):
         """The sample itself gets a 200: that says nothing about the bytes here, so they stay, and after a backoff the range
@@ -124,7 +153,10 @@ class Recovery(fixture.Base):
         self.assertEqual(Path(self.result).read_bytes(), self.payload)
         self.assertEqual(self.ranges(), [f'bytes={n}-', f'bytes={n}-', 'bytes=0-1048575', f'bytes={n}-'])
         self.assertEqual(sleeps, [1, 0])                   # the hiccup ask, then one round with a backoff
-        self.assertEqual(self.noted(), [('samples_unknown', n)])
+        notes = self.noted()
+        self.assertTrue(notes, 'the ladder should have written at least one note')
+        self.assertEqual(notes[0], ('samples_unknown', n))
+        self.assertEqual({r for r, _ in notes}, {'samples_unknown'})   # every checkpoint keeps the current recovery state
 
     def test_a_server_that_keeps_ignoring_ranges_starts_over_and_says_so(self):
         """Every answer is the whole file, samples included: after RECOVERY_TRIES rounds the file starts over. The asking is
@@ -138,7 +170,12 @@ class Recovery(fixture.Base):
         self.assertEqual(sum(1 for r in log if r is not None), 2 + 2 * download.RECOVERY_TRIES)   # nothing more was asked
         self.assertEqual(log[-1], None)                                            # the fresh start, from byte 0
         self.assertEqual(sleeps, [1] + [0] * download.RECOVERY_TRIES)
-        self.assertEqual(self.noted(), [('samples_unknown', len(self.partial))] * download.RECOVERY_TRIES + [('range_ignored', 0)])
+        seen = []
+        for r_, _ in self.noted():
+            if not seen or seen[-1] != r_:
+                seen.append(r_)
+        self.assertEqual(seen, ['samples_unknown', 'range_ignored'])   # three unknown rounds, then the declared restart
+        self.assertEqual([b for _, b in self.noted()][-1], 0)          # the fresh partial starts at 0
 
     def test_a_fresh_download_from_a_server_that_ignores_ranges_finishes(self):
         """Nothing to resume, so no Range is asked for, and the whole file comes in one answer even though the server would

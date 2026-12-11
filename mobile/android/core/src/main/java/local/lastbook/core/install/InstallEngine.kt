@@ -297,8 +297,6 @@ class InstallEngine(
                 if (f.isFile && !d.exists()) { d.parentFile?.mkdirs(); f.renameTo(d) }
             }
         }
-        paths.root = target
-        library.locate()
     }
 
     private fun installMap(zipFile: File, stateId: String, targetRoot: File, work: File) {
@@ -335,7 +333,6 @@ class InstallEngine(
         // Remove the SQLite side files of the map being replaced.
         root.resolve("derived/geo").listFiles()?.filter { it.name.endsWith(".sqlite-wal") || it.name.endsWith(".sqlite-shm") }?.forEach { it.delete() }
         tmp.deleteRecursively()
-        library.locate()
     }
 
     private fun installAddresses(zipFile: File, stateId: String, targetRoot: File, work: File) {

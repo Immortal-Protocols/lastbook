@@ -190,6 +190,121 @@ class StorageSwitchTest {
         assertTrue(catalogText.contains("Internal Fixture Guide"))
     }
 
+    @Test
+    fun twoItemInstallLatePauseKeepsOriginalFolderAndCompletionReopensDestination() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val work = LastbookCore.paths.workDir(internalRoot)
+        val downloads = File(work, "downloads").apply { mkdirs() }
+
+        val packZip = File(downloads, "fixture-small.zip")
+        writeFixturePackZip(packZip, title = "Internal Fixture Guide", packName = "small")
+        val mapZip = File(downloads, "fixture-map-RI.zip")
+        writeFixtureMapZip(mapZip, stateId = "RI")
+
+        val catalogJson = JSONObject(
+            mapOf(
+                "version" to 1,
+                "packs" to listOf(
+                    mapOf(
+                        "id" to "small",
+                        "title" to "Small",
+                        "installed_bytes" to packZip.length() * 2,
+                        "available" to true,
+                        "files" to listOf(
+                            mapOf(
+                                "name" to packZip.name,
+                                "url" to "https://downloads.lastbook.org/${packZip.name}",
+                                "size" to packZip.length(),
+                                "sha256" to sha256(packZip),
+                                "kind" to "zip",
+                            ),
+                        ),
+                    ),
+                ),
+                "maps" to listOf(
+                    mapOf(
+                        "id" to "RI",
+                        "title" to "Rhode Island",
+                        "installed_bytes" to mapZip.length() * 2,
+                        "available" to true,
+                        "files" to listOf(
+                            mapOf(
+                                "name" to mapZip.name,
+                                "url" to "https://downloads.lastbook.org/${mapZip.name}",
+                                "size" to mapZip.length(),
+                                "sha256" to sha256(mapZip),
+                                "kind" to "zip",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ).toString()
+
+        val engine = InstallEngine(context, LastbookCore.paths, LastbookCore.library, InstallCatalog.parse(catalogJson))
+
+        // Two-item plan targeting empty Internal app storage: both pack and map are TO_DOWNLOAD.
+        val initialPlan = engine.plan("small", "RI", false, null, targetRoot = internalRoot)
+        assertEquals(internalRoot.absolutePath, initialPlan.targetRoot?.absolutePath)
+        assertEquals(ItemState.TO_DOWNLOAD, initialPlan.items.first { it.key == "pack:small" }.state)
+        assertEquals(ItemState.TO_DOWNLOAD, initialPlan.items.first { it.key == "map:RI" }.state)
+
+        // Pause/cancel right after the pack is placed into Internal, while the RI map is still pending.
+        var pauseAfterPack = false
+        var paused = false
+        try {
+            engine.run(
+                initialPlan,
+                onProgress = { pr ->
+                    if (pr.itemKey == "pack:small" && pr.state == ItemState.DONE) {
+                        pauseAfterPack = true
+                    }
+                },
+                isCancelled = { pauseAfterPack },
+            )
+        } catch (_: CancellationException) {
+            paused = true
+        }
+        assertTrue(paused)
+
+        // The pack has been placed in Internal, while the RI map is still pending.
+        assertTrue(Library.looksLikeLibrary(internalRoot))
+        assertFalse(File(internalRoot, "map-set.json").isFile)
+
+        // Active folder must still be External, both in-process and on a fresh cold reopen.
+        assertEquals(externalRoot.absolutePath, LastbookCore.paths.root.absolutePath)
+        assertEquals(externalRoot.absolutePath, LastbookCore.library.root?.absolutePath)
+        val pausedColdPaths = LastbookPaths(context)
+        val pausedColdLibrary = Library(pausedColdPaths)
+        assertTrue(pausedColdLibrary.locate())
+        assertEquals(externalRoot.absolutePath, pausedColdPaths.root.absolutePath)
+        assertEquals(externalRoot.absolutePath, pausedColdLibrary.root?.absolutePath)
+        assertTrue(File(pausedColdLibrary.root, "library-data/catalog.json").readText().contains("External Fixture Guide"))
+
+        // Re-planning against Internal skips the already-placed pack and completes the pending RI map.
+        val resumePlan = engine.plan("small", "RI", false, null, targetRoot = internalRoot)
+        assertEquals(ItemState.INSTALLED, resumePlan.items.first { it.key == "pack:small" }.state)
+        assertEquals(ItemState.TO_DOWNLOAD, resumePlan.items.first { it.key == "map:RI" }.state)
+
+        engine.run(resumePlan, onProgress = {}, isCancelled = { false })
+
+        // Once the full plan completes, active folder switches to Internal with both pack and RI map.
+        assertEquals(internalRoot.absolutePath, LastbookCore.paths.root.absolutePath)
+        assertEquals(internalRoot.absolutePath, LastbookCore.library.root?.absolutePath)
+        assertEquals("RI", engine.installedMap(internalRoot))
+        assertTrue(File(internalRoot, "derived/geo/RI.sqlite").isFile)
+
+        // Cold reopen opens Internal app storage even though External app storage still exists.
+        assertTrue(Library.looksLikeLibrary(externalRoot))
+        val completedColdPaths = LastbookPaths(context)
+        val completedColdLibrary = Library(completedColdPaths)
+        assertTrue(completedColdLibrary.locate())
+        assertEquals(internalRoot.absolutePath, completedColdPaths.root.absolutePath)
+        assertEquals(internalRoot.absolutePath, completedColdLibrary.root?.absolutePath)
+        assertEquals("RI", engine.installedMap(completedColdLibrary.root))
+        assertTrue(File(completedColdLibrary.root, "library-data/catalog.json").readText().contains("Internal Fixture Guide"))
+    }
+
     private fun seedFixtureLibrary(root: File, title: String, packName: String) {
         File(root, "library-data/pages").mkdirs()
         File(root, "pack.json").writeText(JSONObject(mapOf("name" to packName, "size" to packName, "map" to "base")).toString())
@@ -229,6 +344,24 @@ class StorageSwitchTest {
             add("LastbookData/pack.json", packJson)
             add("LastbookData/library-data/catalog.json", catalog)
             add("LastbookData/library-data/pages/internal-guide.html", html)
+        }
+    }
+
+    private fun writeFixtureMapZip(zipFile: File, stateId: String) {
+        val mapSet = JSONObject(
+            mapOf(
+                "name" to stateId,
+                "files" to mapOf("derived/geo/$stateId.sqlite" to "fixture"),
+            ),
+        ).toString()
+        ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
+            fun add(name: String, content: ByteArray) {
+                zos.putNextEntry(ZipEntry(name))
+                zos.write(content)
+                zos.closeEntry()
+            }
+            add("LastbookData/map-set.json", mapSet.toByteArray(Charsets.UTF_8))
+            add("LastbookData/derived/geo/$stateId.sqlite", "SQLite fixture".toByteArray(Charsets.UTF_8))
         }
     }
 

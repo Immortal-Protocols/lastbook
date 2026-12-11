@@ -186,7 +186,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
         ProgressScreen(
             plan = plan, progress = progress, paused = paused,
             onPause = { paused = true },
-            onResume = { paused = false; error = null; val p = plan ?: buildPlan(); val destRoot = p.targetRoot ?: targetRoot; running = true; InstallService.start(context); scope.launch {
+            onResume = { paused = false; error = null; val p = buildPlan(); val destRoot = p.targetRoot ?: targetRoot; running = true; InstallService.start(context); scope.launch {
                 try {
                     LastbookCore.installer.run(p, { progress = it; if (paused) throw kotlinx.coroutines.CancellationException("paused") }, isCancelled = { paused })
                     if (customUri != null) {

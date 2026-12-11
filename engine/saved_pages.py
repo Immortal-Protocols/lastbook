@@ -54,6 +54,7 @@ _BASE_URL = re.compile(rb"""\bdata-base-url=["']([^"']*)["']""", re.I)
 _HREF = re.compile(rb"""\bhref=["']([^"']+)["']""", re.I)
 _TRACK = re.compile(rb'<track\b[^>]*>', re.I)
 _TRACK_SRC = re.compile(rb"""\bsrc=["']([^"'>]+\.vtt)["']""", re.I)
+_TRACK_SRC = re.compile(rb"""\bsrc=["']([^"'>]+\.vtt)["']""", re.I)
 _TAG = re.compile(r'<[^>]+>')
 # A saved spreadsheet whose rows name their cells and hold nothing. The largest page in the library is 99.7% these: a million table rows, which no web view can lay out
 # within its memory limit, around 150 KB of real content.
@@ -63,6 +64,89 @@ MAX_TAG = 64 * 1024     # no real tag is this long. One that is gets left as it 
 _LINK = re.compile(rb'<link\b[^>]*>', re.I)
 _HINT_REL = re.compile(rb"""\brel\s*=\s*(?:"[^"]*|'[^']*|[^\s>]+)""", re.I)
 _HINT = re.compile(rb'preconnect|dns-prefetch|prefetch|prerender', re.I)
+
+def _transcript_anchor(data, upto):
+    """Byte offset to place the transcript box so it lands outside every player,
+    and the name of the player that owned the captions: the first <track> with a
+    .vtt src that sits inside a <video> or <audio> element is the page's captions,
+    and the box goes after the close of the outermost player holding it. A small
+    structural scanner reads the page the way a browser would: quoted attribute
+    values, comments and <script>/<style> raw text cannot end a tag or hold a
+    player, which is what moved the box into <!DOCTYPE> before (#567). Returns
+    (offset, name); offset is None when the page has no player-held .vtt track."""
+    n = len(data)
+    i = 0
+    stack = []                  # open players: (name, tag_open_offset)
+    track_seen = False          # a .vtt <track> sits inside the current outermost player
+    owner_name = None
+    while i < n:
+        lt = data.find(b'<', i)
+        if lt < 0 or lt >= upto:
+            break
+        if data.startswith(b'<!--', lt):
+            end = data.find(b'-->', lt + 4)
+            i = n if end < 0 else end + 3
+            continue
+        if data.startswith(b'<!', lt) or data.startswith(b'<?', lt):
+            end = data.find(b'>', lt + 2)
+            i = n if end < 0 else end + 1
+            continue
+        # read one tag: name, then to its real '>' with quoted values intact
+        j = lt + 1
+        closing = data[j:j+1] == b'/'
+        if closing:
+            j += 1
+        name = b''
+        while j < n and (data[j:j+1].isalnum() or data[j:j+1] in b'-:'):
+            name += data[j:j+1]
+            j += 1
+        if not name:
+            i = lt + 1
+            continue
+        lname = name.lower()
+        k = j
+        quote = None
+        while k < n:
+            c = data[k:k+1]
+            if quote:
+                if c == quote:
+                    quote = None
+            elif c in (b'"', b"'"):
+                quote = c
+            elif c == b'>':
+                break
+            k += 1
+        if k >= n:                  # the page ends mid-markup
+            break
+        if lname in (b'script', b'style') and not closing:
+            closer = b'</' + lname + b'>'
+            end = data.find(closer, k)
+            i = n if end < 0 else end + len(closer)
+            continue
+        if lname in (b'video', b'audio'):
+            if closing:
+                if stack and stack[-1][0] == lname:
+                    stack.pop()
+                    if track_seen and not stack:
+                        return k + 1, owner_name    # the outermost owner closed: the box goes here
+            else:
+                if track_seen and not stack:
+                    pass                            # a player after the captions is not an owner
+                else:
+                    stack.append((lname, lt))
+            i = k + 1
+            continue
+        if lname == b'track' and not closing and stack and not track_seen:
+            src = _TRACK_SRC.search(data[lt:k])
+            if src:
+                track_seen = True
+                owner_name = stack[-1][0]
+        i = k + 1
+    if track_seen:
+        return n, owner_name                    # the outermost owner never closed: the end of the page is outside it
+    return None, None
+
+
 
 
 def _no_hint(m):
@@ -429,9 +513,13 @@ def rewrite(data, read_local=None):
     vtt = read_local(track.group(1).decode('utf-8', 'replace')) if track and read_local else None
     if vtt:
         block = b'<details class="lb-transcript" open><summary>Transcript</summary><p>' + html.escape(transcript_text(vtt)).encode() + b'</p></details>'
-        i = data.find(b'video-tab-content-section')
-        i = data.find(b'>', i) + 1 if i >= 0 else data.find(b'</video>') + 8
-        data = data[:i] + block + data[i:]
+        anchor, _owner = _transcript_anchor(data, end)
+        if anchor is None:
+            anchor = data.find(b'video-tab-content-section')
+            anchor = data.find(b'>', anchor) + 1 if anchor >= 0 else data.find(b'</video>') + 8
+        if anchor < 0:
+            anchor = len(data)
+        data = data[:anchor] + block + data[anchor:]
     end = _upto(data)
     m = _HEAD.search(data, 0, end) or _DOCTYPE.search(data, 0, end)
     i = m.end() if m else 0

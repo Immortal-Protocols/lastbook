@@ -5,11 +5,16 @@
     straight to the host named, or nowhere.
   - A redirect is followed only to another allowed address, at most MAX_REDIRECTS times.
   - Resuming uses HTTP Range on the ETag saved beside the partial file. R2 ignores If-Range (it answers 206 whatever the ETag),
-    so the check is made here: a 200 instead, or another total size, starts that file over. Another ETag on the 206 with
-    the same total size does not by itself: a copy uploaded again has a new ETag and the same bytes. SAMPLES stretches of
-    what is on disk are fetched again and compared; if they are the server's, the download carries on under the new ETag
-    (the SHA-256 at the end still judges the whole file), and only if they are not does the file start over.
+    so the check is made here: another total size starts that file over, and a 200 to a Range is asked about once more before
+    the same check. Another ETag on the 206 with the same total size does not by itself: a copy uploaded again has a new ETag
+    and the same bytes. SAMPLES stretches of what is on disk are fetched again and compared; if they are the server's, the
+    download carries on under the new ETag (the SHA-256 at the end still judges the whole file), and only if they are not does
+    the file start over.
     (Not If-Match: on a redirect chain the first host's ETag is not the file's, so it would refuse every resume.)
+  - A second 200 to a Range in a row is looked at the same way before anything is thrown away: SAMPLES stretches of the bytes
+    already here are compared with the server's, and when they match the partial stays and the download carries on from it.
+    A sample that itself gets the whole file says nothing either way, so it is asked again a few times with a backoff; after
+    RECOVERY_TRIES rounds, or when a sampled stretch differs, the file starts over, and the .json records which path was taken.
   - The SHA-256 is computed while the bytes arrive. After a resume the bytes already on disk are read once to rebuild it.
   - A file of PARALLEL_MIN or more comes over CONNECTIONS connections at once, each asking for one PIECE with a closed Range
     (bytes=a-b). Pieces are handed out in order and at most AHEAD pieces past the first unfinished one, so the finished part
@@ -61,6 +66,8 @@ PIECE = 16 * 2 ** 20                # bytes asked for in one Range
 AHEAD = 2 * CONNECTIONS             # pieces handed out past the first unfinished one: the most the .part runs ahead of bytes_done
 SAMPLES = 3                         # stretches of a partial file compared with the server's when its ETag changed: start, middle, end
 SAMPLE = 1024 * 1024                # bytes in each
+RECOVERY_TRIES = 3                  # rounds of samples and asks after a second 200 to a Range, before the bytes here are given up
+RECOVERY_BACKOFF = (0.5, 1, 2)      # seconds before each of those rounds, while the range is asked for again
 
 
 class Stopped(Exception):
@@ -441,12 +448,13 @@ class Download:
             h, start, etag = self._run_parallel(h, start, etag, ctx)
         tries = busy = waited = 0       # broken connections, busy answers, and seconds waited on them, with no progress
         ignored_once = False            # a 200 to a Range already asked about since the last progress
+        recovery = 0                    # rounds of looking at the bytes here after a second 200 to a Range, since the last progress
         while start < self.size:
             self.control.check()
             try:
                 got = self._fetch(start, etag, h, ctx)
                 start, etag = got
-                tries = busy = waited = 0
+                tries = busy = waited = recovery = 0
                 ignored_once = False
             except Stopped:
                 raise
@@ -458,15 +466,37 @@ class Download:
                     print(f'setup: the server sent the whole of {os.path.basename(self.dest)} to a resume; asking again', flush=True)
                     self.control.sleep(1)
                     continue
-                print(f'setup: the file on the server changed or ignores Range; starting {os.path.basename(self.dest)} over', flush=True)
-                with open(self.part, 'r+b') as f:
-                    f.truncate(0)
-                h, start, etag = hashlib.sha256(), 0, None
+                if r.whole:
+                    # A second 200 in a row: the server is ignoring Range, or its copy changed. Look at the bytes already
+                    # here before giving up on them, since starting a large file over is the costlier mistake (#208).
+                    if recovery >= RECOVERY_TRIES:
+                        print(f'setup: the server keeps sending the whole of {os.path.basename(self.dest)} to a resume; starting it over', flush=True)
+                        h, start, etag, recovery = hashlib.sha256(), 0, None, 0
+                        self._restart_over('range_ignored')
+                        continue
+                    verdict = self._bytes_here(start, ctx)
+                    if verdict == 'different':
+                        print(f'setup: the bytes here are not the server\'s; starting {os.path.basename(self.dest)} over', flush=True)
+                        h, start, etag, recovery = hashlib.sha256(), 0, None, 0
+                        self._restart_over('samples_differ')
+                        continue
+                    recovery += 1
+                    if verdict == 'same':       # they are the server's: the partial stays, and the rest is asked for again
+                        print(f'setup: the server sent the whole of {os.path.basename(self.dest)} again, and the bytes here are the server\'s; carrying on from {start}', flush=True)
+                        self._note_recovery('samples_match', start)
+                        continue
+                    print(f'setup: could not tell whether the bytes at {start} of {os.path.basename(self.dest)} are the server\'s; asking again', flush=True)
+                    self._note_recovery('samples_unknown', start)
+                    self.control.sleep(RECOVERY_BACKOFF[min(recovery - 1, len(RECOVERY_BACKOFF) - 1)])
+                    continue
+                print(f'setup: the file on the server changed; starting {os.path.basename(self.dest)} over', flush=True)
+                h, start, etag, recovery = hashlib.sha256(), 0, None, 0
+                self._restart_over('changed')
                 continue
             except _Busy as b:
                 now = self.done_bytes()
                 if now > start:
-                    tries = busy = waited = 0
+                    tries = busy = waited = recovery = 0
                     ignored_once = False
                 start = now
                 etag = _load_meta(self.meta).get('etag') or etag
@@ -489,7 +519,7 @@ class Download:
                     # The OS may have written a prefix before raising. Rebuild the hash from those actual bytes.
                     h, now = self._rehash(now)
                 if now > start:
-                    tries = busy = waited = 0
+                    tries = busy = waited = recovery = 0
                     ignored_once = False
                 else:
                     tries += 1
@@ -584,6 +614,8 @@ class Download:
                     if r.status >= 400:
                         raise Failed('network', f'The download server refused the file (HTTP {r.status}).')
                     cr = _content_range(r.getheader('Content-Range'))
+                    if r.status == 200:
+                        raise _IgnoredRange(f'HTTP 200 to a check of the bytes at {a}')
                     if r.status != 206 or not cr or cr[0] != a:
                         raise OSError(f'HTTP {r.status} to a check of the bytes at {a}')
                     if cr[1] != self.size:
@@ -604,6 +636,31 @@ class Download:
                     except OSError:
                         pass
         return True
+
+    def _bytes_here(self, n, ctx):
+        """'same', 'different' or 'unknown': SAMPLES stretches of the first n bytes on disk against the server's, for the
+        ladder above. 'unknown' when a sample itself was answered with the whole file, or could not be had at all: neither
+        says anything about the bytes, and the caller asks again."""
+        try:
+            return 'same' if self._same_bytes(n, ctx) else 'different'
+        except _IgnoredRange:
+            return 'unknown'
+        except (_Busy, OSError, http.client.HTTPException, ValueError):
+            return 'unknown'
+
+    def _note_recovery(self, how, bytes_done):
+        """Records in the .json which path the recovery ladder took, and how many bytes it kept (#208), so a restart is
+        never silent for the next resume, or for anyone looking at the file."""
+        meta = _load_meta(self.meta)
+        meta.update({'url': self.url, 'size': self.size, 'sha256': self.sha256, 'bytes_done': bytes_done, 'recovery': how})
+        _save_meta(self.meta, meta)
+
+    def _restart_over(self, why):
+        """Empties the .part, after recording in the .json why the bytes here were given up: 'samples_differ' when they
+        are not the server's, 'range_ignored' when the server would not send the rest of them, 'changed' when the file did."""
+        with open(self.part, 'r+b') as f:
+            f.truncate(0)
+        self._note_recovery(why, 0)
 
     # ------------------------------------------------------------------------------------------ several connections --
     def _run_parallel(self, h, start, etag, ctx):
@@ -925,6 +982,11 @@ class _Restart(Exception):
         super().__init__('restart')
         self.etag, self.whole = etag, whole
         self.h, self.start = None, 0
+
+
+class _IgnoredRange(OSError):
+    """A check of the bytes on disk was answered with the whole file: the server is ignoring Range again, which says
+    nothing about whether those bytes are its own."""
 
 
 class _Busy(Exception):

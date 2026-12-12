@@ -86,7 +86,7 @@ class Map(ux_harness.LibraryTest):
         expect(page.locator('#mstatus')).not_to_contain_text(OUTSIDE)
 
     def test_the_first_tiles_ask_for_the_map_the_info_names(self):
-        """After a switch of maps and a reload, tiles cached for the previous map must not be reused: each asks by version."""
+        """The first tiles wait for the map version on a fresh page."""
         page = self.open()
         asked = []
         page.on('request', lambda r: ('/api/map/tile/' in r.url or '/api/map/crops/' in r.url) and asked.append(r.url))
@@ -102,6 +102,64 @@ class Map(ux_harness.LibraryTest):
         page.wait_for_timeout(500)
         self.assertTrue([u for u in asked if '/api/map/tile/' in u] and [u for u in asked if '/api/map/crops/' in u], asked)
         self.assertEqual([u for u in asked if '?v=n1' not in u], [])
+
+    def test_all_installed_maps_are_listed_and_tiles_use_the_union_version(self):
+        page = self.open()
+        page.route('**/api/maps', lambda r: r.fulfill(json={
+            'ok': True, 'maps': [{'name': 'KS', 'label': 'Kansas'}, {'name': 'MO', 'label': 'Missouri'}]}))
+        page.route('**/api/map/info', lambda r: r.fulfill(json={**BASE_ONLY, 'version': 'maps-KS-MO'}))
+        page.route('**/api/map/tile/**', lambda r: r.fulfill(json={'z': 8, 'layers': {}}))
+        page.route('**/api/map/crops/**', lambda r: r.fulfill(status=204))
+        with page.expect_request('**/api/map/tile/**') as street, page.expect_request('**/api/map/crops/**') as crops:
+            page.evaluate('location.hash = "#/map?lat=39.1&lon=-94.6&z=8"')
+        expect(page.locator('#maplist')).to_contain_text('Detailed maps: Kansas, Missouri')
+        expect(page.locator('input[name=mapact]')).to_have_count(0)
+        self.assertTrue(street.value.url.endswith('?v=maps-KS-MO'), street.value.url)
+        self.assertTrue(crops.value.url.endswith('?v=maps-KS-MO'), crops.value.url)
+
+    def test_visible_tiles_stay_while_a_routine_refresh_loads(self):
+        page = self.open(storage={'sg.mapStyle': {'relief': False, 'contours': False, 'crops': False}})
+        page.clock.install()
+        info = {**BASE_ONLY, 'version': 'v1', 'national': {'state': 'building', 'features': 100}}
+        page.route('**/api/maps', lambda r: r.fulfill(json={
+            'ok': True, 'maps': [{'name': 'KS', 'label': 'Kansas'}, {'name': 'MO', 'label': 'Missouri'}]}))
+        page.route('**/api/map/info', lambda r: r.fulfill(json=info))
+        held, asked = [], []
+        holding = True
+
+        def tile(route):
+            asked.append(route.request.url)
+            if holding and '?v=v2' in route.request.url:
+                held.append(route)
+                return
+            cls = 'park' if '?v=v1' in route.request.url else 'beach'
+            route.fulfill(json={'z': 8, 'layers': {'land': [
+                [cls, '', [[0, 0, 512, 0, 512, 512, 0, 512]]]]}})
+
+        page.route('**/api/map/tile/**', tile)
+        self.addCleanup(page.unroute_all, behavior='ignoreErrors')
+        pixel = """() => {
+            const c = document.getElementById('mapc');
+            return Array.from(c.getContext('2d').getImageData(c.width / 2 + 30, c.height / 2 + 30, 1, 1).data);
+        }"""
+        page.evaluate('location.hash = "#/map?lat=39.1&lon=-94.6&z=8"')
+        expect(page.locator('#maplist')).to_contain_text('Detailed maps: Kansas, Missouri')
+        page.wait_for_function(f'({pixel})().join() === "207,231,194,255"')   # the v1 park is drawn
+        info['version'] = 'v2'
+        with page.expect_request('**/api/map/tile/**?v=v2'):
+            page.clock.fast_forward(60000)
+        page.wait_for_timeout(750)
+        try:
+            self.assertTrue(held, 'replacement tiles are held')
+            self.assertEqual(page.evaluate(pixel), [207, 231, 194, 255],
+                             'visible detail disappeared while replacement tiles were loading')
+        finally:
+            holding = False
+            for route in held:
+                route.fulfill(json={'z': 8, 'layers': {'land': [
+                    ['beach', '', [[0, 0, 512, 0, 512, 512, 0, 512]]]]}})
+        self.assertTrue(any('?v=v2' in url for url in asked), asked)
+        page.wait_for_function(f'({pixel})().join() === "244,231,182,255"')   # the v2 beach replaces it
 
     def test_the_map_draws_when_its_details_stall_and_asks_again_by_version(self):
         page = self.open()

@@ -171,6 +171,12 @@ with the same result for the person. Either way, an upgrade (for example Small t
 
 ## State maps (added 2026-11-12)
 
+Current multi-map behaviour: drawing and search use every installed map. Adding a map keeps the other installed maps.
+`POST /api/setup/activate-map` still sets the registry's `active` map as the default for operations that need one map,
+such as server helpers called with `name=None`. It does not limit drawing or search. The storage format stays as in
+#516: `derived/geo/maps.json` has `active` and `maps`, including legacy flat entries with `"flat": true`.
+The replacement flow below describes the earlier single-state setup, not the current multi-map flow.
+
 The owner wants setup to offer one US state's detailed map with any library: local streets, buildings, terrain,
 crops and the resource layers (water points, help points, atlas), built by `packaging/build_packs.py map <ST>`
 (rules in `derived/packs/pack-spec.json` → `map_sets.state`). A state map set is self-contained: it is the base map

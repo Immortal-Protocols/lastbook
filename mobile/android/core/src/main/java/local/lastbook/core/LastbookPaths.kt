@@ -19,8 +19,11 @@ class LastbookPaths(private val context: Context) {
     val internalRoot: File
         get() = File(context.filesDir, "LastbookData")
 
+    val savedRoot: File?
+        get() = settingsFile.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }?.let(::File)
+
     var root: File
-        get() = settingsFile.takeIf { it.isFile }?.readText()?.trim()?.takeIf { it.isNotEmpty() }?.let(::File) ?: defaultRoot
+        get() = savedRoot ?: defaultRoot
         set(value) {
             settingsFile.parentFile?.mkdirs()
             settingsFile.writeText(value.absolutePath)
@@ -40,7 +43,13 @@ class LastbookPaths(private val context: Context) {
         val f = installJobFile
         if (!f.isFile) return false
         return runCatching {
-            JSONObject(f.readText()).optBoolean("firstInstall", true)
+            val job = JSONObject(f.readText())
+            if (job.has("firstInstall")) {
+                job.optBoolean("firstInstall", false)
+            } else {
+                val active = savedRoot
+                active == null || !Library.looksLikeLibrary(active)
+            }
         }.getOrDefault(false)
     }
 }

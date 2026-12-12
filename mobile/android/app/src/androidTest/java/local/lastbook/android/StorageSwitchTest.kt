@@ -343,6 +343,60 @@ class StorageSwitchTest {
     }
 
     @Test
+    fun legacyPendingJobWithoutFirstInstallFlagKeepsSavedActiveLibraryOpen() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        // Simulate a pending pre-flag storage switch (External -> Internal) where the new pack landed in Internal,
+        // External is still the valid saved active folder in library-path.txt, and install-job.json omits firstInstall.
+        seedFixtureLibrary(internalRoot, title = "Internal Pending Pack", packName = "small")
+        installJobFile.parentFile?.mkdirs()
+        installJobFile.writeText(
+            JSONObject(
+                mapOf(
+                    "pack" to "small",
+                    "state" to "RI",
+                    "model" to "",
+                    "ai" to false,
+                    "target" to internalRoot.absolutePath,
+                ),
+            ).toString(),
+        )
+
+        assertFalse(JSONObject(installJobFile.readText()).has("firstInstall"))
+        assertEquals(externalRoot.absolutePath, LastbookCore.paths.savedRoot?.absolutePath)
+        assertFalse(LastbookCore.paths.hasPendingFirstInstall())
+
+        composeRule.setContent {
+            LastbookTheme {
+                LastbookRoot()
+            }
+        }
+        composeRule.onNodeWithText("Watch it done — practical how-tos first").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Resume install").assertCountEquals(0)
+        assertEquals(externalRoot.absolutePath, LastbookCore.library.root?.absolutePath)
+
+        // Reverse direction (saved active folder is Internal, legacy job omits firstInstall): still keeps Internal open.
+        LastbookCore.paths.root = internalRoot
+        installJobFile.writeText(
+            JSONObject(
+                mapOf(
+                    "pack" to "small",
+                    "state" to "RI",
+                    "model" to "",
+                    "ai" to false,
+                    "target" to externalRoot.absolutePath,
+                ),
+            ).toString(),
+        )
+        val coldPaths = LastbookPaths(context)
+        val coldLibrary = Library(coldPaths)
+        assertFalse(coldPaths.hasPendingFirstInstall())
+        assertTrue(coldLibrary.locate())
+        assertEquals(internalRoot.absolutePath, coldPaths.savedRoot?.absolutePath)
+        assertEquals(internalRoot.absolutePath, coldLibrary.root?.absolutePath)
+    }
+
+    @Test
     fun firstInstallInterruptedAfterPackInInternalKeepsResumeInstallReachableAndOnlyMapRemains() {
         verifyFirstInstallInterruptedAfterPack(targetRoot = internalRoot, fixtureTitle = "Internal First Install Guide")
     }

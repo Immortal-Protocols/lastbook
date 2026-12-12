@@ -601,8 +601,10 @@ class Downloads(Base):
         self.assertEqual(json.loads(Path(d.meta).read_text())['etag'], '"old"')   # so the next try checks again
 
     def test_server_ignores_range(self):
-        """A 200 with the whole file to a resume (seen on downloads.lastbook.org for minutes after an upload): after one more ask,
-        the .part is emptied, the hash and the progress start from 0, and nothing is appended."""
+        """A 200 with the whole file to a resume (seen on downloads.lastbook.org for minutes after an upload): asked about once
+        more, then the bytes here are sampled against the server. Every sample is the whole file too, which tells nothing,
+        so the range is asked for again RECOVERY_TRIES times; then the .part is emptied, the hash and the progress start
+        from 0, and nothing is appended."""
         self.files.cut_after['model.gguf'] = [500_000]
         self.files.ignore_range.add('model.gguf')
         seen, sizes = [], []
@@ -613,10 +615,13 @@ class Downloads(Base):
         def watched(self_, start, etag, h, ctx):
             sizes.append(('fetch from', start, os.path.getsize(self_.part)))
             return real(self_, start, etag, h, ctx)
-        with fast_backoff(), mock.patch.object(download.Download, '_fetch', watched):
+        with fast_backoff(), mock.patch.object(download, 'RECOVERY_BACKOFF', (0,) * len(download.RECOVERY_BACKOFF)), \
+                mock.patch.object(download.Download, '_fetch', watched):
             p = d.run()
         self.assertEqual(Path(p).read_bytes(), self.model)
-        self.assertEqual([r for _, r, _ in self.files.log], [None, 'bytes=500000-', 'bytes=500000-', None])   # asked again once, then from 0
+        self.assertEqual([r for _, r, _ in self.files.log],
+                         [None, 'bytes=500000-', 'bytes=500000-']
+                         + ['bytes=0-499999', 'bytes=500000-'] * download.RECOVERY_TRIES + [None])   # nothing more was asked
         fetches = [x for x in sizes if isinstance(x, tuple)]
         self.assertEqual(fetches[-1], ('fetch from', 0, 0))              # the .part emptied before the fresh start
         restart = max(i for i, x in enumerate(seen) if x < 500_000)

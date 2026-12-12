@@ -117,6 +117,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     var progress by remember { mutableStateOf<InstallProgress?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(false) }
+    var hasPending by remember { mutableStateOf(LastbookCore.paths.hasPendingFirstInstall()) }
 
     val maps = remember { catalog.maps.sortedBy { it.title } }
     val stateTitle = maps.firstOrNull { it.id == stateId }?.title ?: "Choose your state"
@@ -150,7 +151,8 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
         }
         InstallService.start(context)
         LastbookCore.paths.installJobFile.writeText(JSONObject(mapOf(
-            "pack" to packId, "state" to stateId, "model" to (modelId ?: ""), "ai" to wantAI, "target" to destRoot.absolutePath
+            "pack" to packId, "state" to stateId, "model" to (modelId ?: ""), "ai" to wantAI,
+            "target" to destRoot.absolutePath, "firstInstall" to !manage
         )).toString())
         scope.launch {
             try {
@@ -163,6 +165,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                     if (Library.looksLikeLibrary(destRoot)) LastbookCore.paths.root = destRoot
                 }
                 LastbookCore.paths.installJobFile.delete()
+                hasPending = false
                 LastbookCore.reloadLibrary()
                 InstallService.stop(context)
                 running = false; done = true
@@ -178,8 +181,6 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
         }
     }
 
-    val hasPending = remember { LastbookCore.paths.installJobFile.isFile }
-
     BackHandler(enabled = manage && !running && progress == null) { onDone() }
 
     if (running || (progress != null && !done)) {
@@ -193,7 +194,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                         withContext(Dispatchers.IO) { copyCustomModel(context, customUri!!, customName!!, destRoot) }
                         if (Library.looksLikeLibrary(destRoot)) LastbookCore.paths.root = destRoot
                     }
-                    LastbookCore.paths.installJobFile.delete(); LastbookCore.reloadLibrary(); InstallService.stop(context); running = false; done = true
+                    LastbookCore.paths.installJobFile.delete(); hasPending = false; LastbookCore.reloadLibrary(); InstallService.stop(context); running = false; done = true
                 } catch (e: kotlinx.coroutines.CancellationException) { running = false; InstallService.stop(context) } catch (e: Exception) { running = false; InstallService.stop(context); error = e.message ?: "Install failed." }
             } },
             onCancel = {
@@ -201,6 +202,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                 running = false
                 progress = null
                 LastbookCore.paths.installJobFile.delete()
+                hasPending = false
                 InstallService.stop(context)
             },
             onDone = onDone,

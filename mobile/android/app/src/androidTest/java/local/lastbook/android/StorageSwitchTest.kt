@@ -13,6 +13,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
+import local.lastbook.android.ui.LastbookRoot
 import local.lastbook.android.ui.SetupScreen
 import local.lastbook.android.ui.theme.LastbookTheme
 import local.lastbook.core.LastbookCore
@@ -47,6 +48,8 @@ class StorageSwitchTest {
     private lateinit var internalRoot: File
     private lateinit var libraryPathFile: File
     private var previousLibraryPath: String? = null
+    private lateinit var installJobFile: File
+    private var previousInstallJob: String? = null
 
     @Before
     fun setUp() {
@@ -54,6 +57,9 @@ class StorageSwitchTest {
         internalRoot = LastbookCore.paths.internalRoot
         libraryPathFile = File(LastbookCore.paths.settingsDir, "library-path.txt")
         previousLibraryPath = libraryPathFile.takeIf { it.isFile }?.readText()
+        installJobFile = LastbookCore.paths.installJobFile
+        previousInstallJob = installJobFile.takeIf { it.isFile }?.readText()
+        installJobFile.delete()
 
         externalRoot.deleteRecursively()
         internalRoot.deleteRecursively()
@@ -77,6 +83,12 @@ class StorageSwitchTest {
             libraryPathFile.writeText(previousLibraryPath!!)
         } else {
             libraryPathFile.delete()
+        }
+        if (previousInstallJob != null) {
+            installJobFile.parentFile?.mkdirs()
+            installJobFile.writeText(previousInstallJob!!)
+        } else {
+            installJobFile.delete()
         }
         LastbookCore.reloadLibrary()
     }
@@ -249,6 +261,21 @@ class StorageSwitchTest {
         assertEquals(ItemState.TO_DOWNLOAD, initialPlan.items.first { it.key == "pack:small" }.state)
         assertEquals(ItemState.TO_DOWNLOAD, initialPlan.items.first { it.key == "map:RI" }.state)
 
+        // Existing-library switch records firstInstall = false in install-job.json.
+        installJobFile.parentFile?.mkdirs()
+        installJobFile.writeText(
+            JSONObject(
+                mapOf(
+                    "pack" to "small",
+                    "state" to "RI",
+                    "model" to "",
+                    "ai" to false,
+                    "target" to internalRoot.absolutePath,
+                    "firstInstall" to false,
+                ),
+            ).toString(),
+        )
+
         // Pause/cancel right after the pack is placed into Internal, while the RI map is still pending.
         var pauseAfterPack = false
         var paused = false
@@ -271,7 +298,8 @@ class StorageSwitchTest {
         assertTrue(Library.looksLikeLibrary(internalRoot))
         assertFalse(File(internalRoot, "map-set.json").isFile)
 
-        // Active folder must still be External, both in-process and on a fresh cold reopen.
+        // Active folder must still be External, both in-process and on a fresh cold reopen, and LastbookRoot stays in MainShell.
+        assertFalse(LastbookCore.paths.hasPendingFirstInstall())
         assertEquals(externalRoot.absolutePath, LastbookCore.paths.root.absolutePath)
         assertEquals(externalRoot.absolutePath, LastbookCore.library.root?.absolutePath)
         val pausedColdPaths = LastbookPaths(context)
@@ -281,12 +309,21 @@ class StorageSwitchTest {
         assertEquals(externalRoot.absolutePath, pausedColdLibrary.root?.absolutePath)
         assertTrue(File(pausedColdLibrary.root, "library-data/catalog.json").readText().contains("External Fixture Guide"))
 
+        composeRule.setContent {
+            LastbookTheme {
+                LastbookRoot()
+            }
+        }
+        composeRule.onNodeWithText("Watch it done — practical how-tos first").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Resume install").assertCountEquals(0)
+
         // Re-planning against Internal skips the already-placed pack and completes the pending RI map.
         val resumePlan = engine.plan("small", "RI", false, null, targetRoot = internalRoot)
         assertEquals(ItemState.INSTALLED, resumePlan.items.first { it.key == "pack:small" }.state)
         assertEquals(ItemState.TO_DOWNLOAD, resumePlan.items.first { it.key == "map:RI" }.state)
 
         engine.run(resumePlan, onProgress = {}, isCancelled = { false })
+        installJobFile.delete()
 
         // Once the full plan completes, active folder switches to Internal with both pack and RI map.
         assertEquals(internalRoot.absolutePath, LastbookCore.paths.root.absolutePath)
@@ -303,6 +340,150 @@ class StorageSwitchTest {
         assertEquals(internalRoot.absolutePath, completedColdLibrary.root?.absolutePath)
         assertEquals("RI", engine.installedMap(completedColdLibrary.root))
         assertTrue(File(completedColdLibrary.root, "library-data/catalog.json").readText().contains("Internal Fixture Guide"))
+    }
+
+    @Test
+    fun firstInstallInterruptedAfterPackInInternalKeepsResumeInstallReachableAndOnlyMapRemains() {
+        verifyFirstInstallInterruptedAfterPack(targetRoot = internalRoot, fixtureTitle = "Internal First Install Guide")
+    }
+
+    @Test
+    fun firstInstallInterruptedAfterPackInExternalKeepsResumeInstallReachableAndOnlyMapRemains() {
+        verifyFirstInstallInterruptedAfterPack(targetRoot = externalRoot, fixtureTitle = "External First Install Guide")
+    }
+
+    private fun verifyFirstInstallInterruptedAfterPack(targetRoot: File, fixtureTitle: String) = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        // Start with both app storage locations completely empty.
+        externalRoot.deleteRecursively()
+        internalRoot.deleteRecursively()
+        libraryPathFile.delete()
+        installJobFile.delete()
+        assertFalse(LastbookCore.reloadLibrary())
+
+        val work = LastbookCore.paths.workDir(targetRoot)
+        val downloads = File(work, "downloads").apply { mkdirs() }
+        val packZip = File(downloads, "fixture-small.zip")
+        writeFixturePackZip(packZip, title = fixtureTitle, packName = "small")
+        val mapZip = File(downloads, "fixture-map-RI.zip")
+        writeFixtureMapZip(mapZip, stateId = "RI")
+
+        val catalogJson = JSONObject(
+            mapOf(
+                "version" to 1,
+                "packs" to listOf(
+                    mapOf(
+                        "id" to "small",
+                        "title" to "Small",
+                        "installed_bytes" to packZip.length() * 2,
+                        "available" to true,
+                        "files" to listOf(
+                            mapOf(
+                                "name" to packZip.name,
+                                "url" to "https://downloads.lastbook.org/${packZip.name}",
+                                "size" to packZip.length(),
+                                "sha256" to sha256(packZip),
+                                "kind" to "zip",
+                            ),
+                        ),
+                    ),
+                ),
+                "maps" to listOf(
+                    mapOf(
+                        "id" to "RI",
+                        "title" to "Rhode Island",
+                        "installed_bytes" to mapZip.length() * 2,
+                        "available" to true,
+                        "files" to listOf(
+                            mapOf(
+                                "name" to mapZip.name,
+                                "url" to "https://downloads.lastbook.org/${mapZip.name}",
+                                "size" to mapZip.length(),
+                                "sha256" to sha256(mapZip),
+                                "kind" to "zip",
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ).toString()
+
+        val engine = InstallEngine(context, LastbookCore.paths, LastbookCore.library, InstallCatalog.parse(catalogJson))
+        val initialPlan = engine.plan("small", "RI", false, null, targetRoot = targetRoot)
+        assertEquals(listOf("pack:small", "map:RI"), initialPlan.toDo.map { it.key })
+
+        // Save pending first-install job just as SetupScreen.startInstall() does.
+        installJobFile.parentFile?.mkdirs()
+        installJobFile.writeText(
+            JSONObject(
+                mapOf(
+                    "pack" to "small",
+                    "state" to "RI",
+                    "model" to "",
+                    "ai" to false,
+                    "target" to targetRoot.absolutePath,
+                    "firstInstall" to true,
+                ),
+            ).toString(),
+        )
+
+        // Pause right after the pack lands in targetRoot, before the RI map is unpacked.
+        var pauseAfterPack = false
+        var paused = false
+        try {
+            engine.run(
+                initialPlan,
+                onProgress = { pr ->
+                    if (pr.itemKey == "pack:small" && pr.state == ItemState.DONE) {
+                        pauseAfterPack = true
+                    }
+                },
+                isCancelled = { pauseAfterPack },
+            )
+        } catch (_: CancellationException) {
+            paused = true
+        }
+        assertTrue(paused)
+        assertTrue(Library.looksLikeLibrary(targetRoot))
+        assertFalse(File(targetRoot, "map-set.json").isFile)
+        assertTrue(LastbookCore.paths.hasPendingFirstInstall())
+
+        // Cold reopen finds the landed pack by catalog.json, yet LastbookRoot must stay in Setup with Resume install reachable.
+        composeRule.setContent {
+            LastbookTheme {
+                LastbookRoot()
+            }
+        }
+        composeRule.onNodeWithText("An install was interrupted").assertIsDisplayed()
+        composeRule.onNodeWithText("Resume install").assertIsDisplayed()
+
+        // Resuming from the saved job plans against targetRoot and confirms ONLY the pending RI map remains.
+        val job = JSONObject(installJobFile.readText())
+        val resumedTarget = File(job.getString("target"))
+        assertEquals(targetRoot.absolutePath, resumedTarget.absolutePath)
+        val resumePlan = engine.plan(
+            job.getString("pack"),
+            job.getString("state"),
+            job.getBoolean("ai"),
+            job.optString("model").takeIf { it.isNotEmpty() },
+            targetRoot = resumedTarget,
+        )
+        assertEquals(ItemState.INSTALLED, resumePlan.items.first { it.key == "pack:small" }.state)
+        assertEquals(listOf("map:RI"), resumePlan.toDo.map { it.key })
+
+        // Completing the resumed plan installs RI map, commits targetRoot, and clears the pending job.
+        engine.run(resumePlan, onProgress = {}, isCancelled = { false })
+        installJobFile.delete()
+        assertFalse(LastbookCore.paths.hasPendingFirstInstall())
+
+        val coldPaths = LastbookPaths(context)
+        val coldLibrary = Library(coldPaths)
+        assertTrue(coldLibrary.locate())
+        assertEquals(targetRoot.absolutePath, coldPaths.root.absolutePath)
+        assertEquals(targetRoot.absolutePath, coldLibrary.root?.absolutePath)
+        assertEquals("RI", engine.installedMap(coldLibrary.root))
+        assertTrue(File(coldLibrary.root, "library-data/catalog.json").readText().contains(fixtureTitle))
     }
 
     private fun seedFixtureLibrary(root: File, title: String, packName: String) {

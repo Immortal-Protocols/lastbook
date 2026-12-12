@@ -10,13 +10,13 @@ import local.lastbook.core.LastbookCore
 @Composable
 fun LastbookRoot() {
     var hasLibrary by remember { mutableStateOf(LastbookCore.reloadLibrary()) }
-    var setup by remember { mutableStateOf(!hasLibrary) }
+    var setup by remember { mutableStateOf(!hasLibrary || LastbookCore.paths.hasPendingFirstInstall()) }
     var manage by remember { mutableStateOf(false) }
 
     if (setup) {
         SetupScreen(manage = manage, onDone = {
             hasLibrary = LastbookCore.reloadLibrary()
-            setup = !hasLibrary
+            setup = !hasLibrary || LastbookCore.paths.hasPendingFirstInstall()
             manage = false
         })
     } else {

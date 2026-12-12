@@ -1,6 +1,7 @@
 package local.lastbook.core
 
 import android.content.Context
+import org.json.JSONObject
 import java.io.File
 
 /**
@@ -34,4 +35,12 @@ class LastbookPaths(private val context: Context) {
     val addressesDir: File get() = File(geoDir, "addresses")
     val installCatalogFile: File get() = File(settingsDir, "install-catalog.json")
     val installJobFile: File get() = File(settingsDir, "install-job.json")
+
+    fun hasPendingFirstInstall(): Boolean {
+        val f = installJobFile
+        if (!f.isFile) return false
+        return runCatching {
+            JSONObject(f.readText()).optBoolean("firstInstall", true)
+        }.getOrDefault(false)
+    }
 }

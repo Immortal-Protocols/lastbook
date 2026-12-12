@@ -23,6 +23,37 @@ class MapSetsTest(unittest.TestCase):
         (self.lib / install.REGISTRY).write_text(
             json.dumps({'active': next(iter(maps), 'base'), 'maps': maps}), encoding='utf-8')
 
+    def test_pending_map_before_desktop_data_selection(self):
+        """A new desktop process applies a pending map before setting LASTBOOK_DATA."""
+        import subprocess
+        import sys
+        target = self.lib / 'LastbookData'
+        (target / 'library-data').mkdir(parents=True)
+        (target / install.CATALOG).write_text('[]', encoding='utf-8')
+        work = self.lib / 'LastbookData.setup'
+        staged = work / 'unpack-map' / install.DATA_NAME
+        (staged / 'derived/geo').mkdir(parents=True)
+        (staged / 'derived/geo/terrain.sqlite').write_bytes(b'tile')
+        (staged / 'map-set.json').write_text(
+            json.dumps({'name': 'RI', 'files': {'derived/geo/terrain.sqlite': 4}}), encoding='utf-8')
+        install.stage_switch(self.lib / install.PENDING, staged, target, kind='map')
+        child = """
+import os, sys
+from pathlib import Path
+os.environ.pop('LASTBOOK_DATA', None)
+sys.path.insert(0, sys.argv[1])
+from engine.setup import install
+base = Path(sys.argv[2])
+lib, note = install.apply_pending(base / install.PENDING, base / 'LastbookData.setup')
+assert not note.get('error') and install.active_map(lib) == 'RI'
+os.environ['LASTBOOK_DATA'] = str(lib)
+from engine import paths
+assert paths.DATA == lib, (paths.DATA, lib)
+"""
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', child, str(Path(__file__).resolve().parents[2]),
+                                 str(self.lib)], capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_update_releases_only_the_updated_maps_sqlite_files(self):
         from contextlib import closing
         from unittest import mock

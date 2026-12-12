@@ -7,7 +7,6 @@ import sqlite3
 import threading
 from pathlib import Path
 
-from engine.paths import ro_uri
 from engine.setup import install
 
 
@@ -163,6 +162,8 @@ class _ReadOnly:
             if self.closed or self.generation != self.state.generation:
                 raise sqlite3.ProgrammingError('Map query handle has been released')
             if self.db is None:
+                # Setup releases map handles before the desktop app has selected LASTBOOK_DATA.
+                from engine.paths import ro_uri
                 self.db = sqlite3.connect(ro_uri(self.path), uri=True, check_same_thread=False)
                 self.db.execute('PRAGMA query_only=ON')
                 for name, (nargs, func, options) in self.functions.items():

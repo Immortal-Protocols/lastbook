@@ -41,9 +41,9 @@ final class VideoProgress: ObservableObject {
     private func persist() {
         if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: key) }
     }
-    /// Started, not finished, and in the open library: worth offering again. Newest first.
+    /// Started, not watched to 90%, and in the open library: worth offering again. Newest first.
     var continuing: [(String, Entry)] {
-        let started = all.filter { VideoResume.canResume(at: $0.value.t, duration: $0.value.d) }
+        let started = all.filter { VideoResume.offers(at: $0.value.t, duration: $0.value.d) }
             .sorted { $0.value.updated > $1.value.updated }
         let held = Set(VideoResume.held(started.map(\.key)))
         return started.filter { held.contains($0.key) }.map { ($0.key, $0.value) }

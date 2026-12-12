@@ -1,10 +1,10 @@
 import Foundation
 
 // Mac test tool: when a started video is offered again (Engine/VideoResume.swift), and that "Continue watching" keeps
-// only the videos the open library holds, as desktop's web/app.js canResume() and resumable() do, and that the iPad
-// keeps progress for the newest 60 videos, as setVprog() does. Tiny fixture libraries made in a new folder for each run,
-// inside build/video-resume/ (or the folder given); no real pack, simulator or device. Only that run's own folder is
-// removed afterwards: nothing else in the given folder is touched.
+// only the videos the open library holds, as desktop's web/app.js canResume(), isWatched() and resumable() do, and that
+// the iPad keeps progress for the newest 60 videos, as setVprog() does. Tiny fixture libraries made in a new folder for
+// each run, inside build/video-resume/ (or the folder given); no real pack, simulator or device. Only that run's own
+// folder is removed afterwards: nothing else in the given folder is touched.
 //
 //   tools/build_videoresumetest.sh && build/videoresumetest [PARENT_DIR]
 //
@@ -60,6 +60,32 @@ let rules: [(Double, Double, Bool, String)] = [
 for (t, d, want, what) in rules {
     let got = VideoResume.canResume(at: t, duration: d)
     check("canResume t=\(t) d=\(d): \(what)", got == want, "got \(got), want \(want)")
+}
+
+// ------------------------------------------------------------------ isWatched and offers ----
+// (time, duration, watched, offered again, what)
+let watchedRules: [(Double, Double, Bool, Bool, String)] = [
+    (3420, 3600, true, false, "a 60-minute video left at 57:00 is watched, though 3 minutes are left"),
+    (3240, 3600, true, false, "exactly 90% is watched"),
+    (3239.5, 3600, false, true, "just under 90% is offered"),
+    (1800, 3600, false, true, "halfway is offered"),
+    (3600, 3600, true, false, "at the end"),
+    (3700, 3600, true, false, "past the stated duration"),
+    (10, 3600, false, false, "barely started: not watched, and not far enough in to offer"),
+    (0, 3600, false, false, "not started"),
+    (85, 100, false, false, "a short video near its end: under 90%, but 20 s or less left"),
+    (90, 0, false, true, "duration 0 is unknown: never counted as watched"),
+    (90, -1, false, true, "a negative duration is unknown"),
+    (90, .nan, false, true, "a duration that is not a number is unknown"),
+    (90, .infinity, false, true, "an infinite duration is unknown"),
+    (-30, 3600, false, false, "a negative time"),
+    (.nan, 3600, false, false, "a time that is not a number"),
+    (.infinity, 3600, false, false, "an infinite time"),
+]
+for (t, d, watched, offered, what) in watchedRules {
+    let w = VideoResume.isWatched(at: t, duration: d), o = VideoResume.offers(at: t, duration: d)
+    check("isWatched t=\(t) d=\(d): \(what)", w == watched, "got \(w), want \(watched)")
+    check("offers t=\(t) d=\(d): \(what)", o == offered, "got \(o), want \(offered)")
 }
 
 // ------------------------------------------------------------------ held, with a given check ----

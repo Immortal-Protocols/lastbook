@@ -144,8 +144,12 @@ issue before any code.
 [REGIONS-PK.md](REGIONS-PK.md) does the same for Pakistan's provinces and territories, with Islamabad and Rawalpindi
 as one map.
 [REGIONS-MB.md](REGIONS-MB.md) does the same for the Canadian province of Manitoba.
+[REGIONS-AB.md](REGIONS-AB.md) does the same for the Canadian province of Alberta.
+[RECEIPT-AB-ADDRESSES.md](RECEIPT-AB-ADDRESSES.md) records a small Alberta address sample from Overture and keeps the three Canadian source records separate.
 [REGIONS-DK.md](REGIONS-DK.md) does the same for Denmark's 5 regions.
 [REGIONS-AT.md](REGIONS-AT.md) does the same for Austria's nine states.
+[REGIONS-NL.md](REGIONS-NL.md) does the same for the Netherlands' 12 provinces, with figures from a trial build of all
+twelve.
 
 [REGIONS-MX.md](REGIONS-MX.md) does the same for Mexico's 32 states (entidades federativas).
 
@@ -164,6 +168,8 @@ still-open pull request #80, at commit `a453274`; that builder is not in the mai
 [MAP-PT-30.md](MAP-PT-30.md) builds the first one: Madeira (PT-30), from the official CAOP box, INE addresses and
 OpenStreetMap. [MAP-PT-20.md](MAP-PT-20.md) builds the second: the Azores (PT-20) as one install spanning both
 INE island groups, from the official CAOP RAA polygons and the same sources.
+
+[REGIONS-CR.md](REGIONS-CR.md) does the same for Costa Rica as one country-wide region, with Isla del Coco and the Gran Área Metropolitana noted.
 
 ### To do: maps for every place on Earth
 

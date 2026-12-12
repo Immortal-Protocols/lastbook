@@ -33,10 +33,12 @@ final class VideoProgress: ObservableObject {
         if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: key) }
     }
     func forget(_ id: String) { all[id] = nil; if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: key) } }
-    /// Started, not finished: worth offering again.
+    /// Started, not finished, and in the open library: worth offering again. Newest first.
     var continuing: [(String, Entry)] {
-        all.filter { $0.value.t > 15 && ($0.value.d <= 0 || $0.value.t < $0.value.d - 20) }
-            .sorted { $0.value.updated > $1.value.updated }.map { ($0.key, $0.value) }
+        let started = all.filter { VideoResume.canResume(at: $0.value.t, duration: $0.value.d) }
+            .sorted { $0.value.updated > $1.value.updated }
+        let held = Set(VideoResume.held(started.map(\.key)))
+        return started.filter { held.contains($0.key) }.map { ($0.key, $0.value) }
     }
     func fraction(_ id: String) -> Double? {
         guard let e = all[id], e.d > 0, e.t > 15 else { return nil }

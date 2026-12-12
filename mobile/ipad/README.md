@@ -105,6 +105,14 @@ bash tools/build_mediumalltest.sh && build/mediumalltest
 
 This plans and checks Small, Medium and All installs against tiny fixtures; the current result is 32 pass. `tools/build_installtest.sh` builds `build/installtest`, which runs single plan, install and download steps.
 
+**Video resume tests.** When a started video is offered again, and that Continue watching lists only videos the open library holds. No downloads or devices.
+
+```bash
+bash tools/build_videoresumetest.sh && build/videoresumetest
+```
+
+The current result is 26 pass.
+
 **Parity with the desktop engine.**
 1. Put a test copy of a `LastbookData` folder at `build/LastbookData`.
 2. Build the tool: `bash tools/build_apidump.sh`.

@@ -13,7 +13,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 TOOL = ROOT / 'tools' / 'libq.py'
-PAGES = ['Safe water\nBring water to a rolling boil.', 'Storing water\nUse clean containers: “food grade”.', 'When to get help']
+PAGES = ['Safe water\nBring water to a rolling boil.', '\n  Storing\twater\nUse clean containers: “food grade”.', 'When to get help']
 ZIM = 'tiny_en_test.zim'
 
 
@@ -93,7 +93,7 @@ class Libq(unittest.TestCase):
         self.assertIn('“food grade”', out)                      # outside ASCII, whatever the console's own encoding is
         code, out = self.run_tool('--data', str(self.data), 'toc', 'doc-water')
         self.assertEqual(code, 0, out)
-        self.assertEqual([l for l in out.splitlines() if l][-1], '3 When to get help')
+        self.assertEqual(out.splitlines(), ['1 Safe water', '2 Storing water', '3 When to get help'])
 
     def test_titles_leave_out_metadata(self):
         code, out = self.run_tool('--data', str(self.data), 'titles', 'water|agua')

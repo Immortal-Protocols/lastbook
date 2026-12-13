@@ -35,7 +35,6 @@ import region_specs              # noqa: E402
 
 MANIFEST = SM.MANIFEST
 BASE = SM.BASE
-R = SM.R
 INCLUDES = 'Local streets, buildings, water and places to get help'
 ALLOWED = {'derived/geo/map.sqlite', 'derived/geo/detail-cells.json', 'derived/geo/national-status.json', 'map-set.json'}
 
@@ -120,7 +119,7 @@ def list_in_manifest(ctx, entry):
     tmp.write_text(json.dumps(m, indent=1) + '\n')
     os.replace(tmp, MANIFEST)
     data = MANIFEST.read_bytes()
-    st, _, out = R.s3(ctx, 'PUT', 'manifest-v1.json', body=data, headers={'content-type': 'application/json; charset=utf-8'})
+    st, _, out = SM._r2().s3(ctx, 'PUT', 'manifest-v1.json', body=data, headers={'content-type': 'application/json; charset=utf-8'})
     if st != 200:
         sys.exit(f'manifest upload HTTP {st}')
     for _ in range(10):
@@ -187,7 +186,7 @@ def one_region(ctx, code, res):
 
 def main():
     args = sys.argv[1:]
-    ctx = R.Context()
+    ctx = SM._r2().Context()
     todo = regions() if args == ['--order'] else args
     res = json.loads(RESULTS.read_text()) if RESULTS.exists() else {}
     for code in todo:

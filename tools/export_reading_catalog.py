@@ -31,8 +31,9 @@ def export(catalog_path, output_path):
             publisher.strip() if isinstance(publisher, str) else "",
         ))
     entries.sort(key=lambda row: (row[0].casefold(), row[1].casefold()))
+    # Search reads the row's textContent, so adjacent cells need a word boundary.
     rows = "\n".join(
-        "<tr>" + "".join("<td>" + html.escape(value, quote=True) + "</td>" for value in entry) + "</tr>"
+        "<tr>" + " ".join("<td>" + html.escape(value, quote=True) + "</td>" for value in entry) + "</tr>"
         for entry in entries
     )
     page = """<!doctype html>

@@ -1,5 +1,6 @@
 """Check that a nationwide build keeps spatial and search coverage from each extract."""
 import sqlite3
+import struct
 import tempfile
 import unittest
 from contextlib import closing
@@ -57,3 +58,55 @@ class NationwideMap(unittest.TestCase):
                 self.assertEqual(db.execute(query, ('Madrid',)).fetchall(), [('Madrid', 'Mainland')])
                 self.assertEqual(db.execute(query, ('Palmas',)).fetchall(), [('Las Palmas', 'Islands')])
                 self.assertEqual(db.execute(query, ('Boundary',)).fetchall(), [('Boundary town', 'Mainland')])
+
+
+def gpkg_point(x, y):
+    """A GeoPackage geometry blob (little-endian header, no envelope, SRS 4326) holding a WKB point."""
+    return b'GP\x00\x01' + struct.pack('<i', 4326) + struct.pack('<BIdd', 1, 1, x, y)
+
+
+def gpkg_polygon(*ring):
+    return (b'GP\x00\x01' + struct.pack('<i', 4326) + struct.pack('<BIII', 1, 3, 1, len(ring))
+            + b''.join(struct.pack('<dd', *xy) for xy in ring))
+
+
+class RegionWaterWells(unittest.TestCase):
+    """build_map.py drops the water_well class; the Spain builder adds wells so the hand-pump layer is not empty."""
+
+    def make_gpkg(self, path):
+        tables = ('water_a', 'natural_a', 'landuse_a', 'protected_areas_a', 'waterways', 'railways', 'roads',
+                  'buildings_a', 'places', 'pois', 'pois_a', 'natural')
+        square = [(-3.71, 40.41), (-3.70, 40.41), (-3.70, 40.42), (-3.71, 40.42), (-3.71, 40.41)]
+        rows = {
+            'roads': [(gpkg_point(-3.7, 40.4), 'residential', 'Calle Mayor')],
+            'buildings_a': [(gpkg_polygon(*square), 'house', None)],
+            'places': [(gpkg_point(-3.7, 40.42), 'village', 'Villanueva')],
+            'pois': [(gpkg_point(-3.701, 40.401), 'drinking_water', 'Fuente de la plaza'),
+                     (gpkg_point(-3.702, 40.402), 'water_well', 'Pozo del Concejo'),
+                     (gpkg_point(-3.703, 40.403), 'water_well', None),
+                     (None, 'water_well', 'No geometry'),
+                     (b'GP\x00\x01bad', 'water_well', 'Unreadable')],
+            'pois_a': [(gpkg_polygon(*square), 'water_well', 'Noria')],
+            'natural': [(gpkg_point(-3.704, 40.404), 'water_well', 'Ignored here, as build_map.py ignores this table')],
+        }
+        with closing(sqlite3.connect(path)) as db, db:
+            for table in tables:
+                db.execute(f'CREATE TABLE gis_osm_{table}_free(geom BLOB, fclass TEXT, name TEXT, ref TEXT, population TEXT)')
+                db.executemany(f'INSERT INTO gis_osm_{table}_free(geom,fclass,name) VALUES (?,?,?)', rows.get(table, []))
+
+    def test_wells_land_in_the_hand_pump_class_and_the_place_finder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gpkg, geo = root / 'source.gpkg', root / 'geo'
+            geo.mkdir()
+            self.make_gpkg(gpkg)
+            build_region_es.region_databases(gpkg, geo, 'Comunidad de Madrid', {'data_as_of': '2026-11-01'})
+            with closing(sqlite3.connect(geo / 'national.sqlite')) as db:
+                wells = db.execute("SELECT name, round(lon, 4), round(lat, 4) FROM poi WHERE cls='water_well' "
+                                   "ORDER BY lon DESC").fetchall()
+                self.assertEqual(wells, [('Pozo del Concejo', -3.702, 40.402), (None, -3.703, 40.403),
+                                         ('Noria', -3.705, 40.415)])
+                self.assertEqual(db.execute("SELECT count(*) FROM poi WHERE cls='drinking_water'").fetchone(), (1,))
+            with closing(sqlite3.connect(geo / 'places.sqlite')) as db:
+                self.assertEqual(db.execute("SELECT p.kind FROM place_fts JOIN place p ON p.id=place_fts.rowid "
+                                            "WHERE place_fts MATCH 'Pozo'").fetchall(), [('water well',)])

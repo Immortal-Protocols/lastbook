@@ -125,6 +125,7 @@
 
   /* state maps (docs/SETUP-API.md, State maps). The person picks the state; Lastbook never looks for where it is */
   const maps = () => ((S.manifest && S.manifest.maps) || []).slice().sort((a, b) => String(a.title).localeCompare(String(b.title)));   // by name, as people look for theirs
+  const isStateMap = m => !m.kind || m.kind === 'state';
   const mapById = id => maps().find(m => m.id === id);
   const mapName = id => id === 'us' ? 'the whole US' : (mapById(id) || {}).title || id;
   /* the detailed map the library will have once the chosen pack is in: the person's state map, or the one the pack carries */
@@ -134,18 +135,22 @@
   const canSkipMap = () => { const n = mapNow(); return !n || n === 'us' };   // Small carries no state map, All carries every one; Medium carries its own
   const skippedMap = () => choice.map === 'none' && canSkipMap();   // the person chose no local map; add one later from Settings
   const setPack = id => { if (id !== choice.pack && choice.map === 'none') choice.map = null; choice.pack = id };   // 'none' means something different per pack, so a switch drops it and the person chooses again
-  const selectedState = () => skippedMap() ? '' : ((choice.map !== 'none' && choice.map) || (mapNow() !== 'us' && mapNow()) || ((cur() || {}).address_indexes || [])[0] || '');
+  const selectedMap = () => skippedMap() ? '' : ((choice.map !== 'none' && choice.map) || (mapNow() !== 'us' && mapNow()) || ((cur() || {}).address_indexes || [])[0] || '');
   const addresses = () => (S.manifest && S.manifest.address_indexes) || [];
   const addressById = id => addresses().find(a => a.id === id);
-  const addressAdds = () => { const a = addressById(selectedState()); return a && a.available !== false && !((cur() || {}).address_indexes || []).includes(a.id) ? a : null };
-  const mapMissing = () => !selectedState() && !skippedMap();
-  const mapAdds = () => choice.map && choice.map !== 'none' && choice.map !== mapNow() && mapNow() !== 'us' ? mapById(choice.map) : null;
+  const addressAdds = () => { const a = addressById(selectedMap()); return a && a.available !== false && !((cur() || {}).address_indexes || []).includes(a.id) ? a : null };
+  const mapMissing = () => !selectedMap() && !skippedMap();
+  const mapIsIncluded = (map, current) => map.id === current || (current === 'us' && isStateMap(map));
+  const mapAdds = () => {
+    const map = choice.map && choice.map !== 'none' && mapById(choice.map);
+    return map && !mapIsIncluded(map, mapNow()) ? map : null;
+  };
   function packSummary(p) {
     const text = p.summary || '';
     if (p.id !== 'medium' || !maps().length || skippedMap()) return text;
     // The manifest describes the archive's bundled map. Setup replaces it with the chosen state map.
-    const state = selectedState();
-    return text.replace(/\ba detailed map of California\b/, () => 'a detailed map of ' + (state ? mapName(state) : 'your state'));
+    const state = selectedMap();
+    return text.replace(/\ba detailed map of California\b/, () => 'a detailed map of ' + (state ? mapName(state) : 'your area'));
   }
   const packDl = p => p.download_bytes || (p.files || []).reduce((n, f) => n + (f.size || 0), 0);
   const SEP = WIN ? '\\' : '/', DATA = 'LastbookData';
@@ -220,15 +225,16 @@
     const j = S.job;
     if (j && j.state && j.state !== 'done' && (j.stopping || !(j.state === 'failed' && errCode(j.error) === 'cancelled'))) view = 'job';
     else if (j && j.state === 'done') view = (j.copy || j.check) && cur() ? 'manage' : 'done';   // a finished copy, or Check now: back to Library and local AI
-    else if (cur() || S.mode === 'manage' || MANAGE_ASKED) view = cur() ? 'manage' : 'choose';
+    else if (!bg && (cur() || S.mode === 'manage' || MANAGE_ASKED)) view = cur() ? 'manage' : 'choose';
     $('#sBack').hidden = !cur();
     if (!bg) render(true);
     else if (!same) keepFocus(() => render(false));   // a background answer updates the screen without moving focus or scrolling
     askAgain();
   }
-  // From source there is no bundled manifest: the engine may still be fetching it. Ask again while the list is empty.
+  // A fetched catalog can add maps even when the bundled pack list is already visible.
   function askAgain() {
-    if (!packs().length && view !== 'job' && emptyTries++ < 8) setTimeout(() => { if (!packs().length && view !== 'job') load(true).then(() => { if (view === 'job') poll() }) }, 2500);
+    const waiting = () => !packs().length || S.manifest?.loading;
+    if (waiting() && view !== 'job' && emptyTries++ < 8) setTimeout(() => { if (waiting() && view !== 'job') load(true).then(() => { if (view === 'job') poll() }) }, 2500);
   }
 
   /* ------------------------------------------------------------ views */
@@ -301,7 +307,7 @@
 
     main.innerHTML = `${c ? `<button class="s-link" id="toManage">${ico('back')}<span data-i18n="setup.settingsTitle">Library and local AI</span></button>` : ''}
       ${c ? '<h1 data-i18n="setup.changeLibrary">Change the library</h1>' : '<h1 data-i18n="setup.title">Set up Lastbook</h1>'}
-      ${c ? '' : '<p class="lead" data-i18n="setup.chooseIntro">Choose your library. Lastbook downloads it for offline use; a state map is optional.</p>'}
+      ${c ? '' : '<p class="lead" data-i18n="setup.chooseIntro">Choose your library. Lastbook downloads it for offline use. You can also choose a map.</p>'}
       ${computer()}
       ${c ? '' : recommendLine()}
       ${found ? `<h2${i18n('setup.foundHere')}>Found on this computer</h2><div class="s-founds">${found}</div>` : ''}
@@ -333,37 +339,49 @@
     renderServer();
     tr(main);
   }
-  /* Map geometry and address indexes are separate downloads, chosen by state. */
+  /* Map geometry and address indexes are separate downloads. */
   function mapSection() {
     const box = $('#mapBox'), now = mapNow();
     if (!box) return;
     main.querySelectorAll('[data-pack-summary]').forEach(el => { el.textContent = packSummary(packById(el.dataset.packSummary)) });
-    const selected = selectedState();
-    const opts = maps().map(m => {
-      const a = addressById(m.id), included = now === 'us' || m.id === now;
+    const selected = selectedMap();
+    const listed = maps();
+    const options = group => group.map(m => {
+      const a = addressById(m.id), included = mapIsIncluded(m, now);
       const addressIncluded = ((cur() || {}).address_indexes || []).includes(m.id);
       const off = !included && m.available === false;
       const bytes = (included ? 0 : packDl(m)) + (a && a.available !== false && !addressIncluded ? packDl(a) : 0);
       const details = off ? 'coming later' : bytes ? size(bytes) + ' download' : 'included';
       return `<option value="${esc(m.id)}"${selected === m.id ? ' selected' : ''}${off ? ' disabled' : ''}>${esc(m.title)} — ${details}</option>`;
     }).join('');
+    const states = options(listed.filter(isStateMap)), countries = options(listed.filter(m => !isStateMap(m)));
+    const opts = countries
+      ? (states ? `<optgroup label="U.S. states and territories" data-i18n-label="setup.usMaps">${states}</optgroup>` : '')
+        + `<optgroup label="Countries and regions" data-i18n-label="setup.countryMaps">${countries}</optgroup>`
+      : states;
     const sel = mapById(selected), a = addressAdds();
-    const mapIncluded = now === 'us' || selected === now;
+    const international = sel && !isStateMap(sel);
+    const mapIncluded = sel && mapIsIncluded(sel, now);
     const bytes = (sel && !mapIncluded ? packDl(sel) : 0) + (a ? packDl(a) : 0);
     const disk = (sel && !mapIncluded ? sel.installed_bytes || 0 : 0) + (a ? a.installed_bytes || 0 : 0);
-    const unavailable = selected && addresses().length && (!addressById(selected) || addressById(selected).available === false);
+    const unavailable = !international && selected && addresses().length && (!addressById(selected) || addressById(selected).available === false);
     const sizes = { download: size(bytes), disk: size(disk) };
     let hint = skippedMap() ? (now === 'us' ? ['setup.addressesSkipped', 'No street-address search. You can add it later from Settings.'] : ['setup.mapSkipped', 'No local map. You can add one later from Settings.'])
-      : !sel ? ['setup.chooseRegionHint', 'Select your state to continue.']
+      : !sel ? ['setup.chooseRegionHint', 'Select a map to continue.']
       : bytes ? (mapIncluded && a ? ['setup.mapSizeAddressesOnly', `${sizes.download} download · ${sizes.disk} on disk. Your map is already included; only the address index downloads.`, sizes] : ['setup.mapSize', `${sizes.download} download · ${sizes.disk} on disk`, sizes])
-      : ['setup.mapIncluded', 'Your state map and available address index are already included.'];
+      : ['setup.mapIncluded', 'Your map and available address index are already included.'];
+    if (international) {
+      hint = mapIncluded ? ['setup.mapCountryInstalled', 'This map is already installed.']
+        : now === 'us' ? ['setup.mapCountryReplace', `${sizes.download} download · ${sizes.disk} on disk. This replaces the U.S. map set.`, sizes]
+        : ['setup.mapSize', `${sizes.download} download · ${sizes.disk} on disk`, sizes];
+    }
     if (unavailable) hint = bytes ? ['setup.mapSizeNoAddresses', `${sizes.download} download · ${sizes.disk} on disk. Street-address search is not available for this state yet.`, sizes]
       : ['setup.mapIncludedNoAddresses', 'Your state map is already included. Street-address search is not available for this state yet.'];
     box.innerHTML = `<h2>${ico('map')}<span${i18n('setup.mapTitle')}>Your local map</span></h2>
       <p class="s-mapnote"${i18n('setup.mapAbout')}>Local streets, buildings, water and places to get help. Available offline.</p>
-      ${now === 'us' ? `<p class="s-mapnote"${i18n('setup.mapAboutAll')}>All includes every state map. Choose your state for offline street-address search.</p>` : ''}
-      <label class="s-maplabel" for="mapSel"${i18n('setup.chooseRegion')}>Choose your state</label>
-      <select id="mapSel" class="s-select" required aria-describedby="mapHint"><option value="" disabled${selected || skippedMap() ? '' : ' selected'}${i18n('setup.selectRegion')}>Select a state</option>${canSkipMap() ? `<option value="none"${skippedMap() ? ' selected' : ''}${i18n(now === 'us' ? 'setup.skipAddresses' : 'setup.skipMap')}>${now === 'us' ? 'No street-address search' : 'No local map'} — skip for now</option>` : ''}${opts}</select>
+      ${now === 'us' ? `<p class="s-mapnote"${i18n('setup.mapAboutAll')}>All includes U.S. maps. Choose a U.S. state for offline street-address search.</p>` : ''}
+      <label class="s-maplabel" for="mapSel"${i18n('setup.chooseRegion')}>Choose a map</label>
+      <select id="mapSel" class="s-select" required aria-describedby="mapHint"><option value="" disabled${selected || skippedMap() ? '' : ' selected'}${i18n('setup.selectRegion')}>Select a map</option>${canSkipMap() ? `<option value="none"${skippedMap() ? ' selected' : ''}${i18n(now === 'us' ? 'setup.skipAddresses' : 'setup.skipMap')}>${now === 'us' ? 'No street-address search' : 'No local map'} — skip for now</option>` : ''}${opts}</select>
       <p class="s-hint" id="mapHint"${i18n(hint[0], hint[2])}>${esc(hint[1])}</p>`;
     tr(box);
     $('#mapSel').onchange = e => { choice.map = e.target.value; shortfall = null; mapSection(); summary(); $('#mapSel').focus() };
@@ -383,7 +401,7 @@
     b.disabled = !need || !!short || mapMissing();
     const newPack = c && packNeedsInstall(packById(choice.pack)), newAi = c && choice.ai && !c.model, newMap = c && mapAdds(), newAddresses = c && addressAdds();
     const parts = [newPack && packById(choice.pack).title, newAi && 'the local AI', newMap && `the ${newMap.title} map`, newAddresses && !newMap && 'offline address search'].filter(Boolean);
-    b.textContent = mapMissing() ? 'Choose your state to continue' : !c ? 'Download and install' : parts.length ? 'Get ' + parts.join(parts.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1') : 'Nothing to add';
+    b.textContent = mapMissing() ? 'Choose a map to continue' : !c ? 'Download and install' : parts.length ? 'Get ' + parts.join(parts.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1') : 'Nothing to add';
     let key = mapMissing() ? 'setup.chooseRegionFirst' : !c ? 'setup.install' : parts.length ? null : 'setup.nothingToAdd';   // "Get …" names the parts, and stays English
     if (newPack && choice.pack === c.pack && !mapMissing()) { b.textContent = 'Download and install update'; key = 'setup.installUpdate' }
     if (key) b.setAttribute('data-i18n', key);
@@ -429,7 +447,7 @@
         if (kind === 'model') choice.ai = true;
         chooseView(); const n = $('#haveNote'); n.hidden = false;
         const what = kind === 'model' ? 'local AI' : kind === 'map' ? 'map' : 'address search';   // the noted file is for the start button, not for a library zip
-        const by = !mapMissing() && $('#start').textContent ? `“${$('#start').textContent}”` : `${cur() ? 'the button above' : '“Download and install”'}, once your state is chosen`;
+        const by = !mapMissing() && $('#start').textContent ? `“${$('#start').textContent}”` : `${cur() ? 'the button above' : '“Download and install”'}, once you choose a map`;
         n.textContent = `The ${what} file will be used by ${by}, with nothing to download for it. A library zip is installed without it.`;
         return;
       }
@@ -442,7 +460,7 @@
   async function start() {
     if (mapMissing()) { $('#mapSel')?.focus(); return }
     const b = $('#start'); b.disabled = true;
-    const r = await call('start', { pack: packNeedsInstall(packById(choice.pack)) ? choice.pack : null, ai: !!choice.ai && aiFits() && !(cur() || {}).model, map: mapAdds() ? choice.map : null, address_id: addressById(selectedState())?.available !== false && addressById(selectedState()) ? selectedState() : null, folder }).catch(e => ({ error: e.message }));
+    const r = await call('start', { pack: packNeedsInstall(packById(choice.pack)) ? choice.pack : null, ai: !!choice.ai && aiFits() && !(cur() || {}).model, map: mapAdds() ? choice.map : null, address_id: addressById(selectedMap())?.available !== false && addressById(selectedMap()) ? selectedMap() : null, folder }).catch(e => ({ error: e.message }));
     if (r && r.need_bytes) { shortfall = r; summary(); return }
     if (!r || r.error) { b.disabled = false; const n = $('#haveNote'); n.hidden = false; n.textContent = (r && r.error) || 'Setup could not start.'; return }
     S.job = r; go('job'); poll();
@@ -553,8 +571,8 @@
         ${m && m.available !== false ? `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b><small${c.model ? i18n('setup.aiHere', { size: size(m.size) }) : aiFits() ? i18n('setup.aiNotInstalled', { size: size(m.size) }) : ''}>${c.model ? 'On this computer · ' + size(m.size) : aiFits() ? 'Not installed · about ' + size(m.size) : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
           ${c.model ? (!CAN.removeAi ? '' : confirmRemove ? `<span class="s-confirm"><button class="btn danger" id="rmYes"${i18n('setup.remove')}>Remove</button><button class="btn plain" id="rmNo"${i18n('setup.keep')}>Keep</button></span>` : `<button class="btn plain" id="rmAi"${i18n('setup.remove')}>Remove</button>`) : aiFits() ? `<button class="btn" id="addAi"${i18n('setup.add')}>Add</button>` : ''}</div>` : ''}
         ${maps().length ? (() => { const mNow = c.map && c.map !== 'base' ? c.map : packMap(c.pack);
-          return `<div class="s-row">${ico('map', 's-ri')}<span><b${mNow ? i18n('setup.detailedMapOf', { map: mapName(mNow) }) : i18n('setup.detailedMap')}>${mNow ? 'Detailed map: ' + esc(mapName(mNow)) : 'Detailed map'}</b><small${i18n(mNow ? (mNow === 'us' ? 'setup.mapEverywhere' : 'setup.mapLocal') : 'setup.mapNone')}>${mNow ? (mNow === 'us' ? 'Local streets and terrain everywhere' : 'Local streets, buildings and terrain') : 'None yet. Add one for your state.'}</small></span>
-          <button class="btn plain" id="mapCh"${i18n((c.address_indexes || []).length ? 'setup.chooseRegionButton' : 'setup.addAddresses')}>${(c.address_indexes || []).length ? 'Choose state' : 'Add address search'}</button></div>` })() : ''}
+          return `<div class="s-row">${ico('map', 's-ri')}<span><b${mNow ? i18n('setup.detailedMapOf', { map: mapName(mNow) }) : i18n('setup.detailedMap')}>${mNow ? 'Detailed map: ' + esc(mapName(mNow)) : 'Detailed map'}</b><small${i18n(mNow ? (mNow === 'us' ? 'setup.mapEverywhere' : 'setup.mapLocal') : 'setup.mapNone')}>${mNow ? (mNow === 'us' ? 'Local streets and terrain everywhere' : 'Local streets, buildings and terrain') : 'None yet. Choose a map.'}</small></span>
+          <button class="btn plain" id="mapCh"${i18n('setup.chooseRegionButton')}>Choose map</button></div>` })() : ''}
       </div>
       ${cloudNote(c)}
       <div id="srvSlot"></div>

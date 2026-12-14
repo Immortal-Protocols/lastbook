@@ -145,8 +145,35 @@ const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else
   check('and nothing to download with it', use && !('ai' in use[1]) && !('map' in use[1]) && !('address_id' in use[1]));
   check('a noted map is not the AI file', p.el('#haveNote').textContent.includes('map file') && !p.el('#haveNote').textContent.includes('AI'));
   const note = p.el('#haveNote').textContent;   // wonderdawg on #465: say which action uses it, since a library zip does not
-  check('the note names the button that uses the map', note.includes('“Download and install”, once your state is chosen'));
+  check('the note names the button that uses the map', note.includes('“Download and install”, once you choose a map'));
   check('and says a library zip does not', note.includes('A library zip') && !note.includes('will be used.'));
+}
+
+{   // A new country can arrive after a bundled catalog that already has packs and U.S. maps.
+  const all = { ...pack, id: 'all', title: 'All', map: 'us' };
+  const us = { id: 'CA', title: 'California', kind: 'state', available: true, download_bytes: 5e8, installed_bytes: 9e8 };
+  const mx = { id: 'na-mx', title: 'México', kind: 'country', available: true, download_bytes: 7e8, installed_bytes: 19e8 };
+  const address = { ...us, download_bytes: 2e8 };
+  const current = { pack: 'all', map: 'us', folder: '/x/LastbookData', address_indexes: [] };
+  const response = (maps, loading) => state({ current, manifest: { packs: [all], models: [], maps, address_indexes: [address], loading } });
+  let n = 0;
+  const p = page({ state: () => ++n === 1 ? response([us], true) : response([us, mx], false), start: { error: 'stop' } });
+  await flush();
+  p.el('#mapCh').onclick();
+  p.timers.shift()();
+  await flush();
+  const picker = () => p.el('#mapBox').innerHTML;
+  check('the catalog refresh keeps the open map picker on screen', p.el('#main').innerHTML.includes('id="mapBox"'));
+  check('U.S. states and countries are separate choices', /U.S. states and territories[^]*California[^]*Countries and regions[^]*México/.test(picker()));
+  p.el('#mapSel').onchange({ target: { value: 'CA' } });
+  await p.el('#start').onclick();
+  const stateRequest = p.calls.filter(c => c[0] === 'start').at(-1)?.[1];
+  check('All keeps the included U.S. map when adding a state address index', stateRequest?.map === null && stateRequest?.address_id === 'CA');
+  p.el('#mapSel').onchange({ target: { value: 'na-mx' } });
+  check('the country download warns that it replaces the U.S. map set', picker().includes('This replaces the U.S. map set.'));
+  await p.el('#start').onclick();
+  const countryRequest = p.calls.filter(c => c[0] === 'start').at(-1)?.[1];
+  check('All can download a country map without requesting a U.S. address index', countryRequest?.map === 'na-mx' && countryRequest?.address_id === null);
 }
 
 process.exit(bad ? 1 : 0);

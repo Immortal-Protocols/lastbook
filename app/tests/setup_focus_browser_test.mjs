@@ -46,8 +46,9 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
 const profile = mkdtempSync(path.join(os.tmpdir(), 'lastbook-focus-'));
+// --use-mock-keychain: on a Mac with a fresh HOME (as in CI) Chrome sometimes stalls at startup, likely on the login keychain
 const chrome = spawn(browser, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
-  '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+  '--no-default-browser-check', '--use-mock-keychain', 'about:blank'], { stdio: 'ignore' });
 let bad = 0;
 const done = code => { try { chrome.kill() } catch { } server.close(); try { rmSync(profile, { recursive: true, force: true }) } catch { } process.exit(code) };
 const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else console.log('ok  ', name) };

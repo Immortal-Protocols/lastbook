@@ -34,21 +34,26 @@ jobs:
           node-version: "lts/*"
 
       - name: Install system packages
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: brew install poppler
 
       - name: Install Python packages
         run: python -m pip install -r packaging/requirements_macos.txt
 
-      # The checks run with HOME and TMPDIR here, so nothing they write reaches the runner's
-      # real profile. Foundation ignores HOME and reads CFFIXED_USER_HOME instead.
+      # The steps after this one run with a throwaway HOME and TMPDIR, so nothing they write
+      # reaches the runner's real profile. Foundation ignores HOME and reads CFFIXED_USER_HOME.
       - name: Make disposable home and temp folders
-        run: mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+        run: |
+          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+          {
+            echo "HOME=$RUNNER_TEMP/home"
+            echo "CFFIXED_USER_HOME=$RUNNER_TEMP/home"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
 
       - name: Unit tests
-        env:
-          HOME: ${{ runner.temp }}/home
-          CFFIXED_USER_HOME: ${{ runner.temp }}/home
-          TMPDIR: ${{ runner.temp }}/tmp
         # The modules come from CONTRIBUTING.md, read by the same parser test_test_list
         # uses, so this workflow keeps no second copy of the list to drift.
         run: |
@@ -60,15 +65,7 @@ jobs:
           python -B -m unittest $modules
 
       - name: Localization catalogues
-        env:
-          HOME: ${{ runner.temp }}/home
-          CFFIXED_USER_HOME: ${{ runner.temp }}/home
-          TMPDIR: ${{ runner.temp }}/tmp
         run: python -B packaging/i18n_catalogs.py --check
 
       - name: Localization engine tests
-        env:
-          HOME: ${{ runner.temp }}/home
-          CFFIXED_USER_HOME: ${{ runner.temp }}/home
-          TMPDIR: ${{ runner.temp }}/tmp
         run: node --test app/tests/i18n_core_test.cjs

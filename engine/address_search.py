@@ -5,6 +5,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
+from engine import pr_addresses, pr_parcels, pr_permit, pr_rural, pr_rural_model
 from engine.paths import ro_uri
 
 # Keep normalization compatible with tools/build_addresses.py.
@@ -57,10 +58,10 @@ def normalize_de(text):
     words = re.sub(r'[^a-z0-9 ]+', ' ', text).split()
     return ' '.join(word[:-len('strasse')] + 'str' if word.endswith('strasse') else word for word in words)
 
-
-def is_address_query(query):
+def is_address_query(query, include_rural=True):
     """A standalone ZIP remains a place query. A number followed by words is an address."""
-    return bool(re.match(r'^\s*\d[\w-]*\s+\S', query))
+    return bool(re.match(r'^\s*\d[\w-]*\s+\S', query) or pr_addresses.components(query) or
+                pr_parcels.number(query) or (include_rural and (pr_rural.looks_rural(query) or pr_rural.parcel_direction(query))))
 
 
 def is_german_address_query(query):
@@ -151,8 +152,7 @@ def _index_info(path):
         _INFO[key] = (meta.get('norm') or US_NORM, meta.get('source'))
     return _INFO[key]
 
-
-def street_forms(street):
+def street_forms(street, infer_direction=True):
     words = street.split()
     forms = [street, ' '.join(TO_DIGITS.get(word, word) for word in words),
              ' '.join(TO_WORDS.get(word, word) for word in words)]
@@ -164,7 +164,7 @@ def street_forms(street):
             if parts[position] in DIAGONALS:
                 parts[position] = DIAGONALS[parts[position]]
                 forms.append(' '.join(parts))
-    if words[0] not in ('n', 's', 'e', 'w') and words[0] not in DIAGONALS:
+    if infer_direction and words[0] not in ('n', 's', 'e', 'w') and words[0] not in DIAGONALS:
         forms += [f'{direction} {form}' for form in forms[:] for direction in ('n', 's', 'e', 'w')]
     return list(dict.fromkeys(forms))
 
@@ -217,20 +217,90 @@ def _readings(query):
     return [as_typed, by_state] if code and typed[1][-1] in STREET_ENDINGS else [by_state, as_typed]
 
 
-def find_addresses(query, geo_directory, limit=8, near=None):
-    """Return exact house-number matches from installed indexes, never a guessed house.
+def locality_wording(query, geo_directory, offset, limit, named_places=()):
+    if not re.search(r'[,;\s]', query.strip()):
+        return None
+    path = Path(geo_directory) / 'addresses' / 'PR.sqlite'
+    if not path.is_file():
+        return None
+    db = None
+    try:
+        db = sqlite3.connect(ro_uri(path), uri=True)
+        matches = pr_permit.matches(db, query, named_places)
+        if not matches:
+            return None
+        return pr_parcels.candidates(db, None, max(0, offset), limit, matches)
+    except sqlite3.Error:
+        return None
+    finally:
+        if db is not None:
+            db.close()
 
-    A number-first query searches the US-normalized indexes; a German-order query ('Müllerstr. 12a') searches the
-    indexes whose meta norm is de-1. Each index is only ever searched with its own normalization. A number-first
-    query that no US index answers may still name a German house ('77 Unter den Linden'), so the de-1 indexes are
-    asked last, for that street in full."""
-    if is_address_query(query):
-        return (_find_us(query, Path(geo_directory), limit, near)
-                or _find_de_number_first(query, Path(geo_directory), limit, near))
-    parts = _parts_de(query)
-    if parts is None:
+
+def find_addresses(query, geo_directory, limit=8, near=None, model=None, parcel_offset=0, parcel_limit=None):
+    """Find indexed street addresses or explicitly labeled rural road references."""
+    if limit <= 0:
         return []
-    return _find_de(parts, Path(geo_directory), limit, near)
+
+    def prefer_exact_street(rows):
+        # Parcel evidence still wins. A street fix can replace an approximate pin,
+        # but should not discard a separately recorded site such as a school.
+        if (not parcel_offset and any(row['kind'] == 'Road kilometer' for row in rows)
+                and not any('parcelNumber' in row for row in rows)):
+            exact = _street_lookup(query, geo_directory, limit, near, exact_only=True)
+            if exact:
+                return (exact + [row for row in rows if row['kind'] != 'Road kilometer'])[:limit]
+        return rows
+
+    key = pr_parcels.number(query)
+    rural = pr_rural.parse(query, parcel=True)
+    if key or rural or pr_rural.looks_rural(query) or pr_rural.parcel_direction(query):
+        path = Path(geo_directory) / 'addresses' / 'PR.sqlite'
+        if path.is_file():
+            db = None
+            try:
+                db = sqlite3.connect(ro_uri(path), uri=True)
+                parcels = pr_parcels.installed(db)
+                if key:
+                    rows = pr_parcels.by_number(db, key) if parcels and not parcel_offset else []
+                    if rows:
+                        return rows
+                roads = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='pr_road'").fetchone()
+                if not key and (parcels or roads):
+                    wording = pr_permit.matches(db, query) if parcels else {}
+
+                    def lookup(address):
+                        rows = pr_parcels.candidates(db, address, max(0, parcel_offset), parcel_limit or limit, wording) if parcels else []
+                        if address and roads and not parcel_offset:
+                            rows.extend(pr_rural.lookup(db, address, limit))
+                        return rows
+
+                    rows = lookup(rural)
+                    if rows:
+                        return prefer_exact_street(rows)
+                    interpreted = pr_rural_model.interpret(model, query, rural)
+                    rows = lookup(interpreted)
+                    if rows:
+                        for row in rows:
+                            row['interpreted'] = pr_rural_model.description(interpreted)
+                        return prefer_exact_street(rows)
+            except sqlite3.Error:
+                pass
+            finally:
+                if db is not None:
+                    db.close()
+    # Ordinary addresses and places have no parcel continuation pages.
+    if parcel_offset:
+        return []
+    geo_directory = Path(geo_directory)
+    if re.match(r'^\s*\d[\w-]*\s+\S', query):
+        return (_street_lookup(query, geo_directory, limit, near)
+                or _find_de_number_first(query, geo_directory, limit, near))
+    found = _street_lookup(query, geo_directory, limit, near)
+    if found:
+        return found
+    parts = _parts_de(query)
+    return _find_de(parts, geo_directory, limit, near) if parts else []
 
 
 def _parts_de_number_first(query):
@@ -318,17 +388,21 @@ def _find_de(parts, geo_directory, limit, near, whole_street=False):
     return results
 
 
-def _find_us(query, geo_directory, limit, near):
-    for reading in _readings(query):
-        found = _lookup(*reading, geo_directory, limit, near)
+def _street_lookup(query, geo_directory, limit, near, exact_only=False):
+    legacy_number = re.match(r'^\s*\d[\w-]*\s+\S', query)
+    pr_parts = pr_addresses.components(query)
+    if not (legacy_number or pr_parts):
+        return []
+    readings = _readings(query) if legacy_number else [('', [], '', '', [], 'starts')]
+    for reading in readings:
+        found = _lookup(*reading, geo_directory, limit, near, pr_parts, exact_only=exact_only)
         if found:
             return found
     return []
 
 
-def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, near):
-    if not words:
-        return []
+def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, near, pr_parts=None, *, exact_only=False):
+    geo_directory = Path(geo_directory)
     paths = [path for path in sorted((geo_directory / 'addresses').glob('*.sqlite')) if _index_info(path)[0] == US_NORM]
     if state:
         paths = [path for path in paths if path.stem.upper() == state]
@@ -336,21 +410,43 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
     if not paths and legacy.is_file():
         paths = [legacy]
     connections = []
+    pr_results = []
     try:
         for path in paths:
             try:
-                connections.append(sqlite3.connect(ro_uri(path), uri=True))
+                db = sqlite3.connect(ro_uri(path), uri=True)
             except sqlite3.Error:
                 continue
+            try:
+                if path.stem.upper() == 'PR' and db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='meta'").fetchone():
+                    profile = db.execute("SELECT value FROM meta WHERE key='search_profile'").fetchone()
+                    if profile == (pr_addresses.PROFILE,):
+                        if pr_parts:
+                            pr_results = pr_addresses.lookup(db, pr_parts, near, limit)
+                        db.close()
+                        continue
+            except sqlite3.Error:
+                db.close()
+                continue
+            connections.append(db)
+        if not connections or not words or (pr_parts and pr_parts[2]):
+            return pr_results
         for count in range(len(words), 0 if town else len(words) - 1, -1):
             street = ' '.join(words[:count])
             if all(word in set(WORDS.values()) for word in words[:count]):
                 continue
             city = ' '.join(words[count:])
             rows = []
-            for form in street_forms(street):
-                conditions = ['num IN (?, ?)', 'norm >= ?', 'norm < ?']
-                parameters = [number, number.lower(), form, form + '\uffff']
+            for form in street_forms(street, infer_direction=not exact_only):
+                conditions = ['num IN (?, ?)']
+                parameters = [number, number.lower()]
+                if exact_only:
+                    conditions.append('norm = ?')
+                    parameters.append(form)
+                else:
+                    conditions.extend(('norm >= ?', 'norm < ?'))
+                    parameters.extend((form, form + '\uffff'))
                 if state:
                     conditions.append('state = ?')
                     parameters.append(state)
@@ -370,7 +466,7 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                     sql += ' LIMIT ?'
                     parameters.append(limit * 3)
                 plain_city = ' '.join(plain[count:])   # normalize() maps word for word, so the split lines up
-                match = str.__eq__ if town == 'whole' else str.startswith   # 'whole': a state's name read as a town of just that name
+                match = str.__eq__ if exact_only or town == 'whole' else str.startswith   # 'whole': a state's name read as a town of just that name
                 for connection in connections:
                     # Rows the city check drops must not use up the limit, so read on until enough pass it.
                     kept = 0
@@ -399,8 +495,14 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                     })
                     if len(results) == limit:
                         break
-                return results
-        return []
+                if pr_results:
+                    results = pr_results + results
+                    if near:
+                        scale = math.cos(math.radians(near[0]))
+                        results.sort(key=lambda item: (item['lat'] - near[0]) ** 2
+                                     + ((item['lon'] - near[1]) * scale) ** 2)
+                return results[:limit]
+        return pr_results
     finally:
         for connection in connections:
             connection.close()

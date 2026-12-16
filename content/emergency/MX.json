@@ -38,7 +38,7 @@
           "civil protection"
         ]
       },
-      "when": "The single emergency number: medical, security and civil protection emergencies. The call centres must be able to send public security, firefighters, ambulances and civil protection, and work 24 hours a day, every day of the year. The national standard says the service through 9-1-1 must be given free and without restriction, including to phones with no credit, suspended or restricted lines and public phones. The standard leaves phones without a SIM card out of that rule.",
+      "when": "The single emergency number for medical, security and civil protection emergencies. Call centres send public security, firefighters, ambulances and civil protection, 24 hours a day. The national standard says the service through 9-1-1 must be free and unrestricted, including from phones with no credit and public phones, but it leaves phones without a SIM card out of that rule.",
       "source": [
         "https://www.gob.mx/911/articulos/que-es-el-911emergencias",
         "https://www.gob.mx/cms/uploads/attachment/file/895276/NT_CALLE_2023_II-2024_final.pdf",
@@ -120,7 +120,7 @@
           "complaints"
         ]
       },
-      "when": "Not an emergency line: for an emergency call 911. The federal government's contact line, free and confidential, 24 hours a day, every day of the year: questions on government procedures, social programmes and public services, and complaints about federal offices. Option 1 is the Línea de las Mujeres, for women who face violence: legal and psychological guidance, referral to Centros de Justicia para las Mujeres and other support, and advice on how to file a report. It gives guidance and referral and does not send help, but if the caller is at risk 079 can connect the call to 911.",
+      "when": "Not an emergency line: for an emergency call 911. The federal government's 24-hour contact line for questions on procedures, social programmes and public services, and for complaints. Option 1 is the Línea de las Mujeres: legal and psychological guidance and referral for women who face violence. It does not send help, but it can connect a caller at risk to 911.",
       "source": [
         "https://www.gob.mx/sesnsp/articulos/conoce-el-079-opcion-1-linea-de-bienestar-para-las-mujeres",
         "https://www.gob.mx/mujeres/prensa/si-vives-violencia-de-genero-no-estas-sola-llama-a-la-linea-de-las-mujeres-079-opcion-1-y-recibe-acompanamiento-integral",

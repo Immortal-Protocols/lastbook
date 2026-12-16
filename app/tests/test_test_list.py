@@ -16,11 +16,12 @@ MODULE = re.compile(r'\bapp\.tests\.(test_\w+)')
 
 
 def test_command():
-    """The first fenced block under "## Test" in CONTRIBUTING.md, as the modules it names, in order."""
+    """The unittest commands under "## Test" in CONTRIBUTING.md, in order."""
     text = (ROOT / 'CONTRIBUTING.md').read_text(encoding='utf-8')
     section = text.split('\n## Test\n', 1)[1].split('\n## ', 1)[0]
-    block = re.search(r'```\w*\n(.*?)```', section, re.S).group(1)
-    return MODULE.findall(block)
+    blocks = re.findall(r'```\w*\n(.*?)```', section, re.S)
+    return [name for block in blocks for line in block.splitlines()
+            if line.startswith('python3 -B -m unittest ') for name in MODULE.findall(line)]
 
 
 class TestList(unittest.TestCase):

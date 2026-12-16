@@ -24,6 +24,7 @@ Nothing in library-data is written. Caches go to derived/cache.
 """
 import argparse, functools, html, io, ipaddress, json, math, os, re, sqlite3, struct, sys, threading, time, traceback, urllib.parse, zlib
 from array import array
+from contextlib import closing
 from pathlib import Path
 
 if __name__ == '__main__':  # --data must be known before the paths below are worked out
@@ -36,7 +37,7 @@ if __name__ == '__main__':  # --data must be known before the paths below are wo
 import engine.paths as lastbook_paths  # noqa: E402  (data folder and program folder can differ in the packaged app)
 from engine.paths import ro_uri  # noqa: E402
 from engine import saved_pages, address_search, encyclopedias  # noqa: E402
-from engine.setup import api as setup_api  # noqa: E402  (the one module that may download: only when the person asks)
+from engine.setup import api as setup_api, install  # noqa: E402  (the one module that may download: only when the person asks)
 HERE = lastbook_paths.DATA  # holds derived/
 APP = lastbook_paths.APP  # holds web/ and content/
 LIB = lastbook_paths.LIB
@@ -1098,7 +1099,15 @@ def resource_dbs(kinds):
     return out
 
 
-def resource_near(lat, lon, cls, limit):
+def _resource_source(source, detail):
+    """Keep the original source for API clients. The offline card needs words, even in a summary-only result."""
+    fields = {'source': source}
+    if source == 'https://geoservices.ign.fr/rpg':
+        fields['crop_declaration'] = 'IGN/ASP, RPG' + (f" {detail['year']}" if detail.get('year') else '')
+    return fields
+
+
+def resource_near(lat, lon, cls, limit, metric=False):
     out = []
     for path in resource_dbs([cls]):
         with sqlite3.connect(ro_uri(path), uri=True) as db:
@@ -1112,10 +1121,11 @@ def resource_near(lat, lon, cls, limit):
                     break
                 radius *= 2
             for name, y, x, raw, source in rows:
-                detail = json.loads(raw)
-                summary = _resource_summary(cls, detail) + (' · historical stocking record' if cls == 'fish_stocking' else '')
+                detail = _resource_detail(raw, metric)
+                summary = _resource_summary(cls, detail, metric) + (' · historical stocking record' if cls == 'fish_stocking' else '')
                 dist, brg = haversine(lat, lon, y, x)
-                out.append({'cls':cls,'label':HELP[cls],'name':name,'lat':y,'lon':x,'km':round(dist,2),'dir':brg,'detail':summary,'source':source})
+                out.append({'cls': cls, 'label': HELP[cls], 'name': name, 'lat': y, 'lon': x, 'km': round(dist, 2),
+                            'dir': brg, 'detail': summary, **_resource_source(source, detail)})
     return sorted(out, key=lambda p:p['km'])[:limit]
 
 
@@ -1149,7 +1159,22 @@ def resource_view(west, south, east, north, zoom, kinds):
 CLUSTER_PX = 46
 
 
-def _resource_summary(cls, detail):
+def _resource_detail(raw, metric):
+    detail = json.loads(raw or '{}')
+    if metric:
+        # RPG stores acres like the US layer. Prefer original metric measurements when available.
+        for key in ('crop', 'perennial', 'area', 'surface'):
+            if detail.get(key + '_acres') and key + '_ha' not in detail:
+                detail[key + '_ha'] = round(float(detail[key + '_acres']) * 0.40468564224, 2)
+        if detail.get('height_ft') and 'height_m' not in detail:
+            detail['height_m'] = round(float(detail['height_ft']) * 0.3048, 1)
+        for key in ('normal_storage', 'max_storage'):
+            if detail.get(key + '_af') and key + '_m3' not in detail:
+                detail[key + '_m3'] = round(float(detail[key + '_af']) * 1233.48184)
+    return detail
+
+
+def _resource_summary(cls, detail, metric=False):
     keys = {'mineral': ('commod1', 'commod2', 'dev_stat'), 'oil_gas_well': ('WellTypeLabel', 'FieldName', 'API'),
             'fish_stocking': ('FishType', 'Counties'), 'boat_launch': ('Water_Body', 'Facility_Type'),
             'dam': ('purpose', 'river', 'county'), 'reservoir': ('reservoir_type', 'water_type', 'state'),
@@ -1157,11 +1182,19 @@ def _resource_summary(cls, detail):
     out = [str(detail.get(k)) for k in keys if detail.get(k)]
     if detail.get('not_drinking_water'):
         out.insert(0, 'NOT drinking water')
-    if detail.get('area_acres'):
+    if metric and detail.get('area_ha'):
+        out.insert(0, f"{detail['area_ha']:,g} ha")
+    elif not metric and detail.get('area_acres'):
         out.insert(0, f"{detail['area_acres']:,} acres")
-    if detail.get('crop_acres'):
+    if metric and detail.get('crop_ha'):
+        out.append(f"about {detail['crop_ha']:,g} ha in this block")
+    elif not metric and detail.get('crop_acres'):
         out.append(f"about {round(detail['crop_acres']):,} acres in this block")
-    if detail.get('normal_storage_af'):
+    if metric and detail.get('height_m'):
+        out.append(f"{detail['height_m']} m high")
+    if metric and detail.get('normal_storage_m3'):
+        out.append(f"{detail['normal_storage_m3']:,} m³ stored")
+    elif not metric and detail.get('normal_storage_af'):
         out.append(f"{int(float(detail['normal_storage_af'])):,} acre-ft stored")
     return ' · '.join(out)
 
@@ -1207,6 +1240,7 @@ def pins(west, south, east, north, zoom, kinds):
 def _pins(west, south, east, north, cx, cy, kinds, version):
     services = [k for k in kinds if k in HELP and k not in RESOURCE_KINDS]
     resources = [k for k in kinds if k in RESOURCE_KINDS]
+    metric = bool(resources and regional_map())
     cells = {}
 
     def add(kind, n, sites, lat, lon, x0, x1, y0, y1, name, detail, source):
@@ -1237,7 +1271,7 @@ def _pins(west, south, east, north, cx, cy, kinds, version):
                    "AND r.kind IN (%s) GROUP BY r.kind, CAST((r.lon+180)/? AS INT), CAST((r.lat+90)/? AS INT)" % ','.join('?' * len(resources)))
             g = 3 if path == CROPDB and cx > 1e-5 else 1  # farm blocks are dense: group them more coarsely (the colour overlay shows the detail)
             for k, n, la, lo, x0, x1, y0, y1, name, detail, source, sites in rdb.execute(sql, (west, east, south, north, *resources, cx * g, cy * g)):
-                add(k, n, sites, la, lo, x0, x1, y0, y1, name or '', json.loads(detail or '{}') if sites == 1 else {}, source or '')
+                add(k, n, sites, la, lo, x0, x1, y0, y1, name or '', _resource_detail(detail, metric) if sites == 1 else {}, source or '')
         finally:
             rdb.close()
     out = []
@@ -1246,7 +1280,8 @@ def _pins(west, south, east, north, cx, cy, kinds, version):
         single = c['count'] == 1
         if single:
             c['label'] = HELP.get(c['cls'], c['cls'])
-            c['summary'] = _resource_summary(c['cls'], c['detail'])
+            c['summary'] = _resource_summary(c['cls'], c['detail'], metric)
+            c.update(_resource_source(c['source'], c['detail']))
         else:
             c['cls'] = max(c['kinds'], key=c['kinds'].get)
             c['name'] = c['detail'] = c['source'] = None
@@ -1276,6 +1311,7 @@ def members(west, south, east, north, kinds, lat, lon, limit=60):
     """Individual records inside a cluster's bounds, nearest to its centre first."""
     services = [k for k in kinds if k in HELP and k not in RESOURCE_KINDS]
     resources = [k for k in kinds if k in RESOURCE_KINDS]
+    metric = bool(resources and regional_map())
     rows = []
     eps = 1e-4  # the R-tree keeps float32 bounds (~1e-5° error)
     if services:
@@ -1291,9 +1327,9 @@ def members(west, south, east, north, kinds, lat, lon, limit=60):
                     "SELECT r.kind,r.name,r.lat,r.lon,r.detail,r.source FROM spatial s CROSS JOIN resource r ON r.id=s.id "
                     "WHERE s.minx>=? AND s.maxx<=? AND s.miny>=? AND s.maxy<=? AND r.kind IN (%s) LIMIT 2000" % ','.join('?' * len(resources)),
                     (west - eps, east + eps, south - eps, north + eps, *resources)):
-                detail = json.loads(d or '{}')
+                detail = _resource_detail(d, metric)
                 rows.append({'cls': k, 'label': HELP[k], 'name': n or '', 'lat': y, 'lon': x, 'detail': detail,
-                             'summary': _resource_summary(k, detail), 'source': src or ''})
+                             'summary': _resource_summary(k, detail, metric), **_resource_source(src or '', detail)})
     rows = [r for r in rows if r['cls'] in RESOURCE_KINDS] + dedupe_named([r for r in rows if r['cls'] not in RESOURCE_KINDS])
     for r in rows:
         r['km'], r['dir'] = haversine(lat, lon, r['lat'], r['lon'])
@@ -1304,11 +1340,12 @@ def members(west, south, east, north, kinds, lat, lon, limit=60):
 
 def near(lat, lon, classes, limit=8):
     db = mapdb()
+    metric = bool(RESOURCE_KINDS.intersection(classes) and regional_map())
     limit = max(1, min(limit, 50))
     out = []
     for cls in classes:
         if cls in RESOURCE_KINDS:
-            out.extend(resource_near(lat, lon, cls, limit))
+            out.extend(resource_near(lat, lon, cls, limit, metric))
             continue
         sources = [d for d in (db, national_mapdb()) if d is not None]
         d = 0.02
@@ -1376,6 +1413,7 @@ def water_places(q, limit=10, near=None):
     core = [w for w in words if w not in WATER_WORDS]
     if not core:
         return []
+    region = regional_map().get('region')
     db = sqlite3.connect(ro_uri(WATERDB), uri=True)
     try:
         try:
@@ -1397,18 +1435,26 @@ def water_places(q, limit=10, near=None):
         db.close()
     out = []
     for kind, name, lat, lon, raw in rows:
-        d = json.loads(raw or '{}')
+        d = _resource_detail(raw, bool(region))
         text = (name + ' ' + (d.get('other_names') or '')).lower()
         score = (sum(w in text for w in words) * 2 + (core[0] in text) + (kind != 'dam') + (name.lower() == q.lower().strip()) * 3
                  + math.log10(float(d.get('area_acres') or d.get('surface_acres') or 1) + 1) / 3 + near_bonus(near, lat, lon))
-        where = ', '.join(x for x in (d.get('county') and d['county'] + ' County', d.get('state')) if x)
+        county = d.get('county')
+        if county and not region:
+            county += ' County'
+        where = ', '.join(x for x in (county, d.get('state')) if x)
         extra = f" · also called {d['other_names']}" if d.get('other_names') else ''
+        if region and d.get('height_m'):
+            extra += f" · {d['height_m']} m high"
         away = ''
         if near:
             km = haversine(near[0], near[1], lat, lon)[0]
-            away = f" · {km / 1.609:,.0f} mi away" if km >= 1.6 else ' · nearby'
+            if region:
+                away = f" · {km:,.0f} km away" if km >= 1 else f" · {km * 1000:.0f} m away"
+            else:
+                away = f" · {km / 1.609:,.0f} mi away" if km >= 1.6 else ' · nearby'
         out.append((score, {'name': name, 'kind': {'dam': 'Dam', 'reservoir': 'Reservoir', 'lake': 'Lake'}[kind],
-                            'detail': (where or 'United States') + extra + away, 'lat': lat, 'lon': lon, 'source': 'water', 'onMap': True}))
+                            'detail': (where or region or 'United States') + extra + away, 'lat': lat, 'lon': lon, 'source': 'water', 'onMap': True}))
     out.sort(key=lambda t: -t[0])
     return [o for _, o in out[:limit]]
 
@@ -1577,9 +1623,66 @@ def map_contents():
     return {'layers': sorted(kinds), 'bounds': bounds, 'detail': bool(boxes), 'contours': contours}
 
 
+def layer_meta(path):
+    if path.exists():
+        try:
+            with closing(sqlite3.connect(ro_uri(path), uri=True)) as db:
+                return dict(db.execute('SELECT key,value FROM meta'))
+        except sqlite3.Error:  # older layers may have no meta table
+            pass
+    return {}
+
+
+def regional_map(local=None):
+    """Region builds put the streets in national.sqlite. Spain names the area in the map receipt."""
+    receipt = install.map_set(HERE) or {}
+    meta = {**(layer_meta(MAPDB) if local is None else local), **layer_meta(HERE / 'derived/geo/national.sqlite')}
+    country = str(receipt.get('country') or meta.get('country') or '').upper()
+    region = str(meta.get('region') or (country and (receipt.get('title') or receipt.get('name') or country)))
+    if country == 'US' or not region or re.match(r'^(USA?|United States)\b', region, re.I):
+        return {}
+    if not country and (region.upper() in address_search.STATE_CODES or region.lower() in address_search.STATES):
+        return {}
+    # Only public map descriptions, never build paths, checksums or lists of input files.
+    result = {k: meta.get(k) or receipt.get(k) for k in ('data_as_of', 'source', 'credit', 'help_points', 'bounds')}
+    return {**result, 'region': region}
+
+
+def regional_datasets(meta):
+    credit = meta['credit'] or meta['source'] or ''
+    credits = [credit] if credit else []
+    datasets = [{'label': meta['region'], 'status': ' · '.join(filter(None, (meta['data_as_of'], credit)))}]
+    if meta['help_points']:
+        datasets.append({'label': 'Help points', 'status': meta['help_points']})
+    for path, label in ((PLACEDB, 'Place names'), (WATERDB, 'Water and dams'), (TERRAINDB, 'Elevation'),
+                        (BLDGDB, 'Buildings'), (CROPDB, 'Orchards, vineyards and berry fields')):
+        layer = layer_meta(path)
+        source = layer.get('source') or layer.get('attribution')
+        if source:
+            datasets.append({'label': label, 'status': source})
+            if layer.get('attribution'):
+                credits.append(layer['attribution'])
+    return datasets, ' · '.join(dict.fromkeys(credits))
+
+
 def map_info():
-    db = mapdb()
-    meta = dict(db.execute('SELECT key,value FROM meta').fetchall()) if db else {}
+    local = layer_meta(MAPDB)
+    meta = regional_map(local)
+    national = {k: v for k, v in national_status().items() if k not in ('source', 'database')}
+    if meta:
+        datasets, credit = regional_datasets(meta)
+        extra = dict(map_contents())
+        try:
+            box = meta['bounds']
+            bounds = [float(v) for v in (box.split(',') if isinstance(box, str) else box)]
+            if len(bounds) == 4 and -180 <= bounds[0] < bounds[2] <= 180 and -90 <= bounds[1] < bounds[3] <= 90:
+                extra['bounds'] = bounds
+        except (TypeError, ValueError):
+            pass  # fall back to the area covered by help points
+        return {**extra, 'units': 'metric', 'meta': meta, 'credit': credit, 'datasets': datasets,
+                'national': national, 'version': data_version(), 'aerial': has_aerial(),
+                'aerial_detail': None, 'aerial_rev': None, 'terrain_circle': None}
+    meta = local
     geo = []
     for rel, label, status in [
         ('geography/openstreetmap/socal-latest-free.gpkg.zip', 'Southern California streets, buildings, water and places (OpenStreetMap)', 'Shown on this map'),
@@ -1656,7 +1759,7 @@ def map_info():
     if pack:
         extra.update(map_contents())
         geo = pack_datasets(extra)
-    return {**extra, 'meta': meta, 'datasets': geo, 'national': {k: v for k, v in national_status().items() if k not in ('source', 'database')}, 'version': data_version(), 'aerial_detail': detail, 'aerial_rev': rev, 'terrain_circle': tdetail}
+    return {**extra, 'units': 'us', 'meta': meta, 'datasets': geo, 'national': national, 'version': data_version(), 'aerial_detail': detail, 'aerial_rev': rev, 'terrain_circle': tdetail}
 
 
 def pack_datasets(have):

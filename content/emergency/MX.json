@@ -1,0 +1,229 @@
+{
+  "country": "Mexico",
+  "code": "MX",
+  "calling_code": "+52",
+  "languages": [
+    "es"
+  ],
+  "general": "911",
+  "services": [
+    {
+      "kind": "general",
+      "name": "Número Único de Llamadas de Emergencia 9-1-1",
+      "number": "911",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.gob.mx/cms/uploads/attachment/file/895276/NT_CALLE_2023_II-2024_final.pdf",
+      "free": null,
+      "keywords": {
+        "es": [
+          "emergencia",
+          "emergencias",
+          "ambulancia",
+          "bomberos",
+          "policía",
+          "protección civil",
+          "auxilio"
+        ],
+        "en": [
+          "emergency",
+          "ambulance",
+          "fire",
+          "police",
+          "civil protection"
+        ]
+      },
+      "when": "The single emergency number: medical, security and civil protection emergencies. The call centres must be able to send public security, firefighters, ambulances and civil protection, and work 24 hours a day, every day of the year. The national standard says the service through 9-1-1 must be given free and without restriction, including to phones with no credit, suspended or restricted lines and public phones. The standard leaves phones without a SIM card out of that rule.",
+      "source": [
+        "https://www.gob.mx/911/articulos/que-es-el-911emergencias",
+        "https://www.gob.mx/cms/uploads/attachment/file/895276/NT_CALLE_2023_II-2024_final.pdf",
+        "https://www.gob.mx/cenapred/articulos/usa-de-manera-responsable-el-9-1-1"
+      ],
+      "url": "https://www.gob.mx/911",
+      "area_whole_country": true,
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Línea de la Vida (CONASAMA, Secretaría de Salud)",
+      "number": "800 911 2000",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.gob.mx/conasama/articulos/linea-de-la-vida-800-911-2000",
+      "free": true,
+      "free_source": "https://www.gob.mx/conasama/articulos/linea-de-la-vida-800-911-2000",
+      "keywords": {
+        "es": [
+          "línea de la vida",
+          "suicidio",
+          "salud mental",
+          "adicciones",
+          "crisis",
+          "depresión"
+        ],
+        "en": [
+          "suicide",
+          "crisis line",
+          "mental health",
+          "addiction"
+        ]
+      },
+      "when": "Free guidance on addictions, gender violence, suicidal thoughts and other mental health problems, for the caller or for someone close to them, 24 hours a day, every day of the year. A programme of the Secretaría de Salud, run by the Comisión Nacional de Salud Mental y Adicciones (CONASAMA).",
+      "source": [
+        "https://www.gob.mx/conasama/articulos/linea-de-la-vida-800-911-2000",
+        "https://www.gob.mx/conasama/prensa/linea-de-la-vida-celebra-25-anos-de-servicio-humano-para-poblacion-con-problemas-de-salud-mental"
+      ],
+      "url": "https://www.gob.mx/conasama/articulos/linea-de-la-vida-800-911-2000",
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Línea 079 (Gobierno de México)",
+      "number": "079",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.gob.mx/sesnsp/articulos/conoce-el-079-opcion-1-linea-de-bienestar-para-las-mujeres",
+      "keywords": {
+        "es": [
+          "079",
+          "línea de las mujeres",
+          "violencia de género",
+          "violencia contra la mujer",
+          "violencia familiar",
+          "mujeres",
+          "trámites",
+          "programas sociales",
+          "quejas"
+        ],
+        "en": [
+          "violence against women",
+          "domestic violence",
+          "gender violence",
+          "women",
+          "government services",
+          "social programmes",
+          "complaints"
+        ]
+      },
+      "when": "Not an emergency line: for an emergency call 911. The federal government's contact line, free and confidential, 24 hours a day, every day of the year: questions on government procedures, social programmes and public services, and complaints about federal offices. Option 1 is the Línea de las Mujeres, for women who face violence: legal and psychological guidance, referral to Centros de Justicia para las Mujeres and other support, and advice on how to file a report. It gives guidance and referral and does not send help, but if the caller is at risk 079 can connect the call to 911.",
+      "source": [
+        "https://www.gob.mx/sesnsp/articulos/conoce-el-079-opcion-1-linea-de-bienestar-para-las-mujeres",
+        "https://www.gob.mx/mujeres/prensa/si-vives-violencia-de-genero-no-estas-sola-llama-a-la-linea-de-las-mujeres-079-opcion-1-y-recibe-acompanamiento-integral",
+        "https://www.gob.mx/cofepris/es/articulos/fortalecen-atencion-a-la-ciudadania-con-linea-079-para-tramites-de-la-cofepris"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Línea 079 (Gobierno de México), WhatsApp",
+      "number": "55 2230 2128",
+      "how": [
+        "chat"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "es": [
+          "079",
+          "whatsapp",
+          "trámites",
+          "programas sociales",
+          "quejas"
+        ],
+        "en": [
+          "whatsapp",
+          "government services",
+          "social programmes",
+          "complaints"
+        ]
+      },
+      "when": "Not an emergency line: for an emergency call 911. The WhatsApp channel of the 079 contact centre. Add the number as a contact to write to it. The cited pages do not give its hours or cost, and do not say whether it reaches the Línea de las Mujeres.",
+      "source": [
+        "https://www.gob.mx/cofepris/es/articulos/fortalecen-atencion-a-la-ciudadania-con-linea-079-para-tramites-de-la-cofepris",
+        "https://www.gob.mx/atdt/comunicacion/linea-de-contacto-con-ciudadania-079-y-seguimiento-a-quejas-sobre-tramites-federales-suma-5-5-millones-de-atenciones"
+      ],
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Ángeles Verdes",
+      "number": "078",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.gob.mx/sectur/angelesverdes/documentos/servicios-gratuitos-de-angeles-verdes",
+      "keywords": {
+        "es": [
+          "ángeles verdes",
+          "auxilio mecánico",
+          "asistencia vial",
+          "carretera",
+          "información turística"
+        ],
+        "en": [
+          "roadside assistance",
+          "mechanical help",
+          "breakdown",
+          "tourist information",
+          "highway"
+        ]
+      },
+      "when": "Free support for travellers on the road from the Secretaría de Turismo's Ángeles Verdes: mechanical help, tourist information or roadside assistance.",
+      "source": [
+        "https://www.gob.mx/sectur/angelesverdes/documentos/servicios-gratuitos-de-angeles-verdes",
+        "https://www.gob.mx/sectur/angelesverdes"
+      ],
+      "url": "https://www.gob.mx/sectur/angelesverdes",
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Denuncia Anónima 089",
+      "number": "089",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "es": [
+          "denuncia anónima",
+          "denuncia",
+          "extorsión",
+          "delito"
+        ],
+        "en": [
+          "anonymous report",
+          "crime report",
+          "extortion"
+        ]
+      },
+      "when": "Not an emergency line: for an emergency call 911. A line for anonymous crime reports, such as extortion. The service keeps the caller's identity confidential and works nationwide, 24 hours a day, every day of the year.",
+      "source": "https://www.gob.mx/sspc/prensa/relanzan-089-para-denuncia-ciudadana-sspc",
+      "area_whole_country": true,
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    }
+  ]
+}

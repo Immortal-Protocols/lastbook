@@ -1,0 +1,71 @@
+name: Tests (macOS)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # A standard runner: free for public repositories. Larger macOS runners are billed.
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803  # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38  # v6
+        with:
+          node-version: "lts/*"
+
+      - name: Install system packages
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install poppler
+
+      - name: Install Python packages
+        run: python -m pip install -r packaging/requirements_macos.txt
+
+      # The steps after this one run with a throwaway HOME and TMPDIR, so nothing they write
+      # reaches the runner's real profile. Foundation ignores HOME and reads CFFIXED_USER_HOME.
+      - name: Make disposable home and temp folders
+        run: |
+          mkdir -p "$RUNNER_TEMP/home" "$RUNNER_TEMP/tmp"
+          {
+            echo "HOME=$RUNNER_TEMP/home"
+            echo "CFFIXED_USER_HOME=$RUNNER_TEMP/home"
+            echo "TMPDIR=$RUNNER_TEMP/tmp"
+          } >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        # The modules come from CONTRIBUTING.md, read by the same parser test_test_list
+        # uses, so this workflow keeps no second copy of the list to drift.
+        run: |
+          python -B -c 'import tempfile; from pathlib import Path; print("home:", Path.home()); print("temp:", tempfile.gettempdir())'
+          modules=$(python -B -c 'from app.tests.test_test_list import test_command; print(*("app.tests." + m for m in test_command()))')
+          test -n "$modules"
+          echo "$(wc -w <<< "$modules" | tr -d ' ') modules: $modules"
+          # shellcheck disable=SC2086
+          python -B -m unittest -v $modules
+
+      - name: Localization catalogues
+        run: python -B packaging/i18n_catalogs.py --check
+
+      - name: Localization engine tests
+        run: node --test app/tests/i18n_core_test.cjs

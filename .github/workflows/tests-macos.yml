@@ -62,7 +62,7 @@ jobs:
           test -n "$modules"
           echo "$(wc -w <<< "$modules" | tr -d ' ') modules: $modules"
           # shellcheck disable=SC2086
-          python -B -m unittest $modules
+          python -B -m unittest -v $modules
 
       - name: Localization catalogues
         run: python -B packaging/i18n_catalogs.py --check

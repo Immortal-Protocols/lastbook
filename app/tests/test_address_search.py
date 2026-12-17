@@ -769,5 +769,74 @@ class GermanAddressSearchTests(unittest.TestCase):
                     self.assertEqual(server.places(f'{spelling} Sampleville'), [])
 
 
+class AddressSourceTests(unittest.TestCase):
+    """A US-scheme address result credits the source its index records, so a non-Overture index (an OpenStreetMap
+    region index) is not labelled Overture Maps. Indexes that record no source, or an Overture release, still show
+    'Overture Maps'."""
+    OSM = 'OpenStreetMap contributors, via Geofabrik guyana-latest.osm.pbf (ODbL 1.0), addr:* tags'
+    OVERTURE = 'Overture Maps addresses 2026-10-21.0 (open licences, mostly CDLA-Permissive-2.0)'
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.geo = Path(self.temp.name)
+        (self.geo / 'addresses').mkdir()
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def write_index(self, path, rows, source=None):
+        db = sqlite3.connect(path)
+        try:
+            db.execute('CREATE TABLE addr(num TEXT,street TEXT,norm TEXT,city TEXT,state TEXT,zip TEXT,lat REAL,lon REAL)')
+            db.execute('CREATE INDEX addr_norm ON addr(norm,num)')
+            db.executemany('INSERT INTO addr VALUES(?,?,?,?,?,?,?,?)',
+                           [(num, street, normalize(street), city, st, z, lat, lon) for num, street, city, st, z, lat, lon in rows])
+            if source is not None:
+                db.execute('CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT)')
+                db.executemany('INSERT INTO meta VALUES(?,?)', [('built', '2026-11-23T00:00:00'), ('source', source)])
+            db.commit()
+        finally:
+            db.close()
+
+    def test_recorded_openstreetmap_source_is_credited(self):
+        """A synthetic Guyana-style index (state 'GY', no norm key) that records OpenStreetMap shows OpenStreetMap."""
+        self.write_index(self.geo / 'addresses' / 'GY.sqlite',
+                         [('12', 'Example Street', 'Georgetown', 'GY', '', 6.80, -58.16)], source=self.OSM)
+        found = find_addresses('12 Example Street Georgetown', self.geo)
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['source'], self.OSM)
+        self.assertTrue(found[0]['source'].startswith('OpenStreetMap'))
+
+    def test_legacy_indexes_without_a_source_show_overture_maps(self):
+        """A state index with no meta table, and the legacy single addresses.sqlite, keep the 'Overture Maps' credit."""
+        self.write_index(self.geo / 'addresses' / 'MI.sqlite', [('18001', 'W Nine Mile Road', 'Novi', 'MI', '48375', 42.45, -83.47)])
+        self.assertEqual(find_addresses('18001 nine mile', self.geo)[0]['source'], 'Overture Maps')
+        (self.geo / 'addresses' / 'MI.sqlite').unlink()
+        self.write_index(self.geo / 'addresses.sqlite', [('77', 'Linden Street', 'Novi', 'MI', '48375', 42.40, -83.40)])
+        self.assertEqual(find_addresses('77 Linden', self.geo)[0]['source'], 'Overture Maps')
+
+    def test_each_index_credits_its_own_source(self):
+        """With an Overture US index and an OpenStreetMap index installed together, each result keeps its own credit."""
+        self.write_index(self.geo / 'addresses' / 'MI.sqlite',
+                         [('5', 'Example Street', 'Novi', 'MI', '48375', 42.45, -83.47)], source=self.OVERTURE)
+        self.write_index(self.geo / 'addresses' / 'GY.sqlite',
+                         [('5', 'Example Street', 'Georgetown', 'GY', '', 6.80, -58.16)], source=self.OSM)
+        credits = {hit['detail']: hit['source'] for hit in find_addresses('5 Example Street', self.geo)}
+        self.assertEqual(credits, {'Novi, MI, 48375': 'Overture Maps', 'Georgetown, GY': self.OSM})
+
+    def test_non_text_or_blank_source_falls_back_to_overture_maps(self):
+        """An index whose meta source is stored as SQLite bytes, or is blank, is treated as recording no source: the
+        address still returns, with the legacy 'Overture Maps' credit."""
+        for n, source in enumerate((self.OSM.encode(), '', '   ')):
+            with self.subTest(source=source):
+                geo = self.geo / f'case{n}'      # a fresh directory per case, so no cached meta carries over
+                (geo / 'addresses').mkdir(parents=True)
+                self.write_index(geo / 'addresses' / 'MI.sqlite',
+                                 [('18001', 'W Nine Mile Road', 'Novi', 'MI', '48375', 42.45, -83.47)], source=source)
+                found = find_addresses('18001 nine mile', geo)
+                self.assertEqual(len(found), 1)
+                self.assertEqual(found[0]['source'], 'Overture Maps')
+
+
 if __name__ == '__main__':
     unittest.main()

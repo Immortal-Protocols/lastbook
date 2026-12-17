@@ -90,14 +90,14 @@
     },
     {
       "kind": "other",
-      "name": "Línea 079 (Gobierno de México)",
+      "name": "Línea de las Mujeres (079, opción 1)",
       "number": "079",
       "how": [
         "call"
       ],
       "works_from": [],
       "free": true,
-      "free_source": "https://www.gob.mx/sesnsp/articulos/conoce-el-079-opcion-1-linea-de-bienestar-para-las-mujeres",
+      "free_source": "https://www.gob.mx/mujeres/prensa/si-vives-violencia-de-genero-no-estas-sola-llama-a-la-linea-de-las-mujeres-079-opcion-1-y-recibe-acompanamiento-integral",
       "keywords": {
         "es": [
           "079",
@@ -105,60 +105,22 @@
           "violencia de género",
           "violencia contra la mujer",
           "violencia familiar",
-          "mujeres",
-          "trámites",
-          "programas sociales",
-          "quejas"
+          "mujeres"
         ],
         "en": [
           "violence against women",
           "domestic violence",
           "gender violence",
-          "women",
-          "government services",
-          "social programmes",
-          "complaints"
+          "women"
         ]
       },
-      "when": "Not an emergency line: for an emergency call 911. The federal government's 24-hour contact line for questions on procedures, social programmes and public services, and for complaints. Option 1 is the Línea de las Mujeres: legal and psychological guidance and referral for women who face violence. It does not send help, but it can connect a caller at risk to 911.",
+      "when": "Not an emergency line: for an emergency call 911. Call 079 and press option 1 for the Línea de las Mujeres: free, confidential legal and psychological guidance and referral for women who face violence, 24 hours a day, every day of the year. It does not send help, but it can connect a caller at risk to 911.",
       "source": [
-        "https://www.gob.mx/sesnsp/articulos/conoce-el-079-opcion-1-linea-de-bienestar-para-las-mujeres",
         "https://www.gob.mx/mujeres/prensa/si-vives-violencia-de-genero-no-estas-sola-llama-a-la-linea-de-las-mujeres-079-opcion-1-y-recibe-acompanamiento-integral",
+        "https://www.gob.mx/sesnsp/articulos/conoce-el-079-opcion-1-linea-de-bienestar-para-las-mujeres",
         "https://www.gob.mx/cofepris/es/articulos/fortalecen-atencion-a-la-ciudadania-con-linea-079-para-tramites-de-la-cofepris"
       ],
       "area_whole_country": true,
-      "checked_on": "2026-12-16",
-      "verified": "official"
-    },
-    {
-      "kind": "other",
-      "name": "Línea 079 (Gobierno de México), WhatsApp",
-      "number": "55 2230 2128",
-      "how": [
-        "chat"
-      ],
-      "works_from": [],
-      "free": null,
-      "keywords": {
-        "es": [
-          "079",
-          "whatsapp",
-          "trámites",
-          "programas sociales",
-          "quejas"
-        ],
-        "en": [
-          "whatsapp",
-          "government services",
-          "social programmes",
-          "complaints"
-        ]
-      },
-      "when": "Not an emergency line: for an emergency call 911. The WhatsApp channel of the 079 contact centre. Add the number as a contact to write to it. The cited pages do not give its hours or cost, and do not say whether it reaches the Línea de las Mujeres.",
-      "source": [
-        "https://www.gob.mx/cofepris/es/articulos/fortalecen-atencion-a-la-ciudadania-con-linea-079-para-tramites-de-la-cofepris",
-        "https://www.gob.mx/atdt/comunicacion/linea-de-contacto-con-ciudadania-079-y-seguimiento-a-quejas-sobre-tramites-federales-suma-5-5-millones-de-atenciones"
-      ],
       "checked_on": "2026-12-16",
       "verified": "official"
     },
@@ -188,8 +150,9 @@
           "highway"
         ]
       },
-      "when": "Free support for travellers on the road from the Secretaría de Turismo's Ángeles Verdes: mechanical help, tourist information or roadside assistance.",
+      "when": "Free support for travellers on the road from the Secretaría de Turismo's Ángeles Verdes: mechanical help, tourist information or roadside assistance. It covers the national network of federal roads and highways (230 routes) and sends a unit only when the caller is inside that coverage. It works 365 days a year; the cited pages do not give its hours.",
       "source": [
+        "https://www.gob.mx/sectur/angelesverdes/es/articulos/078-el-numero-gratuito-que-te-acompana-auxilia-y-orienta?idiom=es",
         "https://www.gob.mx/sectur/angelesverdes/documentos/servicios-gratuitos-de-angeles-verdes",
         "https://www.gob.mx/sectur/angelesverdes"
       ],
@@ -220,7 +183,10 @@
         ]
       },
       "when": "Not an emergency line: for an emergency call 911. A line for anonymous crime reports, such as extortion. The service keeps the caller's identity confidential and works nationwide, 24 hours a day, every day of the year.",
-      "source": "https://www.gob.mx/sspc/prensa/relanzan-089-para-denuncia-ciudadana-sspc",
+      "source": [
+        "https://www.gob.mx/sspc/prensa/relanzan-089-para-denuncia-ciudadana-sspc",
+        "https://sidof.segob.gob.mx/notas/docFuente/5802180"
+      ],
       "area_whole_country": true,
       "checked_on": "2026-12-16",
       "verified": "official"

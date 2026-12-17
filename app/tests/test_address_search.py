@@ -824,6 +824,19 @@ class AddressSourceTests(unittest.TestCase):
         credits = {hit['detail']: hit['source'] for hit in find_addresses('5 Example Street', self.geo)}
         self.assertEqual(credits, {'Novi, MI, 48375': 'Overture Maps', 'Georgetown, GY': self.OSM})
 
+    def test_non_text_or_blank_source_falls_back_to_overture_maps(self):
+        """An index whose meta source is stored as SQLite bytes, or is blank, is treated as recording no source: the
+        address still returns, with the legacy 'Overture Maps' credit."""
+        for n, source in enumerate((self.OSM.encode(), '', '   ')):
+            with self.subTest(source=source):
+                geo = self.geo / f'case{n}'      # a fresh directory per case, so no cached meta carries over
+                (geo / 'addresses').mkdir(parents=True)
+                self.write_index(geo / 'addresses' / 'MI.sqlite',
+                                 [('18001', 'W Nine Mile Road', 'Novi', 'MI', '48375', 42.45, -83.47)], source=source)
+                found = find_addresses('18001 nine mile', geo)
+                self.assertEqual(len(found), 1)
+                self.assertEqual(found[0]['source'], 'Overture Maps')
+
 
 if __name__ == '__main__':
     unittest.main()

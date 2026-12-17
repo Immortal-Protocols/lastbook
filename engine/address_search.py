@@ -154,9 +154,12 @@ def _index_info(path):
 
 def _credit(path):
     """The source a result from this index shows: the index's own meta source, or 'Overture Maps' when it records none
-    (older indexes) or records an Overture release (the published US state indexes), so US results read as before."""
+    (older indexes), records non-text or blank metadata (treated as missing), or records an Overture release (the
+    published US state indexes), so US results read as before."""
     recorded = _index_info(path)[1]
-    return 'Overture Maps' if not recorded or recorded.startswith('Overture Maps') else recorded
+    if not isinstance(recorded, str) or not recorded.strip():
+        return 'Overture Maps'
+    return 'Overture Maps' if recorded.startswith('Overture Maps') else recorded
 
 
 def street_forms(street):

@@ -41,6 +41,15 @@ const state = (extra = {}) => ({ mode: 'first-run', hardware: { disks: [], ai: {
 let bad = 0;
 const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else console.log('ok  ', name) };
 
+for (const status of ['done', 'paused']) {
+  const job = { state: status, kept_files: '/drive/A & B/<test>/kept-1/LastbookData',
+    items: [{ id: 'small', kind: 'pack', state: status, title: 'Small', bytes_done: 0, bytes_total: 1 }] };
+  const p = page({ state: state({ job }), job });
+  await flush();
+  const html = p.el('#main').innerHTML;
+  check('shows the saved folder on ' + status, html.includes('A &amp; B/&lt;test&gt;/kept-1/LastbookData'));
+}
+
 {   // an empty manifest is asked for again
   let n = 0;
   const p = page({ state: () => (++n === 1 ? state({ manifest: { packs: [], models: [], maps: [] } }) : state()) });

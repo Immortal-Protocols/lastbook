@@ -57,7 +57,7 @@ class Map(ux_harness.LibraryTest):
                 colors.forEach((v, i) => { g.fillStyle = v; g.fillRect(i * 128, 0, 128, 256) });
                 return c.toDataURL().split(',')[1];
             }''', colors)
-            page.route(f'**/api/map/{layer}/**', lambda r, *, data=base64.b64decode(png): r.fulfill(content_type='image/png', body=data))
+            page.route(f'**/api/map/{layer}/**', lambda r, *_, data=base64.b64decode(png): r.fulfill(content_type='image/png', body=data))
         page.evaluate('location.hash = "#/map?lat=49&lon=0&z=13&layers=orchard"')
         expect(page.locator('#near')).to_contain_text(area)
         return page

@@ -1597,10 +1597,12 @@ def _distinct(path, sql):
 
 
 @functools.lru_cache(maxsize=1)
-def map_contents():
+def map_contents(files=None):
     """What a pack's map really holds, decided from its own files: which pin kinds, and the box they fall in. The rest of the map is the plain base."""
     kinds, boxes = set(), []
     for path in (MAPDB, HERE / 'derived/geo/national.sqlite'):
+        if files is not None and path not in files:
+            continue
         kinds |= set(_distinct(path, 'SELECT DISTINCT cls FROM poi'))
         if Path(path).exists():
             db = sqlite3.connect(ro_uri(path), uri=True)
@@ -1613,8 +1615,10 @@ def map_contents():
             finally:
                 db.close()
     for path in (LIB / 'geography/resources/atlas.sqlite', WATERDB, CROPDB):
+        if files is not None and path not in files:
+            continue
         kinds |= set(_distinct(path, 'SELECT DISTINCT kind FROM resource'))
-    contours = any(r for r in _distinct(TERRAINDB, 'SELECT 1 FROM tile WHERE z>=11 LIMIT 1'))
+    contours = (files is None or TERRAINDB in files) and bool(_distinct(TERRAINDB, 'SELECT 1 FROM tile WHERE z>=11 LIMIT 1'))
     bounds = None
     if boxes:
         bounds = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
@@ -1633,22 +1637,56 @@ def layer_meta(path):
     return {}
 
 
-def regional_map(local=None):
-    """Region builds put the streets in national.sqlite. Spain names the area in the map receipt."""
-    receipt = install.map_set(HERE) or {}
-    meta = {**(layer_meta(MAPDB) if local is None else local), **layer_meta(HERE / 'derived/geo/national.sqlite')}
-    country = str(receipt.get('country') or meta.get('country') or '').upper()
-    region = str(meta.get('region') or (country and (receipt.get('title') or receipt.get('name') or country)))
-    if country == 'US' or not region or re.match(r'^(USA?|United States)\b', region, re.I):
+def us_map(name):
+    return (name.lower() == 'base' or re.match(r'^(USA?|United States)\b', name, re.I) is not None
+            or name.upper() in address_search.STATE_CODES or name.lower() in address_search.STATES)
+
+
+def matching_layers(receipt, paths):
+    """A receipt lists paths relative to the data folder. A listed layer can still belong to the previous map."""
+    layers = {}
+    country = str(receipt.get('country') or '').upper()
+    for path in paths:
+        if receipt and (not path.is_relative_to(HERE) or path.relative_to(HERE).as_posix() not in receipt['files']):
+            continue
+        layer = layer_meta(path)
+        if receipt:
+            region = layer.get('region')
+            if country and layer.get('country') and layer['country'].upper() != country:
+                continue
+            # Spain gives the title in the receipt. Some builds (FR-BN) give only a code
+            # there and put the human-readable title in national.sqlite.
+            if region and region not in (receipt.get('name'), receipt.get('title')):
+                if receipt.get('title') or us_map(region) or re.fullmatch(r'[A-Z]{2}(?:-[A-Z0-9]+)?', region):
+                    continue
+        layers[path] = layer
+    return layers
+
+
+def regional_map(receipt=None, streets=None):
+    """The selected map wins over any street databases left by a previous install."""
+    if receipt is None:
+        receipt = install.map_set(HERE) or {}
+    country = str(receipt.get('country') or '').upper()
+    name = str(receipt.get('name') or '')
+    if country == 'US' or (not country and us_map(name)):
         return {}
-    if not country and (region.upper() in address_search.STATE_CODES or region.lower() in address_search.STATES):
+    if streets is None:
+        streets = matching_layers(receipt, (MAPDB, HERE / 'derived/geo/national.sqlite'))
+    meta = {}
+    for layer in streets.values():
+        meta.update(layer)
+    if not receipt:
+        country = str(meta.get('country') or '').upper()
+    region = receipt.get('title') or meta.get('region') or name or country
+    if not region or (not receipt and (country == 'US' or us_map(region))):
         return {}
     # Only public map descriptions, never build paths, checksums or lists of input files.
-    result = {k: meta.get(k) or receipt.get(k) for k in ('data_as_of', 'source', 'credit', 'help_points', 'bounds')}
+    result = {k: receipt.get(k) or meta.get(k) for k in ('data_as_of', 'source', 'credit', 'help_points', 'bounds')}
     return {**result, 'region': region}
 
 
-def regional_datasets(meta):
+def regional_datasets(meta, layers):
     credit = meta['credit'] or meta['source'] or ''
     credits = [credit] if credit else []
     datasets = [{'label': meta['region'], 'status': ' · '.join(filter(None, (meta['data_as_of'], credit)))}]
@@ -1656,7 +1694,7 @@ def regional_datasets(meta):
         datasets.append({'label': 'Help points', 'status': meta['help_points']})
     for path, label in ((PLACEDB, 'Place names'), (WATERDB, 'Water and dams'), (TERRAINDB, 'Elevation'),
                         (BLDGDB, 'Buildings'), (CROPDB, 'Orchards, vineyards and berry fields')):
-        layer = layer_meta(path)
+        layer = layers.get(path, {})
         source = layer.get('source') or layer.get('attribution')
         if source:
             datasets.append({'label': label, 'status': source})
@@ -1666,12 +1704,16 @@ def regional_datasets(meta):
 
 
 def map_info():
-    local = layer_meta(MAPDB)
-    meta = regional_map(local)
+    receipt = install.map_set(HERE) or {}
+    streets = matching_layers(receipt, (MAPDB, HERE / 'derived/geo/national.sqlite'))
+    meta = regional_map(receipt, streets)
     national = {k: v for k, v in national_status().items() if k not in ('source', 'database')}
     if meta:
-        datasets, credit = regional_datasets(meta)
-        extra = dict(map_contents())
+        layers = matching_layers(receipt, (PLACEDB, WATERDB, TERRAINDB, BLDGDB, CROPDB,
+                                           LIB / 'geography/resources/atlas.sqlite'))
+        datasets, credit = regional_datasets(meta, layers)
+        files = frozenset(streets) | frozenset(layers) if receipt else None
+        extra = dict(map_contents(files))
         try:
             box = meta['bounds']
             bounds = [float(v) for v in (box.split(',') if isinstance(box, str) else box)]
@@ -1682,7 +1724,7 @@ def map_info():
         return {**extra, 'units': 'metric', 'meta': meta, 'credit': credit, 'datasets': datasets,
                 'national': national, 'version': data_version(), 'aerial': has_aerial(),
                 'aerial_detail': None, 'aerial_rev': None, 'terrain_circle': None}
-    meta = local
+    meta = streets[MAPDB] if MAPDB in streets else layer_meta(MAPDB)
     geo = []
     for rel, label, status in [
         ('geography/openstreetmap/socal-latest-free.gpkg.zip', 'Southern California streets, buildings, water and places (OpenStreetMap)', 'Shown on this map'),

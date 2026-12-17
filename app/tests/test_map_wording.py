@@ -113,15 +113,62 @@ class MapWording(unittest.TestCase):
         self.assertIn('Geoportal Berlin', json.dumps(info['datasets']))
         self.assertNotRegex(json.dumps(info), 'USDA|USGS|Orchards')
 
-    def test_spain_names_the_region_in_the_receipt(self):
-        (self.server.HERE / 'map-set.json').write_text(json.dumps(
-            dict(name='ES', country='ES', title='All of Spain', files={}, bounds=[-18, 27, 5, 44])))
+    def receipt(self, name, *layers, **fields):
+        files = {f'derived/geo/{layer}.sqlite': (self.geo / (layer + '.sqlite')).stat().st_size for layer in layers}
+        (self.server.HERE / 'map-set.json').write_text(json.dumps(dict(name=name, files=files, **fields)))
+
+    def test_switch_from_us_pack_to_spain_ignores_leftover_layers(self):
+        (self.server.HERE / 'pack.json').write_text('{"map":"CA"}')
+        self.layer('national', region='US national', source='US roads', credit='US credit',
+                   data_as_of='2026-10-25', help_points='US hospitals', bounds='-125,24,-66,49')
+        self.layer('map', region='CA', source='California streets')
+        self.layer('crops', source='USDA', attribution='US crops')
+        self.resource('crops', 'orchard', 'Apples', USDA, crop='Apples')
+        self.layer('water', source='USGS')
+        self.receipt('CA', 'national', 'map', 'crops', 'water')
+        us = self.get('info')
+        self.assertEqual(us['units'], 'us')
+        self.assertIn('orchard', us['layers'])
+        self.assertIn('USDA Cropland Data Layer', us['datasets'][-1]['label'])
+
+        # Neither an empty file list nor a listed file that identifies a different map is a match.
+        for layers in ((), ('national', 'map')):
+            with self.subTest(layers=layers):
+                self.receipt('ES', *layers, country='ES', title='All of Spain', bounds=[-18, 27, 5, 44])
+                info = self.get('info')
+                self.assertEqual(info['units'], 'metric')
+                self.assertEqual(info['meta']['region'], 'All of Spain')
+                self.assertEqual(info['bounds'], [-18, 27, 5, 44])
+                self.assertEqual(info['layers'], [])
+                self.assertEqual(info['datasets'], [{'label': 'All of Spain', 'status': ''}])
+                self.assertNotRegex(json.dumps(info), 'US|California|2026-10-25|-125')
+
+    def test_spain_uses_matching_streets_and_layer_credits(self):
         self.layer('national', credit='OpenStreetMap · Natural Earth', data_as_of='2026-11-01')
+        self.layer('map', region='US national', help_points='US hospitals')
+        self.layer('water', region='ES', source='Spanish water inventory', attribution='Spain water')
+        self.resource('water', 'dam', 'Example', 'Spain water')
+        self.layer('crops', region='DE-BE', source='Berlin crops')
+        self.layer('terrain', country='US', source='USGS')
+        self.layer('buildings', source='Leftover buildings')
+        self.receipt('ES', 'national', 'map', 'water', 'crops', 'terrain',
+                     country='ES', title='All of Spain', bounds=[-18, 27, 5, 44])
         info = self.get('info')
         self.assertEqual(info['units'], 'metric')
         self.assertEqual(info['meta']['region'], 'All of Spain')
         self.assertEqual(info['bounds'], [-18, 27, 5, 44])
-        self.assertEqual(info['credit'], 'OpenStreetMap · Natural Earth')
+        self.assertEqual(info['meta']['data_as_of'], '2026-11-01')
+        self.assertEqual(info['credit'], 'OpenStreetMap · Natural Earth · Spain water')
+        self.assertEqual(info['layers'], ['dam'])
+        self.assertIn('Spanish water inventory', json.dumps(info['datasets']))
+        self.assertNotRegex(json.dumps(info), 'US hospitals|Berlin crops|Leftover buildings|USGS')
+
+    def test_us_receipt_overrides_leftover_regional_streets(self):
+        self.layer('national', region=NORMANDY, credit='IGN')
+        for name, fields in [('CA', {}), ('us', {}), ('base', {}), ('All', {'country': 'US'})]:
+            with self.subTest(name=name):
+                self.receipt(name, 'national', **fields)
+                self.assertEqual(self.get('info')['units'], 'us')
 
     def test_us_water_without_state_keeps_its_country_and_miles(self):
         self.layer('national', region='US-CA')
@@ -164,3 +211,8 @@ class MapWording(unittest.TestCase):
         for source in (OSM, 'INSEE', 'Sandre/OFB ROE', 'BD TOPO v3.5 (Licence', 'BD ALTI', 'Registre parcellaire'):
             self.assertIn(source, json.dumps(info['datasets']))
         self.assertNotRegex(json.dumps(info), 'USDA|USGS|whole US|United States|ZIP|lower 48')
+        # A French receipt names the region by code. The street database has its full title.
+        self.receipt('FR-BN', 'map', 'national', 'places', 'water', 'buildings', 'terrain', 'crops')
+        installed = self.get('info')
+        for field in ('meta', 'credit', 'datasets', 'units', 'bounds'):
+            self.assertEqual(installed[field], info[field])

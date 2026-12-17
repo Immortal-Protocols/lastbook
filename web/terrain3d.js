@@ -223,6 +223,7 @@ const Terrain3D = (() => {
       });
       B.list = list; buildBldg(ex); render();
       if (!list.length) return '';
+      if (o.metric) return `${list.length.toLocaleString()} buildings${capped ? ' (nearest shown)' : ''}`;
       const measured = list.filter(f => f.osm).length, guessed = list.filter(f => !f.est).length;
       return `${list.length.toLocaleString()} buildings${capped ? ' (nearest shown)' : ''} · ${measured ? `${measured.toLocaleString()} with mapped heights (OpenStreetMap), the rest ` : 'heights are '}satellite estimates${guessed ? `; ${guessed.toLocaleString()} without one shown one storey tall` : ''}`;
     }
@@ -281,7 +282,9 @@ const Terrain3D = (() => {
     me.ro = new ResizeObserver(render); me.ro.observe(cv);
     setEx();
     const rel = hmax - hmin;
-    const base = rel < 1 ? 'No elevation data here (ocean or outside the US).' : `${matchMedia('(pointer: coarse)').matches ? 'Drag to turn and tilt · pinch to zoom' : 'Drag to rotate · scroll to zoom · shift-drag to tilt'} · ${Math.round(hmin * 3.28084).toLocaleString()}–${Math.round(hmax * 3.28084).toLocaleString()} ft`;
+    const noData = o.metric ? 'No elevation data here.' : 'No elevation data here (ocean or outside the US).';
+    const heightLabel = m => Math.round(o.metric ? m : m * 3.28084).toLocaleString();
+    const base = rel < 1 ? noData : `${matchMedia('(pointer: coarse)').matches ? 'Drag to turn and tilt · pinch to zoom' : 'Drag to rotate · scroll to zoom · shift-drag to tilt'} · ${heightLabel(hmin)}–${heightLabel(hmax)} ${o.metric ? 'm' : 'ft'}`;
     hint.textContent = base + (W <= BLDG_MAX_SPAN && Hm <= BLDG_MAX_SPAN ? ' · loading buildings…' : '');
     const note = await loadBldg();
     if (!me.alive) return;

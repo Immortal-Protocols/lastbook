@@ -158,6 +158,8 @@ def _same_disk(a, b):
         return False
 
 
+RETRY_BLOCKED = {'code': 'pending', 'error': 'Lastbook could not set aside your files from the waiting update. '
+                                              'Close anything using them and restart Lastbook before trying again.'}
 STOPPING = {'error': 'Lastbook is still stopping the previous download. Try again in a moment.', 'code': 'busy'}     # a cancelled worker outlived the join
 FINISHING = 'Cancelled. Lastbook is finishing the cancellation: the files of this download are cleared when the step it is on ends.'
 
@@ -755,7 +757,10 @@ class Setup:
             if model:
                 items.append({'id': model['id'], 'kind': 'model', 'title': model['title'], 'state': 'waiting', 'bytes_done': 0,
                               'bytes_total': model['size'], 'rate_bps': 0, 'eta_s': None, 'error': None})
-            self.job = {'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(),
+            recovery = self._drop_deferred_switch() if pack or mp else {}
+            if 'error' in recovery:
+                return recovery
+            self.job = {**recovery, 'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(),
                         'folder': str(target),
                         'plan': {'pack': pack, 'model': model, 'map': mp, 'addresses': addresses, 'parent': str(parent), 'target': str(target), 'work': str(work),
                                  'sources': {k: v for k, v in srcs.items() if k in names}, 'explicit': explicit,
@@ -811,7 +816,10 @@ class Setup:
                         items.insert(1, {'id': mp['id'], 'kind': 'map', 'title': mp['title'], 'state': 'waiting', 'bytes_done': 0,
                                          'bytes_total': mp['download_bytes'], 'rate_bps': 0, 'eta_s': None, 'error': None})
             names = [f['name'] for f in pack['files']] + ([model['file']] if model else []) + ([f['name'] for f in mp['files']] if mp else [])
-            self.job = {'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(), 'folder': str(target),
+            recovery = self._drop_deferred_switch() if not check_only else {}
+            if 'error' in recovery:
+                return recovery
+            self.job = {**recovery, 'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(), 'folder': str(target),
                         'repair': True, 'check': check_only,
                         'plan': {'pack': pack, 'model': model, 'map': mp, 'parent': str(parent), 'target': str(target), 'work': str(work),
                                  'sources': {} if check_only else {k: v for k, v in srcs.items() if k in names}, 'explicit': False, 'retried': {},
@@ -1022,27 +1030,59 @@ class Setup:
         return bool(t and t.is_alive() and t is not threading.current_thread())
 
     def _run(self):
-        if self._stages(self.job):
-            self._drop_deferred_switch()
         self.control = download.Control()
         self._run_id += 1
         self.thread = threading.Thread(target=self._work, args=(self.control, self._run_id), daemon=True, name='setup-job')
         self.thread.start()
 
     def _drop_deferred_switch(self, keep_for=None):
-        """A switch refused at a restart and kept for the next (its pending file counts `attempts`) is dropped when a job would
-        replace what it uses (a library or map download rewrites the unpack and the pending file), or when the person chooses
-        another library (keep_for: the one chosen; its staged unpack goes too, as nothing will use it). A job adding only the
-        AI or addresses keeps it, and so does a switch staged as usual."""
+        """Before choosing a library or starting a replacement, protect the files of a refused switch.
+        The pending record must still work if we cannot move the unpack. Return details for the job or an error.
+        """
         pend = _pending_file(self.settings_dir)
         try:
             d = json.loads(pend.read_text(encoding='utf-8'))
-            if 'attempts' in d and not (keep_for and install._real(d['target']) == install._real(keep_for)):
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            return dict(RETRY_BLOCKED)
+        if not isinstance(d, dict) or 'attempts' not in d:
+            return {}      # a switch staged as usual waits for the restart
+        try:
+            work = self._settings().get('work')
+            if not work or not install._pending_ok(d, work):
+                return dict(RETRY_BLOCKED)
+            if keep_for and install._real(d['target']) == install._real(keep_for):
+                return {}
+            work = Path(work)
+            staged = work / 'unpack'
+            lib = staged / DATA_NAME
+            if keep_for and Path(install._real(keep_for)).is_relative_to(Path(install._real(staged))):
+                return dict(RETRY_BLOCKED)    # the chosen library would itself move
+            _check_pack_paths(work, staged, lib, lib / 'derived', lib / 'derived' / 'geo',
+                              *(lib / part for part in _PERSONS_FILES))
+            keep = [part for part in _PERSONS_FILES if (lib / part).is_dir()]
+            if not keep:
                 pend.unlink()
                 if keep_for:
-                    shutil.rmtree(_work_for(Path(d['target'])) / 'unpack', ignore_errors=True)
-        except (OSError, ValueError, TypeError):
-            pass
+                    shutil.rmtree(staged, ignore_errors=True)
+                return {}
+            # A local model or a file left by a blocked rollback may be the only copy.
+            # Move both directories together, before replacing the pending record or starting any worker.
+            kept = work / ('kept-' + uuid.uuid4().hex)
+            os.replace(staged, kept)
+            try:
+                pend.unlink()
+            except OSError:
+                os.replace(kept, staged)
+                raise
+        except (OSError, ValueError, TypeError, download.Failed):
+            return dict(RETRY_BLOCKED)
+        try:
+            _drop_except(kept, [kept / DATA_NAME / part for part in keep])
+        except OSError:
+            pass     # an extra copy is safe here
+        return {'kept_files': str(kept / DATA_NAME)}
 
     @staticmethod
     def _stages(job):
@@ -1177,8 +1217,10 @@ class Setup:
             with self.lock:
                 if self.job and self.job['state'] in ACTIVE:
                     return {'error': 'A download is under way. Pause or cancel it first.', 'code': 'busy'}
-                self._drop_deferred_switch(keep_for=lib)
-                self.job = {'id': uuid.uuid4().hex[:12], 'state': 'done', 'error': None, 'started': _now(), 'folder': str(lib),
+                recovery = self._drop_deferred_switch(keep_for=lib)
+                if 'error' in recovery:
+                    return recovery
+                self.job = {**recovery, 'id': uuid.uuid4().hex[:12], 'state': 'done', 'error': None, 'started': _now(), 'folder': str(lib),
                             'items': [{'id': 'library', 'kind': 'pack', 'title': lib.name, 'state': 'done', 'bytes_done': 0, 'bytes_total': 0,
                                        'rate_bps': 0, 'eta_s': None, 'error': None}],
                             'plan': {'use_library': str(lib), 'work': str(_work_for(lib)), 'target': str(lib)}}

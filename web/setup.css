@@ -96,6 +96,7 @@ html.plat-mac.in-app .s-top{padding-top:30px}   /* below the traffic lights of a
 .s-link svg{width:18px;height:18px}
 .s-main>.s-link:first-child{margin-top:4px}
 .s-note{margin:12px 0 0;padding:10px 14px;border-radius:var(--r2);background:var(--warn-bg);border:1px solid var(--warn-line);font-size:16px}
+.s-note code{overflow-wrap:anywhere;user-select:all}
 .s-confirm{display:inline-flex;flex-wrap:wrap;align-items:center;gap:10px}
 .s-confirm>span{font-weight:600}
 

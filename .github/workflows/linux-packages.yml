@@ -1,0 +1,94 @@
+name: Linux packages
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Publish the release with the AppImage, its .zsync, the Flatpak and the official Ubuntu packages
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  LASTBOOK_VERSION: '1.1.26'
+
+jobs:
+  flatpak:
+    name: Flatpak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: flatpak-builder, and the runtime it builds against
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak flatpak-builder xdelta3
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user -y --noninteractive flathub org.gnome.Platform//48 org.gnome.Sdk//48
+      - name: Build the Flatpak bundle and its repository
+        run: bash linux-packages/flatpak/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: linux-packages/derived/flatpak/*.flatpak
+      - name: Publish the repository that installed copies update from
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+        run: bash linux-packages/flatpak/publish-repo.sh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  appimage:
+    name: AppImage
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends curl zsync unzip python3-pip
+      - name: Build the AppImage and its .zsync
+        run: bash linux-packages/appimage/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appimage
+          path: |
+            linux-packages/derived/appimage/*.AppImage
+            linux-packages/derived/appimage/*.AppImage.zsync
+
+  release:
+    name: Release
+    needs: [flatpak, appimage]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: The official Ubuntu packages the AppImage and Flatpak are built from
+        run: |
+          mkdir -p artifacts/deb
+          for deb in "Lastbook_${LASTBOOK_VERSION}_amd64.deb" "Lastbook_${LASTBOOK_VERSION}_ubuntu26.04_amd64.deb"; do
+            curl -fL --retry 3 --silent --show-error -o "artifacts/deb/$deb" "https://downloads.lastbook.org/$deb"
+          done
+      - name: Attach the AppImage, its .zsync, the Flatpak and the packages to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          files="$(ls artifacts/appimage/*.AppImage artifacts/appimage/*.AppImage.zsync artifacts/flatpak/*.flatpak artifacts/deb/*.deb)"
+          notes="Lastbook ${LASTBOOK_VERSION} as a Flatpak bundle and an AppImage, with the official Ubuntu packages they are built from.
+          The AppImage updates itself in place with AppImageUpdate, which reads its .zsync from this release.
+          The Flatpak, installed from the repository this project publishes, updates itself with flatpak update."
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag="$GITHUB_REF_NAME"
+            gh release create "$tag" --title "Lastbook ${LASTBOOK_VERSION}" --notes "$notes" --latest $files ||
+              gh release upload "$tag" --clobber $files
+          else
+            tag="v${LASTBOOK_VERSION}"
+            gh release create "$tag" --target "$GITHUB_SHA" --title "Lastbook ${LASTBOOK_VERSION}" --notes "$notes" --latest $files ||
+              gh release upload "$tag" --clobber $files
+          fi

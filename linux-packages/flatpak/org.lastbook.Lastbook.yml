@@ -1,0 +1,70 @@
+# Lastbook as a Flatpak.
+#
+# The app is the official Ubuntu package (Users install it as a .deb today): its payload is unpacked into
+# /app/lastbook, exactly the layout its own launcher expects. What changes is everything Ubuntu used to provide:
+# the window comes from the GNOME runtime's GTK 3, WebKitGTK 4.1 (WebKit2 4.1) and PyGObject, the videos from
+# its GStreamer plugins, and the Python packages are installed here for the runtime's own python3, because
+# Ubuntu's wheels are built for Ubuntu's python3 alone.
+#
+# Build: bash flatpak/build.sh        (see README.md for the runtime install and for publishing an updating repo)
+app-id: org.lastbook.Lastbook
+runtime: org.gnome.Platform
+runtime-version: '48'
+sdk: org.gnome.Sdk
+command: lastbook
+
+finish-args:
+  # The library, the settings and WebKit's storage live in the person's home folder, and a library can be chosen
+  # anywhere in it (setup offers ~/Downloads). Nothing else is opened.
+  - --filesystem=home
+  # Setup downloads the library, an optional state map and the optional local AI model; the update check asks
+  # downloads.lastbook.org. The app itself opens no port.
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  - --device=dri
+
+modules:
+  - name: lastbook
+    buildsystem: simple
+    build-options:
+      build-args:
+        # pip below fetches the wheels from PyPI. Flathub builds without a network, so a submission there pins
+        # them as hashed sources instead (README.md, "Building for Flathub").
+        - --share=network
+    sources:
+      - type: file
+        url: https://downloads.lastbook.org/Lastbook_1.1.26_amd64.deb
+        sha256: 3d65542c5bfb36d1125e590802337f739da0fd2c0733823cb0ebd4e0380206a4
+        dest-filename: lastbook.deb
+        # Upstream publishes only Intel/AMD 64-bit packages.
+        only-arches:
+          - x86_64
+      - type: file
+        path: requirements.txt
+      - type: file
+        path: org.lastbook.Lastbook.desktop
+      - type: file
+        path: org.lastbook.Lastbook.metainfo.xml
+    build-commands:
+      - ar x lastbook.deb
+      - tar -xf data.tar.xz
+      - install -d ${FLATPAK_DEST}
+      - mv opt/lastbook ${FLATPAK_DEST}/lastbook
+      # Ubuntu's wheels are built for Ubuntu's python3 (3.12 on 24.04, 3.14 on 26.04); this install has the
+      # runtime's python3, so they are replaced rather than shipped
+      - rm -rf ${FLATPAK_DEST}/lastbook/lib
+      - if python3 -m pip --version >/dev/null 2>&1; then PIP="python3 -m pip"; else PIP=pip3; fi; $PIP install --disable-pip-version-check --only-binary=:all: --no-cache-dir --no-compile --target ${FLATPAK_DEST}/lastbook/lib -r requirements.txt
+      # a console script next to the packages would shadow /app/bin's own
+      - rm -rf ${FLATPAK_DEST}/lastbook/lib/bin
+      # the launcher: the package's /usr/bin/lastbook, with the runtime's python3
+      - install -d ${FLATPAK_DEST}/bin
+      - printf '#!/bin/sh\nexec python3 -I -B /app/lastbook/lastbook.py "$@"\n' > ${FLATPAK_DEST}/bin/lastbook
+      - chmod 755 ${FLATPAK_DEST}/bin/lastbook
+      # menu entry, metainfo and icons (the app names its window icon "lastbook", so that name stays too)
+      - install -Dm644 org.lastbook.Lastbook.desktop ${FLATPAK_DEST}/share/applications/org.lastbook.Lastbook.desktop
+      - install -Dm644 org.lastbook.Lastbook.metainfo.xml ${FLATPAK_DEST}/share/metainfo/org.lastbook.Lastbook.metainfo.xml
+      - for s in 16 24 32 48 64 128 256 512; do install -Dm644 usr/share/icons/hicolor/${s}x${s}/apps/lastbook.png ${FLATPAK_DEST}/share/icons/hicolor/${s}x${s}/apps/org.lastbook.Lastbook.png; done
+      - install -Dm644 usr/share/icons/hicolor/256x256/apps/lastbook.png ${FLATPAK_DEST}/share/icons/hicolor/256x256/apps/lastbook.png

@@ -1,0 +1,33 @@
+#!/bin/sh
+# Starts Lastbook from its AppImage: this computer's python3 (3.12, 3.13 or 3.14) with the Python packages
+# that travel inside the AppImage, and this computer's GTK 3, WebKitGTK 4.1 and GStreamer (README.md says
+# why the window and the videos cannot travel in the file).
+#
+# Nothing here sets a loader path: the app removes LD_LIBRARY_PATH, GI_TYPELIB_PATH and GST_PLUGIN_PATH itself
+# when it starts (app/shell_linux.py), so everything must be where the system keeps it, which is exactly what
+# this AppImage expects.
+set -eu
+APP="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+LIB="$APP/usr/lib/lastbook"
+
+die() {
+	printf '\nLastbook cannot start: %s\n\n' "$1" >&2
+	printf 'Press Enter to close.\n' >&2
+	read -r _ 2>/dev/null || true
+	exit 1
+}
+
+command -v python3 >/dev/null 2>&1 ||
+	die "there is no python3 on this computer. On Ubuntu 24.04 or 26.04: sudo apt install python3 python3-gi"
+PYV="$(python3 -c 'import sys; print("%d%d" % sys.version_info[:2])' 2>/dev/null || true)"
+[ -d "$LIB/lib-$PYV" ] ||
+	die "this build holds Python 3.12, 3.13 and 3.14 packages, and this computer's python3 is ${PYV:-unknown}. Use a python3 this build has (Ubuntu 24.04 has 3.12, Ubuntu 26.04 has 3.14), or install Lastbook the way your distribution packages it."
+
+python3 -I -c 'import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Soup", "3.0")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gtk, Soup, WebKit2' 2>/dev/null ||
+	die "PyGObject with GTK 3, libsoup 3 and WebKitGTK 4.1 is missing, and it cannot travel inside an AppImage. On Ubuntu 24.04 or 26.04: sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-soup-3.0 gir1.2-webkit2-4.1 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav"
+
+exec python3 -I -B "$LIB/start.py" "$@"

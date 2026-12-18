@@ -379,8 +379,10 @@ def run_tool(name, args, sess, extra_msgs, root=None):
         pages = [int(p) for p in (args.get('pages') or [1])][:3]
         pub = S.public(r)
         out = []
+        if not texts:
+            return '(no text in this document — it may be scanned pictures; use view_page for a PDF)', {'doc_id': d, 'title': pub['title'], 'pages': pages}
         for p in pages:
-            if not 1 <= p <= max(1, len(texts)):
+            if not 1 <= p <= len(texts):
                 out.append(f'(page {p} does not exist; the document has {len(texts)} pages)')
                 continue
             body = page_body(texts[p - 1], 3500) or '(no text on this page — it may be a picture; use view_page)'
@@ -393,7 +395,12 @@ def run_tool(name, args, sess, extra_msgs, root=None):
         r = cat.get(d)
         if not r or r['kind'] != 'pdf' or not 1 <= p <= (r.get('pages') or 1):
             return 'That page is not available as an image (only PDF pages within the document can be viewed).', {'doc_id': d, 'page': p, 'error': 'unavailable'}
-        png = S.render_page(r, p, 900)
+        try:
+            png = S.render_page(r, p, 900)
+        except Exception:
+            # A damaged, encrypted or unsupported PDF: tell the model, so it can say the page cannot be shown.
+            return ('That page could not be shown. The file may be damaged or need a password.',
+                    {'doc_id': d, 'page': p, 'error': 'unreadable'})
         pub = S.public(r)
         src = {'doc_id': d, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': 'pdf', 'trust': pub['trust'],
                'pages': pub['pages'], 'page': p, 't': None, 'excerpt': '', 'image': True, 'notes': (r.get('notes') or '')[:300]}

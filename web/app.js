@@ -13,6 +13,22 @@ if (CAN_CONTRIBUTE) $('#sideContribute').hidden = false;
 if (IN_WINDOW && window.LBUpdate) LBUpdate.watch($('#sideUpdate'));   // the opt-in "Update available" row (web/update.js); hidden unless notices are on and found one
 $('.skip').addEventListener('click', e => { e.preventDefault(); main.focus() });
 
+/* Appearance stays on this device; the shared initializer also covers setup/manage. */
+function appearanceControls(root = document) { if (typeof Appearance !== 'undefined') Appearance.controls(root) }
+function syncWikiTheme() {
+  const wf = typeof $ === 'function' ? $('#wframe') : document.querySelector?.('#wframe');
+  if (!wf) return;
+  try {
+    const fd = wf.contentDocument;
+    if (fd && fd.documentElement && typeof lookOf === 'function') lookOf(fd);
+  } catch { }
+}
+if (typeof Appearance !== 'undefined') {
+  Appearance.onChange(syncWikiTheme);
+  Appearance.setSaveErrorHandler(() => toast('Appearance changed for this visit. This browser could not save it.'));
+  appearanceControls();
+}
+
 /* ---------------------------------------------------------------- icons -- */
 const I = {
   water: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/><path d="M9 14a3 3 0 0 0 3 3"/>',
@@ -104,11 +120,13 @@ function isWatched(id, p, v) {
   const dur = (v && v.duration) || (p && p.d);
   return Boolean(p && p.t && dur && p.t >= dur * 0.9);
 }
+// Far enough in, and not at the end: offered as "Resume" on the watch page and as "Continue watching" in the lists
+const canResume = (p, dur) => p.t > 15 && (!dur || p.t < dur - 20);
 // This device's history is kept for every library opened on it (each download is its own library): show only what the open one holds
 const HELD = {};
 const held = ids => Promise.all(ids.map(id => HELD[id] ?? (HELD[id] = fetch('/api/doc/' + encodeURIComponent(id)).then(r => r.status !== 404 && r.status !== 400).catch(() => true)))).then(ok => ids.filter((_, i) => ok[i]));
 async function resumable(n = 60) {
-  const list = Object.entries(vprog()).filter(([id, v]) => !isWatched(id, v) && v.t > 10 && (!v.d || v.t < v.d - 15)).sort((a, b) => b[1].at - a[1].at).slice(0, n);
+  const list = Object.entries(vprog()).filter(([id, v]) => !isWatched(id, v) && canResume(v, v.d)).sort((a, b) => b[1].at - a[1].at).slice(0, n);
   const ok = new Set(await held(list.map(([id]) => id)));
   return list.filter(([id]) => ok.has(id));
 }
@@ -204,7 +222,7 @@ function translateRendered(root = main) { i18n?.apply(root) }
 function wireRails(root = main) {
   $$('.rail-wrap', root).forEach(w => {
     const r = $('.rail', w), l = $('.rail-btn.l', w), rb = $('.rail-btn.r', w);
-    const upd = () => { l.hidden = r.scrollLeft < 10; rb.hidden = r.scrollLeft + r.clientWidth > r.scrollWidth - 10 };
+    const upd = () => { const f = document.activeElement; l.hidden = r.scrollLeft < 10; rb.hidden = r.scrollLeft + r.clientWidth > r.scrollWidth - 10; if (f === rb && rb.hidden) l.focus(); else if (f === l && l.hidden) rb.focus() };   // an arrow that goes at the end hands its focus to the other
     l.onclick = () => r.scrollBy({ left: -r.clientWidth * .85, behavior: 'smooth' });
     rb.onclick = () => r.scrollBy({ left: r.clientWidth * .85, behavior: 'smooth' });
     r.addEventListener('scroll', upd, { passive: true }); upd();
@@ -237,16 +255,18 @@ function backButton(from, fallback) {
   return `<a class="back" href="${esc(href)}" data-back>${ico('back')}<span${key ? ` data-i18n="${key}"` : ''}>${esc(label)}</span></a>`;
 }
 // Links into readers carry where you came from; refresh it at click time (sections may have opened since render).
+// A link to another page of the same document (the pager) keeps it, as the arrow keys do.
 document.addEventListener('click', e => {
   const a = e.target.closest('a[href^="#/read/"],a[href^="#/watch/"],a[href^="#/wiki/"],a[href^="#/collection"],a[href^="#/ask?about"]');
   if (!a || a.hasAttribute('data-back')) return;
   const h = a.getAttribute('href'), i = h.indexOf('from=');
-  if (i > -1) a.setAttribute('href', h.slice(0, i) + 'from=' + encodeURIComponent(here()));
+  if (i > -1 && h.split('?')[0] !== here().split('?')[0]) a.setAttribute('href', h.slice(0, i) + 'from=' + encodeURIComponent(here()));
 }, true);
-// Prefer real history so scroll position and open sections come back exactly (not inside encyclopedia frames).
+// Prefer real history so scroll position and open sections come back exactly (not inside encyclopedia frames or saved pages,
+// whose own links are in the history too).
 document.addEventListener('click', e => {
   const a = e.target.closest('a[data-back]');
-  if (a && !location.hash.startsWith('#/wiki/') && navAt > 0 && navStack[navAt - 1] === a.getAttribute('href')) { e.preventDefault(); history.back() }
+  if (a && !location.hash.startsWith('#/wiki/') && !$('#docbody iframe') && navAt > 0 && navStack[navAt - 1] === a.getAttribute('href')) { e.preventDefault(); history.back() }
 });
 function errorBox(e, what) {
   return `<div class="err" role="alert"><b>${esc(what || 'Something went wrong.')}</b><br>${esc(e.message || e)}
@@ -272,7 +292,13 @@ const scrolls = JSON.parse(sessionStorage.getItem('sg.scroll') || '{}');
 try { history.scrollRestoration = 'manual' } catch { }   // the page restores its own place (restoreScroll), once it is built
 let current = null;
 window.addEventListener('scroll', () => { if (current && !$('#wframe')) scrolls[current] = scrollY }, { passive: true });   // an article scrolls in its frame, which keeps its own place (wiki)
-window.addEventListener('pagehide', () => sessionStorage.setItem('sg.scroll', JSON.stringify(scrolls)));
+window.addEventListener('pagehide', () => { try { sessionStorage.setItem('sg.scroll', JSON.stringify(scrolls)) } catch { } });
+// The sections (details) each page had open, in page order, so Back and a reload open them again before the place is restored
+const opened = (() => {   // unreadable, or not a set of pages: start with none, as a first visit does
+  try { const o = JSON.parse(sessionStorage.getItem('sg.opened') || '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o : {} } catch { return {} }
+})();
+const keepOpened = () => { if (current) opened[current] = $$('details', main).map(d => d.open); try { sessionStorage.setItem('sg.opened', JSON.stringify(opened)) } catch { } };
+window.addEventListener('pagehide', keepOpened);
 function parse() {
   const h = here().slice(1) || '/';
   const [path, qs] = h.split('?');
@@ -280,13 +306,16 @@ function parse() {
 }
 // The sidebar row each page belongs to. Reading pages stay under Library, articles under Encyclopedias; search results select no row.
 const NAV_OF = { '': 'videos', guides: 'guides', t: 'guides', morse: 'guides', ask: 'ask', videos: 'videos', watch: 'videos', map: 'map', library: 'library', learn: 'library', browse: 'library', shelf: 'library', collection: 'library', read: 'library', wiki: 'encyclopedias', search: '', saved: 'saved', 'not-found': 'library', encyclopedias: 'encyclopedias', prepare: 'prepare', about: 'about', contribute: 'contribute' };
-let leaving = null;  // cleanup hook for the current view (player, chat stream…)
+let routeSeq = 0, leaving = null;  // routeSeq: the newest route; a slower earlier one stops when it sees it has been passed. leaving: cleanup hook for the current view (player, chat stream…)
+const stale = me => me !== routeSeq;   // a view captures `const me = routeSeq` when it starts and asks stale(me) after each wait, before it touches the page
 async function route() {
+  const seq = ++routeSeq; searchSeq++;   // a search still being answered belongs to the page that asked
   const cameFromSide = !!(document.activeElement && document.activeElement.closest && document.activeElement.closest('.side,.tabbar'));
   const { parts, q } = parse();
   const h = here();
   const wf = $('#wframe'), wd = wf && wf.contentDocument;
   if (current) { if (!wf) scrolls[current] = scrollY; else if (wd && wd.readyState === 'complete') scrolls[current] = wf.contentWindow.scrollY }   // an article's place is its frame's
+  keepOpened();
   const at = history.state && history.state.lb;
   if (typeof at === 'number') { navAt = at; navEnd = Math.max(navEnd, at) }   // back, forward, or a reload
   else {
@@ -296,7 +325,7 @@ async function route() {
     _replace({ ...(history.state || {}), lb: navAt }, '');
   }
   navStack[navAt] = h; keepNav();
-  sessionStorage.setItem('sg.scroll', JSON.stringify(scrolls));
+  try { sessionStorage.setItem('sg.scroll', JSON.stringify(scrolls)) } catch { }
   current = h;
   const y = typeof at === 'number' ? scrolls[h] : null;   // read now: while the page is rebuilt it scrolls (shorter, then taller), and those scrolls are recorded too
   const v = parts[0] || 'videos';
@@ -311,11 +340,13 @@ async function route() {
   $('#tbActs').replaceChildren(); $('#tbTitle').textContent = $('#tbSub').textContent = ''; $('#tbTitle').title = $('#tbSub').title = ''; searchLive = null; main.classList.remove('own-title');
   if (leaving) { try { leaving() } catch { } leaving = null }
   window.onresize = null; main.onkeydown = pageTop.onkeydown = null;
+  for (const c of main.children) c.inert = true;   // the page being left takes no taps while the next one loads (its content replaces this)
   try {
-    if (v !== 'map') MapView.stop();
+    MapView.stop();   // also map to map: the new map sets up its own keys, timers and full screen
     await topics().catch(() => { });
+    if (stale(seq)) return;
     if (!v || v === 'guides') await home();
-    else if (v === 't') await topicPage(parts[1], parts[2]);
+    else if (v === 't') await topicPage(parts[1], parts[2], y);
     else if (v === 'ask') await Chat.page(main, parts.slice(1), q);
     else if (v === 'videos') await (parts[1] ? videoRow(parts[1], q) : videosHome());
     else if (v === 'watch') await watch(parts[1], q.get('t'), q.get('from'));
@@ -325,7 +356,7 @@ async function route() {
     else if (v === 'library' || v === 'learn' || v === 'browse') await library();
     else if (v === 'prepare') await prepareHub();
     else if (v === 'encyclopedias') await encyclopedias(q.get('q') || '');
-    else if (v === 'map') await MapView.page(main, q);
+    else if (v === 'map') await MapView.page(main, q, () => !stale(seq));
     else if (v === 'saved') await savedPage();
     else if (v === 'not-found') await notFoundPage();
     else if (v === 'shelf') await shelfPage(parts[1], q.get('kind') || 'all', q.get('q') || '');
@@ -334,13 +365,17 @@ async function route() {
     else if (v === 'about') await about(q.has('updates'));
     else if (v === 'morse') await MorsePage.page(main);
     else notFound();
-  } catch (e) { setTitle(''); document.body.className = 'v-error'; main.innerHTML = emptyState('warn', 'This page could not be opened', e.message || e) }   // v-error: not a reading page, so a phone keeps its tab bar
+    if (stale(seq)) return;   // a newer page has been opened meanwhile: it does the rest
+  } catch (e) { if (stale(seq)) return; setTitle(''); document.body.className = 'v-error'; main.innerHTML = emptyState('warn', 'This page could not be opened', e.message || e) }   // v-error: not a reading page, so a phone keeps its tab bar
+  for (const c of main.children) c.inert = false;   // a view that built nothing (it went on to another address) leaves the page as it was
+  if (y != null && Array.isArray(opened[h])) $$('details', main).forEach((d, i) => { if (typeof opened[h][i] === 'boolean') d.open = opened[h][i] });
   translateRendered(); wireRails(); dock(); barState();
-  $('#topQ').value = '';
+  const busy = document.activeElement === $('#topQ');   // the person is typing a search in the toolbar while this page came: leave it, and them, there
+  if (!busy) $('#topQ').value = '';
   const big = $('main h1'); if (big) h1seen.observe(big);
   if (v === 'ask') { bandState(); return }  // the chat manages its own scroll position
   if (y != null && v !== 'wiki') restoreScroll(h, y); else if (v !== 'wiki') requestAnimationFrame(() => { if (!$('.sit.open', main)) scrollTo(0, 0) });
-  if (y == null) startHere(cameFromSide);
+  if (!busy && (y == null || !document.activeElement.closest('#tbBack:not(:disabled),#tbFwd:not(:disabled)'))) startHere(cameFromSide);   // Back and Forward keep focus while they can be pressed again
   bandState(); alignTitle();
 }
 // Back, Forward or a reload return to the place the page was left. A page still filling in (pictures, results) may not be tall enough yet,
@@ -378,11 +413,12 @@ function startHere(fromSide) {
   if (fromSide && !(MAC && !wide.matches) && document.activeElement && document.activeElement.closest('.side,.tabbar')) return;
   const h1 = $('h1', main);
   pageTop.textContent = (h1 && h1.textContent.trim()) || document.title;
+  if (document.activeElement === pageTop) pageTop.blur();   // focused again, it is read again
   pageTop.focus({ preventScroll: true });
 }
 window.addEventListener('hashchange', route);
 let searchLive = null;   // on the search page, where the pane's field is the page's own (Windows), typing there updates the results
-$('#topSearch').addEventListener('submit', e => { e.preventDefault(); if (searchLive) { searchLive($('#topQ').value.trim(), true); $('#topQ').blur(); return } location.hash = '#/search?q=' + encodeURIComponent($('#topQ').value.trim()) });
+$('#topSearch').addEventListener('submit', e => { e.preventDefault(); $('#topQ').blur(); if (searchLive) return searchLive($('#topQ').value.trim(), true); location.hash = '#/search?q=' + encodeURIComponent($('#topQ').value.trim()) });
 $('#topQ').addEventListener('input', () => { if (searchLive) searchLive($('#topQ').value.trim(), false, true) });
 
 /* --------------------------------------------------------- the window -- */
@@ -391,7 +427,7 @@ const wide = matchMedia('(min-width:900px)');
 // The toolbar names the page once its large title has scrolled up under the toolbar.
 const h1seen = new IntersectionObserver(es => html.classList.toggle('h1-gone', !es[es.length - 1].isIntersecting), { rootMargin: `-${(parseInt(getComputedStyle(html).getPropertyValue('--top-h')) || 52) + (parseInt(getComputedStyle(html).getPropertyValue('--cap-h')) || 0)}px 0px 0px 0px` });
 // Windows' folded pane shows icons only. Use the translated row names as tooltips.
-function railTitles() { const icons = html.classList.contains('compact') && !html.classList.contains('side-open'); $$('.side a.row-s').forEach(a => icons ? a.title = $('span', a).textContent : a.removeAttribute('title')) }
+function railTitles() { const icons = html.classList.contains('compact') && !html.classList.contains('side-open'); $$('.side a.row-s').forEach(a => icons ? a.title = $('span', a).textContent : a.removeAttribute('title')); $('#sideBtn').setAttribute('aria-expanded', wide.matches ? !html.classList.contains('side-off') : html.classList.contains('side-open')) }   // and the sidebar button says whether the sidebar is out
 addEventListener('resize', railTitles);
 // The toolbar's field says only 'Search' when it is too narrow for the whole hint, as Windows' and the Mac's own narrow fields do
 function searchPlaceholder() {
@@ -462,7 +498,7 @@ document.addEventListener('keydown', e => {
   else if (MAC && e.metaKey && e.ctrlKey && is('S')) { e.preventDefault(); toggleSide() }   // Windows apps have no key for this: the ☰ button
   else if (MAC ? e.metaKey && e.altKey && is('I') : e.ctrlKey && e.shiftKey && is('I')) { e.preventDefault(); if ($('.about-src', main)) toggleInsp() }
   else if (e.key === 'Escape') {
-    if (html.classList.contains('side-open')) { html.classList.remove('side-open'); railTitles() }
+    if (html.classList.contains('side-open')) { if ($('#side').contains(document.activeElement)) $('#sideBtn').focus(); html.classList.remove('side-open'); railTitles() }
     else if (document.activeElement === $('#topQ')) { $('#topQ').value = ''; $('#topQ').blur() }
   }
 });
@@ -477,8 +513,9 @@ function searchBox(id, value, placeholder, buttonLabel) {
 async function home() {
   setTitle('');
   const tile = t => `<a class="need" href="#/t/${t.id}" ${tcStyle(t.id)}><span class="ico">${ico(t.id)}</span><b>${esc(SHORT[t.id] || t.title)}</b><small>${esc(t.short || '')}</small></a>`;
-  const cont = await continueItems();
+  const me = routeSeq, cont = await continueItems();
   const pins = (await libInfo()).pins !== false;
+  if (stale(me)) return;
   main.innerHTML = `
   <section class="hero">
     <h1>What do you need?</h1>
@@ -518,7 +555,7 @@ function topicVideos(t) {
   const seen = new Set();
   return all.filter(i => i.src && i.src.kind === 'video' && !seen.has(i.src.id) && seen.add(i.src.id)).map(i => i.src);
 }
-async function topicPage(id, open) {
+async function topicPage(id, open, y) {
   const t = topicById(id);
   if (!t) return notFound();
   setTitle(t.title);
@@ -569,7 +606,7 @@ async function topicPage(id, open) {
     const p = store.get('progress', {}); p[cb.dataset.prog] = { ...(p[cb.dataset.prog] || {}), [cb.dataset.f]: cb.checked }; store.set('progress', p);
     cb.closest('.step').classList.toggle('done', !!p[cb.dataset.prog].practised);
   }));
-  if (open) { const c = $('#c-' + CSS.escape(open)); if (c) setTimeout(() => c.scrollIntoView({ block: 'start' }), 0) }
+  if (open && y == null) { const c = $('#c-' + CSS.escape(open)); if (c) setTimeout(() => c.scrollIntoView({ block: 'start' }), 0) }   // coming back, restoreScroll puts the page where it was
 }
 
 /* ------------------------------------------------------------- videos -- */
@@ -580,8 +617,9 @@ async function videosHome() {
     <div class="chips" style="margin-top:8px">${[['short', 'Under 10 min'], ['medium', '10–30 min'], ['long', 'Over 30 min']].map(([k, l]) => `<a class="chip" href="#/videos/all?len=${k}">${ico('clock')}${l}</a>`).join('')}</div>
     <div id="vrows"><p class="loading">Loading videos…</p></div>`;
   $('#vqF').addEventListener('submit', e => { e.preventDefault(); location.hash = '#/videos/all?q=' + encodeURIComponent($('#vq').value.trim()) });
-  const rows = await api('/api/videos');
+  const me = routeSeq, rows = await api('/api/videos');
   const cont = (await resumable(20)).slice(0, 12);
+  if (stale(me)) return;   // the person has gone to another page
   const GCOL = { health: 'hurt', water: 'water', food: 'food', power: 'power', outdoors: 'shelter', repair: 'repair', making: 'land' };
   $('#vrows').innerHTML =
     (cont.length ? secHead('Continue watching') + rail(cont.map(([id, v]) => vcard({ id, title: v.title, thumb: v.thumb, duration: v.d }, { sub: 'Resume at ' + clock(v.t) })).join('')) : '') +
@@ -595,7 +633,8 @@ async function videoRow(row, q) {
   const base = `#/videos/${row}`;
   const qs = o => { const p = new URLSearchParams({ q: qq, len, sort, ...o }); for (const [k, v] of [...p]) if (!v) p.delete(k); const s = p.toString(); return base + (s ? '?' + s : '') };
   let off = 0;
-  const first = await api(`/api/videos/${row}?q=${encodeURIComponent(qq)}&len=${len}&sort=${sort}&offset=0`);
+  const me = routeSeq, first = await api(`/api/videos/${row}?q=${encodeURIComponent(qq)}&len=${len}&sort=${sort}&offset=0`);
+  if (stale(me)) return;   // the person has gone to another page
   setTitle(first.title);
   main.innerHTML = `<div>${backButton('#/videos')}</div><h1 style="margin-top:12px">${esc(qq ? 'Videos: “' + qq + '”' : first.title)}</h1>${first.note ? `<p class="lead">${esc(first.note)}</p>` : ''}
     <div class="vtools">${searchBox('vq', qq, 'Search these videos', ['search.go', 'Go'])}
@@ -608,7 +647,7 @@ async function videoRow(row, q) {
   const add = d => {
     $('#vg').insertAdjacentHTML('beforeend', d.items.map(v => vcard(v)).join('') || (off ? '' : '<div class="empty" style="grid-column:1/-1">No videos match. Try another word or length.</div>'));
     $('#vmore').innerHTML = d.more ? '<button class="btn plain" id="vmb">Show more videos</button>' : '';
-    if (d.more) $('#vmb').onclick = async () => { off += 48; add(await api(`/api/videos/${row}?q=${encodeURIComponent(qq)}&len=${len}&sort=${sort}&offset=${off}`)) };
+    if (d.more) $('#vmb').onclick = async () => { off += 48; add(await api(`/api/videos/${row}?q=${encodeURIComponent(qq)}&len=${len}&sort=${sort}&offset=${off}`)); $$('#vg .vcard')[off]?.focus() };   // the button is gone: go on from the first new video
   };
   add(first);
 }
@@ -653,13 +692,14 @@ async function videoFormats(url) {
 }
 
 async function watch(id, t, from) {
-  const d = await api('/api/doc/' + encodeURIComponent(id));
+  const me = routeSeq, d = await api('/api/doc/' + encodeURIComponent(id));
+  if (stale(me)) return;   // the person has gone to another page
   setTitle(d.title);
   const selfHref = `#/watch/${encodeURIComponent(id)}`;
   remember({ key: 'v:' + id, title: d.title, href: selfHref, sub: 'Video · ' + fmtDur(d.duration) });
   const p = vprog()[id];
   const start = t !== null && Number.isFinite(+t) && +t >= 0 ? +t : null;
-  const resumeAt = start === null && p && p.t > 15 && (!d.duration || p.t < d.duration - 20) ? p.t : 0;
+  const resumeAt = start === null && p && canResume(p, d.duration || p.d) ? p.t : 0;
   const watched = isWatched(id, p, d);
   main.innerHTML = `<div class="rtop">${backButton(from, ['nav.videos', 'Videos'])}</div>
   <div class="watch">
@@ -702,7 +742,10 @@ async function watch(id, t, from) {
   if (resumeAt) {
     $('#resYes').onclick = () => { vid.currentTime = resumeAt; vid.play().catch(() => { }); $('#resume')?.remove() };
     $('#resNo').onclick = () => { vid.currentTime = 0; vid.play().catch(() => { }); $('#resume')?.remove() };
-    vid.addEventListener('play', () => { $('#resume')?.remove() });
+    // the player's own Play while the offer still shows: take it, rather than start over and lose the place
+    vid.addEventListener('play', () => { const r = $('#resume'); if (r && !r.hidden && vid.currentTime < 1) vid.currentTime = resumeAt; r?.remove() });
+    // a place the person picks (the player's bar, a transcript line, a saved moment) answers it too, even in the first second
+    vid.addEventListener('seeking', () => $('#resume')?.remove());
   }
   const updateWatchedBtn = () => {
     const b = $('#markWatched');
@@ -765,14 +808,16 @@ async function watch(id, t, from) {
     }
   });
   vid.addEventListener('pause', saveProg);
-  leaving = () => { saveProg(); vid.pause() };
+  leaving = () => { saveProg(); vid.pause(); vid.removeAttribute('src'); vid.load() };   // let go of the file: a paused player off the page keeps its connection, and a browser has only six
   // keep "Ask about this video" pointing at the current moment
   vid.addEventListener('pause', () => { const a = $('#askv'); if (a) a.href = `#/ask?about=${encodeURIComponent('video:' + id + ':' + Math.round(vid.currentTime))}&${fromQ()}` });
   let cues = [];
   try {
     const tx = await api('/api/transcript/' + encodeURIComponent(id)); cues = tx.cues || [];
+    if (stale(me)) return;
     $('#txnote').textContent = cues.length ? `${tx.source === 'authored' ? 'Captions written by the publisher' : /auto/.test(tx.source || '') ? 'Automatic captions' : 'Captions'} — may contain errors.` : '';
   } catch { }
+  if (stale(me)) return;   // also when the request failed: the page open now has its own transcript
   const box = $('#cues');
   const draw = q => {
     const rx = q ? new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig') : null;
@@ -781,17 +826,23 @@ async function watch(id, t, from) {
       : `<p class="muted" style="padding:12px 14px">${cues.length ? 'No matching words.' : 'No transcript was saved for this video, so search and the assistant can’t see what’s said in it.'}</p>`;
   };
   draw('');
-  $('#cueQ').addEventListener('input', e => draw(e.target.value.trim()));
-  box.addEventListener('click', e => { const b = e.target.closest('.cue'); if (b && b.dataset.t !== '') { vid.currentTime = +b.dataset.t; vid.play().catch(() => { }); if (innerWidth < 1000) scrollTo({ top: 0, behavior: 'smooth' }) } });
+  let typing;   // redraw once typing stops, not on every key: a long transcript takes a moment to draw
+  $('#cueQ').addEventListener('input', e => { clearTimeout(typing); typing = setTimeout(() => draw(e.target.value.trim()), 150) });
+  // a line picked in the transcript answers the Resume offer at once: before the video knows its length, play comes before seeking
+  box.addEventListener('click', e => { const b = e.target.closest('.cue'); if (b && b.dataset.t !== '') { $('#resume')?.remove(); vid.currentTime = +b.dataset.t; vid.play().catch(() => { }); if (innerWidth < 1000) scrollTo({ top: 0, behavior: 'smooth' }) } });
   let lastOn = null;
+  const follow = c => {   // scroll the list only: scrollIntoView would also scroll the page back up to the panel
+    const r = c.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (r.top < b.top) box.scrollTop += r.top - b.top; else if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+  };
   vid.addEventListener('timeupdate', () => {
     const now = vid.currentTime; let on = null;
     for (const b of box.children) { if (b.dataset && b.dataset.t !== '' && +b.dataset.t <= now) on = b; else if (on) break }
-    if (on !== lastOn) { lastOn && lastOn.classList.remove('on'); on && on.classList.add('on'); lastOn = on; if (on && !$('#cueQ').value && innerWidth >= 1000) on.scrollIntoView({ block: 'nearest' }) }
+    if (on !== lastOn) { lastOn && lastOn.classList.remove('on'); on && on.classList.add('on'); lastOn = on; if (on && !$('#cueQ').value && innerWidth >= 1000) follow(on) }
   });
   try {
     const rel = await api('/api/videos/related/' + encodeURIComponent(id));
-    if (rel.length && $('#morev')) { $('#morev').innerHTML = secHead('More like this') + rail(rel.map(v => vcard(v)).join('')); translateRendered($('#morev')); wireRails($('#morev')) }
+    if (rel.length && !stale(me) && $('#morev')) { $('#morev').innerHTML = secHead('More like this') + rail(rel.map(v => vcard(v)).join('')); translateRendered($('#morev')); wireRails($('#morev')) }
   } catch { }
 }
 
@@ -883,6 +934,7 @@ function wireMoments({ video = null, player = null, available = null, start = nu
       const time = +play.dataset.momentPlay;
       if (player.readyState < 1 || player.error) return say('This video is not ready to play.', true);
       if (time >= player.duration) return say('This moment is beyond the end of this video.', true);
+      $('#resume')?.remove();   // a picked moment answers the Resume offer before Play: some browsers play before they seek
       player.currentTime = time; player.play().catch(() => { }); say(''); return;
     }
     const rename = e.target.closest('[data-moment-edit]'), remove = e.target.closest('[data-moment-remove]');
@@ -908,7 +960,8 @@ function wireMoments({ video = null, player = null, available = null, start = nu
 
 /* ------------------------------------------------------------- reader -- */
 async function reader(id, page, from, view) {
-  const d = await api('/api/doc/' + encodeURIComponent(id));
+  const me = routeSeq, d = await api('/api/doc/' + encodeURIComponent(id));
+  if (stale(me)) return;   // the person has gone to another page
   if (d.kind === 'video') { swap('#/watch/' + encodeURIComponent(id) + (from ? '?from=' + encodeURIComponent(from) : '')); return }
   if (d.kind === 'transcript' && d.videoId) { swap('#/watch/' + encodeURIComponent(d.videoId) + (from ? '?from=' + encodeURIComponent(from) : '')); return }
   setTitle(d.title, [d.publisher, d.year, d.trust].filter(Boolean).join(' · '));
@@ -969,14 +1022,15 @@ async function reader(id, page, from, view) {
   const pg = $('#pg'); if (pg) pg.addEventListener('change', () => { const n = parseInt(pg.value, 10); if (n >= 1 && n <= total) location.hash = go(n) });
   const body = $('#docbody');
   if (view === 'page') {
-    const w = Math.min(1600, Math.round(Math.min(innerWidth, 1000) * Math.min(2, devicePixelRatio || 1)));
+    const w = Math.min(1600, Math.round(Math.min(innerWidth, 1000) * (devicePixelRatio || 1) * 1.42));   // w is the longer side of the page, and most pages stand upright (A4: 1.41 times as tall as wide)
     body.innerHTML = `<div class="pagewrap"><img class="pageimg" alt="Page ${page} of ${esc(d.title)}" src="${pageImg(id, page, w)}"></div>`;
     const img = $('img', body);
     img.addEventListener('error', () => { body.innerHTML = `<div class="notice">This page image couldn’t be made. <a href="${go(page, 'text')}">Show the text instead</a>.</div>` });
     if (page < total) { const n = new Image(); n.src = pageImg(id, page + 1, w) }
     let sx = null, sy = 0;
     const wrap = $('.pagewrap', body);
-    wrap.addEventListener('touchstart', e => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY } }, { passive: true });
+    // one finger at normal size: a second finger is a pinch, and once zoomed in a drag moves around the page
+    wrap.addEventListener('touchstart', e => { sx = null; if (e.touches.length === 1 && !(visualViewport?.scale > 1.01)) { sx = e.touches[0].clientX; sy = e.touches[0].clientY } }, { passive: true });
     wrap.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) { if (dx < 0 && page < total) location.hash = go(page + 1); if (dx > 0 && page > 1) location.hash = go(page - 1) } }, { passive: true });
   } else if (view === 'pdf') {
     body.innerHTML = `<iframe class="frame" title="${esc(d.title)}" src="${fileUrl(d.path)}#page=${page}"></iframe><p class="small muted">If the PDF doesn’t show here (some phones can’t), use Page view or open the original file.</p>`;
@@ -990,6 +1044,7 @@ async function reader(id, page, from, view) {
       const txt = (t.text || '').replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
       body.innerHTML = `${isPdf || isWeb ? '<div class="notice small">Text pulled out of the original automatically — tables, diagrams and warning boxes can be lost or out of order. Check the Page view for anything important.</div>' : ''}<div class="pagetext">${esc(txt) || '<span class="muted">No text on this page (it may be a picture or blank).</span>'}</div>`;
     } catch (e) { body.innerHTML = errorBox(e, 'Couldn’t load the text.') }
+    if (stale(me)) return;   // the person has gone to another page: its keys are not this page's
   }
   if (!isPdf) return;
   main.onkeydown = e => {
@@ -1162,6 +1217,8 @@ const roman = n => { let s = ''; for (const [v, r] of [[1000, 'm'], [900, 'cm'],
 // (the system accent in the apps, Lastbook green in a browser).
 function lookOf(fd) {
   const cs = getComputedStyle(html), r = fd.documentElement.style;
+  const theme = html.dataset.theme;
+  if (theme) r.colorScheme = theme; else r.removeProperty('color-scheme');
   const probe = document.createElement('i'); probe.style.color = 'var(--accent)'; probe.hidden = true; document.body.append(probe);
   r.setProperty('--lb-link', getComputedStyle(probe).color); probe.remove();
   for (const [k, v] of [['--lb-ink', '--ink'], ['--lb-ink2', '--ink2'], ['--lb-line', '--line2'], ['--lb-font', '--font'], ['--lb-display', '--display']]) { const x = cs.getPropertyValue(v).trim(); if (x) r.setProperty(k, x) }
@@ -1173,7 +1230,8 @@ const ZIMS = [['mdwiki_en_all_maxi_2025-11.zim', 'Medical encyclopedia', 'MDWiki
 const zimsHere = async () => { const here = (await libInfo()).zims; return here ? ZIMS.filter(z => here.includes(z[0])) : ZIMS };
 async function encyclopedias(q) {
   setTitle('Encyclopedias');
-  const zims = await zimsHere();
+  const me = routeSeq, zims = await zimsHere();
+  if (stale(me)) return;
   if (!zims.length) { main.innerHTML = `<h1>Encyclopedias</h1><p class="lead">This download has no encyclopedias.</p>`; return }
   main.innerHTML = `<h1>Encyclopedias</h1><p class="lead">${['', 'One complete encyclopedia', 'Two complete encyclopedias', 'Three complete encyclopedias', 'Four complete encyclopedias'][zims.length]}. Community-written: good for background — use the guides’ manuals for safety-critical steps.</p>
   <div style="margin:16px 0">${searchBox('zq', q, 'e.g. tetanus, solar panel, sourdough')}</div><div id="zres"></div>
@@ -1196,7 +1254,8 @@ async function zimResults(q, el, max = 8, heading = '') {
 
 /* ------------------------------------------------------------- search -- */
 // A guide word only has to start with a search word, so she, her and his would find shelter, here and hissing.
-const QSTOP = new Set('a an and are can do does for from get got have how i if in is it its me my need no not of on or our so that the this to was we what when where which who why will with without you your won don can t s she her hers his him'.split(' '));
+// want is here because choices are labelled "I want to …": it matched every one of them (#552, "not breathing want to die").
+const QSTOP = new Set('a an and are can do does for from get got have how i if in is it its me my need no not of on or our so that the this to want was we what when where which who why will with without you your won don can t s she her hers his him'.split(' '));
 // Words are split, folded and matched by web/words.js (loaded first), so accents, Chinese and other scripts work.
 function topicMatches(q) {
   return typeof SearchWords === 'undefined' ? [] : SearchWords.rankTopics(q, TOPICS, QSTOP);
@@ -1207,20 +1266,23 @@ async function searchPage(q, kind) {
   const kinds = [['all', 'Everything'], ['read', 'Manuals & pages'], ['video', 'Videos'], ['wiki', 'Encyclopedias']];
   main.innerHTML = `<h1>${q ? 'Results' : 'Search'}</h1>
   ${searchBox('searchQ', q, 'Describe it in everyday words')}
-  <div class="chips" role="group" aria-label="Show" style="margin-top:12px" id="kinds">${kinds.map(([k, l]) => `<a class="chip ${k === kind ? 'on' : ''}" aria-pressed="${k === kind}" data-kind="${k}" href="#/search?q=${encodeURIComponent(q)}&kind=${k}">${l}</a>`).join('')}</div>
-  <div id="sask"></div><div id="sout"></div>`;
+  <div class="chips" role="group" aria-label="Show" style="margin-top:12px" id="kinds">${kinds.map(([k, l]) => `<a class="chip ${k === kind ? 'on' : ''}" ${k === kind ? 'aria-current="true" ' : ''}data-kind="${k}" href="#/search?q=${encodeURIComponent(q)}&kind=${k}">${l}</a>`).join('')}</div>
+  <div id="sask"></div><div id="sout"></div><p class="sr" role="status" id="sstat"></p>`;
   i18n?.apply(main);
   const input = $('#searchQ');
   $('#searchQF').addEventListener('submit', e => { e.preventDefault(); input.blur(); go(input.value.trim(), true) });
-  let tmr;
-  input.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(() => go(input.value.trim(), false), 350) });
+  let tmr; const me = routeSeq;
+  // an input method's unfinished word is not searched; nor one it finishes as the person leaves (compositionend comes after leaving())
+  const typed = e => { if (e.isComposing || stale(me)) return; clearTimeout(tmr); tmr = setTimeout(() => go(input.value.trim(), false), 350) };
+  input.addEventListener('input', typed); input.addEventListener('compositionend', typed);
+  leaving = () => clearTimeout(tmr);   // a search still waiting for the person to stop typing belongs to this page
   // as-you-type: update results and the address; a new search is one new history entry, not one per keystroke
   let fresh = true;   // the next change starts a new entry
   function go(nq, commit) {
     const h = '#/search?q=' + encodeURIComponent(nq) + (kind !== 'all' ? '&kind=' + kind : '');
     if (nq === q) { if (commit) fresh = true; return }
     if (fresh) pushHere(h); else history.replaceState(null, '', h);
-    fresh = !!commit; q = nq; if (input.value !== nq) input.value = nq;
+    fresh = !!commit; q = nq; if (input.value.trim() !== nq) input.value = nq;
     $$('#kinds a').forEach(a => a.href = `#/search?q=${encodeURIComponent(nq)}&kind=${a.dataset.kind}`);
     askOffer(nq); results(nq, kind);
   }
@@ -1235,6 +1297,7 @@ function askOffer(q) {
 }
 async function results(q, kind) {
   const seq = ++searchSeq, out = $('#sout');
+  $('#sstat').textContent = '';   // a screen reader hears the next search's outcome, even when it is the same words
   if (!q) {
     out.innerHTML = `<p class="muted" style="margin-top:18px">Use the words you’d use with a friend. For example:</p><div class="chips wrapchips">${['clean drinking water', 'broken leg', 'carbon monoxide', 'keep food cold', 'ham radio license', 'plant potatoes', 'sharpen a knife', 'diarrhea in a child'].map(x => `<a class="chip" href="#/search?q=${encodeURIComponent(x)}">${esc(x)}</a>`).join('')}</div>`;
     return;
@@ -1242,29 +1305,35 @@ async function results(q, kind) {
   const g = kind === 'all' ? topicMatches(q) : [];
   out.innerHTML = `${g.length ? `<h2>Start with a guide</h2>${g.map(({ t, c }) => `<a class="ghit" href="#/t/${t.id}${c ? '/' + c.id : ''}" ${tcStyle(t.id)}><span class="ico">${ico(t.id)}</span><span><b>${esc(SHORT[t.id] || t.title)}${c ? ' — ' + esc(c.label) : ''}</b><small>Picked pages with exact page numbers and safety limits</small></span></a>`).join('')}` : ''}
     <div id="spass"></div><div id="svid"></div><div id="sres"></div><div id="szim"></div>`;
-  if (kind === 'wiki') return zimResults(q, $('#szim'), 40);
+  const said = (any, broke) => { if (seq === searchSeq) $('#sstat').textContent = (any ? 'Results for “' : broke ? 'Search isn’t responding for “' : 'No results for “') + q + '”' };
+  if (kind === 'wiki') return said(await zimResults(q, $('#szim'), 40));
   // Each part answers whether it found anything; "nothing matched" shows once, only when none did.
   const parts = kind === 'all' || kind === 'read' ? [passages(q, seq)] : [];
-  const reqs = [api('/api/find?q=' + encodeURIComponent(q) + '&kind=' + (kind === 'video' ? 'video' : 'read'))];
-  if (kind === 'all') reqs.push(api('/api/find?q=' + encodeURIComponent(q) + '&kind=video').catch(() => null));
-  $('#sres').innerHTML = '<p class="loading">Searching…</p>';
-  const found = (async () => {
-    try {
-      const [d, vd] = await Promise.all(reqs);
-      if (seq !== searchSeq) return true;
-      const vids = (kind === 'video' ? d : vd)?.results || [];
-      if (kind === 'video') { $('#sres').innerHTML = vids.length ? `<div class="vgrid" style="margin-top:14px">${vids.map(r => vcard(r)).join('')}</div>` : ''; return vids.length > 0 }
-      if (vids.length) { $('#svid').innerHTML = secHead('Videos', '', `<a href="#/search?q=${encodeURIComponent(q)}&kind=video">See all</a>`) + rail(vids.slice(0, 10).map(r => vcard(r)).join('')); translateRendered($('#svid')); wireRails($('#svid')) }
-      $('#sres').innerHTML = d.results.length ? `<h2>In the manuals and saved pages</h2>
+  // Each part shows as soon as it answers: the video search can take much longer than the rest.
+  const find = k => api('/api/find?q=' + encodeURIComponent(q) + '&kind=' + k);
+  // null: this part failed. Its message stays, and no "nothing matched" replaces it
+  const failed = e => { if (seq === searchSeq) $('#sres').innerHTML = errorBox(e, 'Search isn’t responding.') + '<p class="small muted">The library may be busy rebuilding its index. Try again in a minute.</p>'; return null };
+  $('#sres').innerHTML = '<p class="loading">Searching…</p>';   // until results come, or every part has answered
+  if (kind === 'video') parts.push(find('video').then(d => {
+    if (seq === searchSeq && d.results.length) $('#sres').innerHTML = `<div class="vgrid" style="margin-top:14px">${d.results.map(r => vcard(r)).join('')}</div>`;
+    return d.results.length > 0;
+  }).catch(failed));
+  else parts.push(find('read').then(d => {
+    if (seq === searchSeq && d.results.length) $('#sres').innerHTML = `<h2>In the manuals and saved pages</h2>
         ${d.expanded.length ? `<p class="small muted">Also looked for: ${d.expanded.slice(0, 10).map(esc).join(', ')}${d.mode === 'some words' ? ' · showing pages with some of your words' : ''}</p>` : ''}
-        <div class="results">${d.results.map(resultCard).join('')}</div>` : '';
-      return d.results.length + vids.length > 0;
-    } catch (e) { if (seq === searchSeq) $('#sres').innerHTML = errorBox(e, 'Search isn’t responding.') + '<p class="small muted">The library may be busy rebuilding its index. Try again in a minute.</p>'; return true }
-  })();
-  parts.push(found);
-  if (kind === 'all') parts.push(found.then(() => seq === searchSeq && zimResults(q, $('#szim'), 6, 'In the encyclopedias')));
-  const any = (await Promise.all(parts)).some(Boolean);
-  if (seq === searchSeq && !g.length && !any) { $('#sres').innerHTML = emptySearch(q); offerNote(q) }
+        <div class="results">${d.results.map(resultCard).join('')}</div>`;
+    return d.results.length > 0;
+  }).catch(failed));
+  if (kind === 'all') parts.push(find('video').then(vd => {
+    const vids = vd?.results || [];
+    if (seq === searchSeq && vids.length) { $('#svid').innerHTML = secHead('Videos', '', `<a href="#/search?q=${encodeURIComponent(q)}&kind=video">See all</a>`) + rail(vids.slice(0, 10).map(r => vcard(r)).join('')); translateRendered($('#svid')); wireRails($('#svid')) }
+    return vids.length > 0;
+  }).catch(() => false), zimResults(q, $('#szim'), 6, 'In the encyclopedias'));
+  const answers = await Promise.all(parts), any = answers.includes(true), broke = answers.includes(null);
+  if (seq !== searchSeq) return;
+  said(g.length || any, broke);
+  if (!g.length && !any && !broke) { $('#sres').innerHTML = emptySearch(q); offerNote(q) }
+  else $('.loading', $('#sres'))?.remove();
 }
 // Most relevant pages from the shared keyword + meaning-based retriever (the same one the assistant uses).
 async function passages(q, seq) {
@@ -1314,7 +1383,8 @@ function resultCard(r) {
 async function library() {
   setTitle('Library');
   const saved = store.get('saved', []).length, chats = (window.Chat ? Chat.count() : 0);
-  const zims = await zimsHere();
+  const me = routeSeq, zims = await zimsHere();
+  if (stale(me)) return;   // the person has gone to another page
   main.innerHTML = `<h1>Library</h1><p class="lead">Your saved things, learning routes, encyclopedias and every manual in the collection.</p>
   <div class="cards2 three" style="margin-top:16px">
     <a class="card" href="#/saved"><span class="ico">${ico('save')}</span><b>Saved</b><small>${saved ? saved + ' saved item' + (saved > 1 ? 's' : '') : 'Pages, videos and answers you keep'} on this device</small></a>
@@ -1334,8 +1404,9 @@ async function library() {
   }).catch(() => { });
   try {
     const sh = await api('/api/shelves');
+    if (stale(me)) return;
     $('#shelves').innerHTML = sh.filter(s => s.read + s.video).map(s => `<a class="shelfrow" href="#/shelf/${s.id}"><span><b>${esc(s.title)}</b><small>${s.read ? s.read.toLocaleString() + ' to read' : ''}${s.read && s.video ? ' · ' : ''}${s.video ? s.video.toLocaleString() + ' videos' : ''}</small></span>${ico('right')}</a>`).join('');
-  } catch (e) { $('#shelves').innerHTML = errorBox(e) }
+  } catch (e) { if (!stale(me)) $('#shelves').innerHTML = errorBox(e) }
 }
 async function prepareHub() {
   setTitle('Prepare your household');
@@ -1346,7 +1417,8 @@ async function prepareHub() {
   ${list.map(t => `<details class="more" ${tcStyle(t.id)}><summary><span class="prep-ico">${ico(t.id)}</span><span>${esc(SHORT[t.id] || t.title)} <span class="n">· ${t.prepare.length}</span></span></summary><div class="body"><ul class="list">${t.prepare.map(i => rowItem({ ...i, preview: true })).join('')}</ul><p><a href="#/t/${t.id}">Open the full guide</a></p></div></details>`).join('')}`;
 }
 async function shelfPage(id, kind, q) {
-  const sh = (await api('/api/shelves')).find(s => s.id === id);
+  const me = routeSeq, sh = (await api('/api/shelves')).find(s => s.id === id);
+  if (stale(me)) return;   // the person has gone to another page
   if (!sh) return notFound();
   setTitle(sh.title);
   main.innerHTML = `${backButton('#/library')}${crumbs([['Library', '#/library'], [sh.title]])}<h1>${esc(sh.title)}</h1>
@@ -1356,6 +1428,7 @@ async function shelfPage(id, kind, q) {
   let off = 0;
   const load = async () => {
     const d = await api(`/api/shelf/${id}?kind=${kind}&q=${encodeURIComponent(q)}&offset=${off}`);
+    if (stale(me)) return;
     const html = d.collections.map(c => `<section class="collection"><h3>${esc(c.collection)}</h3><div class="small muted">${esc(c.trust)} · ${c.count} item${c.count > 1 ? 's' : ''}</div><ul class="list">${c.items.map(r => rowItem({ src: r })).join('')}</ul>${c.count > c.items.length ? `<a class="btn ghost" href="#/collection?name=${encodeURIComponent(c.collection)}&${fromQ()}">See all ${c.count}</a>` : ''}</section>`).join('');
     if (!off) $('#shres').innerHTML = d.collections.length ? '' : '<div class="empty">Nothing here matches. Try another word.</div>';
     $('#shres').insertAdjacentHTML('beforeend', html);
@@ -1368,8 +1441,9 @@ async function collectionPage(name, from) {
   setTitle(name);
   main.innerHTML = `<div>${backButton(from, ['nav.library', 'Library'])}</div><h1 style="margin-top:12px">${esc(name)}</h1><ul class="list collection" id="cl"></ul><div id="cm"></div>`;
   let off = 0;
-  const load = async () => {
+  const me = routeSeq, load = async () => {
     const d = await api('/api/collection?name=' + encodeURIComponent(name) + '&offset=' + off);
+    if (stale(me)) return;
     $('#cl').insertAdjacentHTML('beforeend', d.items.map(r => rowItem({ src: r })).join(''));
     $('#cm').innerHTML = d.more ? '<button class="btn plain" id="cmb">Show more</button>' : '';
     if (d.more) $('#cmb').onclick = () => { off += 60; load() };
@@ -1380,6 +1454,7 @@ async function collectionPage(name, from) {
 /* -------------------------------------------------------------- saved -- */
 async function savedPage() {
   setTitle('Saved');
+  const me = routeSeq;
   let all = [], savedError = '';
   try { all = VideoMoments.readSaved() } catch (e) { savedError = e.message }
   const moments = all.filter(VideoMoments.isMoment);
@@ -1387,6 +1462,7 @@ async function savedPage() {
   const li = x => `<li><a class="row" href="${esc(x.href)}"><span class="k">${ico(x.key[0] === 'v' ? 'video' : x.key[0] === 'w' ? 'wiki' : x.key[0] === 't' ? 'book' : x.key[0] === 'a' ? 'ask' : 'page')}</span><span><b>${esc(x.title)}</b><small>${esc(rowSub(x))}</small></span></a></li>`;
   const cont = await resumable();
   const available = new Set(await held([...new Set(moments.map(x => x.videoId))]));
+  if (stale(me)) return;
   main.innerHTML = `<h1>Saved</h1><p class="lead">Kept on this device only.</p>
   ${savedError ? `<div class="err" role="alert">${esc(savedError)}</div>` : moments.length ? momentSection() : ''}
   ${s.length ? `<div class="collection" style="margin-top:18px"><ul class="list">${s.map(li).join('')}</ul></div>` : !moments.length && !savedError ? `<div class="empty"><span class="e-ico">${ico('save')}</span><b>Nothing saved yet</b><p>Choose Save on any page, video, article or answer to keep it here.</p></div>` : ''}
@@ -1399,9 +1475,11 @@ async function savedPage() {
 // Library → Things I couldn't find: the person's own notes, each with Delete, and Delete all (asked first)
 async function notFoundPage(confirmAll) {
   setTitle('Things I couldn’t find');
+  const me = routeSeq;
   let notes;
   try { notes = (await api('/api/not-found')).notes } catch (e) {
-    main.innerHTML = `<h1>Things I couldn’t find</h1>${errorBox(e)}`; return }
+    if (!stale(me)) main.innerHTML = `<h1>Things I couldn’t find</h1>${errorBox(e)}`; return }
+  if (stale(me)) return;   // the person has gone to another page
   const day = s => { const d = new Date(s + 'T12:00:00'); return isNaN(d) ? s : d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) };
   const li = n => { const t = n.guide && topicById(n.guide);
     return `<li class="row nf"><span class="k">${ico('search')}</span><span><b>“${esc(n.words)}”</b><small>${t ? `From the ${esc(SHORT[t.id] || t.title)} guide · ` : ''}${esc(day(n.at))}</small></span><button class="btn plain" data-del="${esc(n.id)}" aria-label="Delete the note “${esc(n.words)}”">Delete</button></li>` };
@@ -1502,10 +1580,11 @@ async function about(showUpdate) {
   setTitle('About this library');
   let dl = {}, st = {};
   LIB = null;   // About shows the counts as they are now
-  const s = await libInfo();
+  const me = routeSeq, s = await libInfo();
   const oldServer = s.zims === undefined;   // it still serves the reports; this code does not
   try { dl = await api('/api/download-status') } catch { }
   try { st = await fetch('/api/assistant/status').then(r => r.json()) } catch { }   // not api(): this answer names an error when no model is running, and still holds what is wanted
+  if (stale(me)) return;
   const ch = dl.channels && dl.channels.counts, ix = st.index || {};
   const updateCard = IN_WINDOW && window.LBUpdate ? LBUpdate.card() : '';
   main.innerHTML = `<h1>About this library</h1>

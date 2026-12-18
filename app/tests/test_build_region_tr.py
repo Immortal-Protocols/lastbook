@@ -1,11 +1,15 @@
 """Türkiye map builder checks that need no download: python3 -B -m unittest app.tests.test_build_region_tr."""
 import ast
+import hashlib
 import json
+import os
+import shutil
 import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest import mock
 
 from engine.setup import install
 from tools import build_map, build_region_es, build_region_tr
@@ -19,6 +23,20 @@ def state_codes():
         if isinstance(node, ast.Assign) and getattr(node.targets[0], 'id', None) == 'STATE_CODES':
             return node.value.func.value.value.split()
     raise AssertionError('STATE_CODES not found')
+
+
+def town_databases(town):
+    """A databases(geo) step for build_region_tr.publish that writes a one-place map, so builds can be told apart."""
+    def databases(geo):
+        with closing(sqlite3.connect(geo / 'national.sqlite')) as db, db:
+            db.executescript(build_map.MAP_SCHEMA)
+            db.execute('INSERT INTO feat VALUES (1, ?, ?, ?, ?, ?)',
+                       ('place', 'town', town, 9, build_map.pack([[32.85, 39.92]])))
+            db.execute('INSERT INTO feat_idx VALUES (1, 32.85, 32.85, 39.92, 39.92, 9, 30)')
+            db.execute("INSERT INTO poi VALUES (1, 'pharmacy', NULL, 32.85, 39.92)")
+            build_region_es.build_places(db, geo / 'places.sqlite', build_region_tr.TITLE)
+        build_region_es.finish_databases(geo, {'credit': build_region_tr.CREDIT}, 1)
+    return databases
 
 
 class BuildControl:
@@ -85,6 +103,91 @@ class TurkeyMap(unittest.TestCase):
                 self.assertEqual(db.execute(query, ('Sanliurfa',)).fetchall(), [('Şanlıurfa', 'town')])
                 self.assertEqual(db.execute(query, ('"kadiko"*',)).fetchall(), [('Kadıköy', 'town')])
                 self.assertEqual(db.execute(query, ('Eczanesi',)).fetchall(), [('Merkez Eczanesi', 'pharmacy')])
+
+
+class Rebuild(unittest.TestCase):
+    """A rebuild that fails anywhere leaves the last good data/, ZIP and catalog entry whole and matching each other."""
+
+    def outputs(self, base):
+        """The town in data/, and checks that the ZIP and catalog entry describe that same build."""
+        data = base / 'data'
+        info = install.check_map(data)
+        entry = json.loads((base / 'catalog-entry.json').read_text(encoding='utf-8'))
+        archive = base / build_region_tr.ARCHIVE
+        self.assertEqual(entry['files'][0]['sha256'], hashlib.sha256(archive.read_bytes()).hexdigest())
+        self.assertEqual(entry['installed_bytes'], info['bytes'] + (data / 'map-set.json').stat().st_size)
+        lib = install.unpack(archive, base / 'unpacked', entry['installed_bytes'], BuildControl(), lambda *_: None,
+                             allowed=install.map_member)
+        try:
+            for rel in (*info['files'], 'map-set.json'):
+                self.assertEqual((lib / rel).read_bytes(), (data / rel).read_bytes(), rel)
+        finally:
+            shutil.rmtree(base / 'unpacked')
+        with closing(sqlite3.connect(data / build_region_tr.GEO / 'national.sqlite')) as db:
+            return db.execute("SELECT name FROM feat WHERE layer='place'").fetchone()[0]
+
+    def test_a_good_rebuild_replaces_all_three(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            build_region_tr.publish(base, town_databases('Ankara'))
+            self.assertEqual(self.outputs(base), 'Ankara')
+            build_region_tr.publish(base, town_databases('Kızılay'))
+            self.assertEqual(self.outputs(base), 'Kızılay')
+            self.assertEqual(sorted(p.name for p in base.iterdir()), sorted(build_region_tr.OUTPUTS))
+
+    def test_failed_packaging_keeps_the_previous_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            build_region_tr.publish(base, town_databases('Ankara'))
+            with mock.patch.object(build_region_tr, 'pack', side_effect=ValueError('packaging failed')), \
+                    self.assertRaises(ValueError):
+                build_region_tr.publish(base, town_databases('Kızılay'))
+            self.assertEqual(self.outputs(base), 'Ankara')
+
+    def test_failed_databases_keep_the_previous_build(self):
+        def broken(geo):
+            raise sqlite3.OperationalError('disk full')
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            build_region_tr.publish(base, town_databases('Ankara'))
+            with self.assertRaises(sqlite3.Error):
+                build_region_tr.publish(base, broken)
+            self.assertEqual(self.outputs(base), 'Ankara')
+
+    def test_a_failed_final_move_rolls_back(self):
+        real = os.replace
+        for failing in build_region_tr.OUTPUTS:
+            with self.subTest(failing=failing), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                build_region_tr.publish(base, town_databases('Ankara'))
+
+                def replace(src, dst):
+                    if Path(src).parent.name == 'build.new' and Path(dst) == base / failing:
+                        raise OSError('rename failed')
+                    return real(src, dst)
+                with mock.patch.object(build_region_tr.os, 'replace', side_effect=replace), \
+                        self.assertRaises(OSError):
+                    build_region_tr.publish(base, town_databases('Kızılay'))
+                self.assertEqual(self.outputs(base), 'Ankara')
+                self.assertFalse((base / 'build.old').exists())
+                # The checked new build stays in build.new/ to look at; the next build clears it.
+                self.assertTrue((base / 'build.new' / 'data').is_dir())
+                build_region_tr.publish(base, town_databases('Kızılay'))
+                self.assertEqual(self.outputs(base), 'Kızılay')
+
+    def test_a_previous_build_left_in_build_old_is_never_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            build_region_tr.publish(base, town_databases('Ankara'))
+            (base / 'build.old').mkdir()
+            os.replace(base / 'data', base / 'build.old' / 'data')    # as if moving it back had failed
+            with self.assertRaises(ValueError):
+                build_region_tr.publish(base, town_databases('Kızılay'))
+            self.assertTrue((base / 'build.old' / 'data' / 'map-set.json').is_file())
+            os.replace(base / 'build.old' / 'data', base / 'data')
+            self.assertEqual(self.outputs(base), 'Ankara')
+            build_region_tr.publish(base, town_databases('Kızılay'))
+            self.assertEqual(self.outputs(base), 'Kızılay')
 
 
 if __name__ == '__main__':

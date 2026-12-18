@@ -25,10 +25,16 @@ python3 server.py --data derived/regions/eu-tr/demo --no-index
 ```
 
 Python 3.11 or newer and its standard library. `fetch` is the only step that uses the network, and it refuses a file
-whose SHA-256 differs from the pinned one. `build` stages into `data.new/`, checks the set with
-`engine/setup/install.check_map`, and only then replaces `data/`. The zip is written as `.partial`, checked with
-`install.check_zip` against the set's unpacked size, and renamed when it agrees. `catalog-entry.json` beside it is the
-entry a manifest would list (`kind: "country"`).
+whose SHA-256 differs from the pinned one.
+
+A build has three outputs that must describe the same data: `data/`, `Lastbook-Map-eu-tr.zip` and
+`catalog-entry.json` (the entry a manifest would list, `kind: "country"`). `build` writes all three into `build.new/`
+and checks them there: the set with `engine/setup/install.check_map`, the zip with `install.check_zip` against the set's
+unpacked size. Only then does it switch them in, moving the previous three into `build.old/` first. If any move fails,
+the moves already made are undone, so the previous build is back as it was. A build that fails or stops before the
+switch leaves the previous build untouched; what it made stays in `build.new/` to look at, and the next build clears it.
+If moving the previous build back ever failed too, it would still be in `build.old/`; the next build then stops and
+says so rather than delete it.
 
 ## Source
 

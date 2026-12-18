@@ -13,13 +13,16 @@ streets, buildings, water, land use, rail, named places and help points, through
 
 Geofabrik publishes one Türkiye extract, so there is nothing to merge. The extract and region steps are the Spain
 builder's (tools/build_region_es.py). Only fetch uses the network. Everything stays under derived/regions/eu-tr/, so
-no existing map set is touched. A build stages into data.new/ and replaces data/ only once the set checks out.
+no existing map set is touched. A build writes all three outputs (data/, the ZIP and catalog-entry.json) into
+build.new/ and checks them there. Only then does it switch them in, together; if a move fails, it puts the previous
+build back. So a build that fails or stops leaves the last good build whole and consistent.
 
 Not included: street addresses (there is no open national address register; see docs/MAPS.md), terrain and crops.
 """
 import argparse
 import json
 import math
+import os
 import shutil
 import sqlite3
 import sys
@@ -48,6 +51,8 @@ SOURCE_SHA256 = 'ef5d0dd3d3b46048251712d7a1cecf740c11e808233e2fa1f31a4a56c4b53fd
 CREDIT = '© OpenStreetMap contributors (ODbL 1.0)'
 CONTENTS = 'Streets, buildings, water, named places and help points'
 MARGIN = 0.15
+ARCHIVE = f'Lastbook-Map-{CODE}.zip'
+OUTPUTS = ('data', ARCHIVE, 'catalog-entry.json')    # one build: switched in together or not at all
 
 
 def source_url():
@@ -84,9 +89,10 @@ def fetch():
 def index_dotless_i(places):
     """Indexes each name with ı also with i, so "Sanliurfa" typed in ASCII finds Şanlıurfa.
 
-    SQLite's unicode61 tokenizer folds ş, ğ, ü, ö, ç and İ to ASCII but keeps the dotless ı apart from i. place_fts takes
-    its text from the place table, so the place table keeps the name as written and only the search index gets the
-    second spelling. A later 'rebuild' of place_fts would drop it; this runs after the build's own rebuild."""
+    SQLite's unicode61 tokenizer folds ş, ğ, ü, ö, ç and İ to ASCII but keeps the dotless ı apart from i.
+    place_fts takes its text from the place table, so the place table keeps the name as written and only the search
+    index gets the second spelling. A later 'rebuild' of place_fts would drop it; this runs after the build's own
+    rebuild."""
     with closing(sqlite3.connect(places)) as db, db:
         db.execute("INSERT INTO place_fts(place_fts) VALUES ('delete-all')")
         db.execute("""INSERT INTO place_fts(rowid, name, detail)
@@ -130,25 +136,64 @@ def build():
     source = source_path()
     if not source.is_file() or build_region_es.sha256(source) != SOURCE_SHA256:
         raise ValueError(f'{source.name} is missing or has changed. Run fetch first.')
-    staging = BASE / 'data.new'
-    shutil.rmtree(staging, ignore_errors=True)
-    (staging / GEO).mkdir(parents=True)
+
+    def databases(geo):
+        with tempfile.TemporaryDirectory(dir=BASE) as tmp:
+            gpkg = Path(tmp) / 'source.gpkg'
+            with zipfile.ZipFile(source) as z, z.open(EXTRACT.rsplit('/', 1)[-1] + '.gpkg') as entry, \
+                    gpkg.open('wb') as f:
+                shutil.copyfileobj(entry, f, 1024 * 1024)
+            build_region_es.region_databases(gpkg, geo, TITLE, {
+                'source': source_url(), 'source_sha256': SOURCE_SHA256, 'data_as_of': DATE, 'credit': CREDIT,
+            })
+
     print(f'Building {TITLE} ({CODE})', flush=True)
-    with tempfile.TemporaryDirectory(dir=BASE) as tmp:
-        gpkg = Path(tmp) / 'source.gpkg'
-        with zipfile.ZipFile(source) as z, z.open(EXTRACT.rsplit('/', 1)[-1] + '.gpkg') as entry, \
-                gpkg.open('wb') as f:
-            shutil.copyfileobj(entry, f, 1024 * 1024)
-        build_region_es.region_databases(gpkg, staging / GEO, TITLE, {
-            'source': source_url(), 'source_sha256': SOURCE_SHA256, 'data_as_of': DATE, 'credit': CREDIT,
-        })
-    index_dotless_i(staging / GEO / 'places.sqlite')
-    map_set(staging, country_box())
-    shutil.rmtree(DATA, ignore_errors=True)
-    staging.replace(DATA)
-    entry = pack(DATA, BASE / f'Lastbook-Map-{CODE}.zip')
-    (BASE / 'catalog-entry.json').write_text(json.dumps(entry, indent=2, ensure_ascii=False) + '\n',
-                                             encoding='utf-8')
+    publish(BASE, databases)
+
+
+def publish(base, databases):
+    """Builds data/, the ZIP and catalog-entry.json in base/build.new/, checks them, then switches all three in.
+
+    databases(geo) writes national.sqlite, places.sqlite and the other files of derived/geo/. A failure before the
+    switch leaves base as it was (build.new/ stays to look at, and the next build clears it)."""
+    new = base / 'build.new'
+    shutil.rmtree(new, ignore_errors=True)
+    (new / 'data' / GEO).mkdir(parents=True)
+    databases(new / 'data' / GEO)
+    index_dotless_i(new / 'data' / GEO / 'places.sqlite')
+    map_set(new / 'data', country_box())
+    entry = pack(new / 'data', new / ARCHIVE)
+    (new / 'catalog-entry.json').write_text(json.dumps(entry, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    switch(base, new)
+
+
+def switch(base, new):
+    """Moves the outputs in new/ into base, keeping the previous ones in build.old/ until all have moved.
+
+    Renames within one folder, so each move is one step; if any fails, the moves made so far are undone."""
+    old = base / 'build.old'
+    if old.exists() and any(old.iterdir()):
+        raise ValueError(f'{old} holds a previous build from a switch that could not be undone. '
+                         'Move its files back beside it, or remove it, then build again.')
+    old.mkdir(exist_ok=True)
+    moved_old, moved_new = [], []
+    try:
+        for name in OUTPUTS:
+            if (base / name).exists():
+                os.replace(base / name, old / name)
+                moved_old.append(name)
+        for name in OUTPUTS:
+            os.replace(new / name, base / name)
+            moved_new.append(name)
+    except OSError:
+        for name in reversed(moved_new):
+            os.replace(base / name, new / name)
+        for name in reversed(moved_old):
+            os.replace(old / name, base / name)
+        old.rmdir()     # empty now; if a move back failed, it still holds the previous build and stays
+        raise
+    shutil.rmtree(old)
+    shutil.rmtree(new)
 
 
 def demo():

@@ -1,0 +1,126 @@
+{
+  "country": "South Africa",
+  "code": "ZA",
+  "calling_code": "+27",
+  "languages": [
+    "zu",
+    "xh",
+    "af",
+    "en"
+  ],
+  "general": "112",
+  "services": [
+    {
+      "kind": "general",
+      "name": "National mobile emergency number",
+      "number": "112",
+      "how": ["call"],
+      "works_from": ["mobile"],
+      "works_from_source": "https://www.westerncape.gov.za/know-who-you-can-call-emergency",
+      "free": null,
+      "keywords": {
+        "zu": ["usizo oluphuthumayo", "ingozi", "umlilo"],
+        "xh": ["uncedo olungxamisekileyo", "ingozi", "umlilo"],
+        "af": ["noodnommer", "noodgeval", "brand", "brandweer"],
+        "en": ["emergency", "fire", "fire brigade", "rescue"]
+      },
+      "when": "For emergencies from a mobile phone. Local fire and rescue numbers vary by municipality.",
+      "source": [
+        "https://www.sanews.gov.za/south-africa/arrive-alive-road-safety-tips",
+        "https://www.icasa.org.za/uploads/files/Amendment-of-the-Numbering-Plan-Regulations-2016.pdf#page=62",
+        "https://www.westerncape.gov.za/know-who-you-can-call-emergency"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-20",
+      "verified": "official"
+    },
+    {
+      "kind": "ambulance",
+      "name": "National Medical Emergency Number",
+      "number": "10177",
+      "how": ["call"],
+      "works_from": ["landline"],
+      "works_from_source": "https://www.westerncape.gov.za/local-government/disaster-management-and-fire-rescue-services",
+      "free": null,
+      "keywords": {
+        "zu": ["i-ambulensi", "ambulensi"],
+        "xh": ["i-ambulensi", "ambulensi"],
+        "af": ["ambulans", "mediese noodgeval"],
+        "en": ["ambulance", "medical emergency", "paramedic"]
+      },
+      "when": "For emergency medical care. From a mobile phone, 112 is also listed for emergencies.",
+      "source": [
+        "https://www.westerncape.gov.za/service/accessing-health-services",
+        "https://www.sanews.gov.za/south-africa/arrive-alive-road-safety-tips"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-20",
+      "verified": "official"
+    },
+    {
+      "kind": "police",
+      "name": "South African Police Service (SAPS)",
+      "number": "10111",
+      "how": ["call"],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "zu": ["amaphoyisa", "iphoyisa"],
+        "xh": ["amapolisa", "ipolisa"],
+        "af": ["polisie", "misdaad"],
+        "en": ["police", "saps", "crime"]
+      },
+      "when": "For urgent police assistance, rather than anonymous crime tip-offs.",
+      "source": [
+        "https://www.sanews.gov.za/south-africa/arrive-alive-road-safety-tips",
+        "https://www.saps.gov.za/resource_centre/publications/pamphlets/pamphlet_crimestopback.pdf"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-20",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Poisons Information Helpline",
+      "number": "0861 555 777",
+      "how": ["call"],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "zu": ["ubuthi"],
+        "xh": ["ityhefu"],
+        "af": ["gif", "vergiftiging"],
+        "en": ["poison", "poisoning", "toxicology"]
+      },
+      "when": "Advice about exposure to poisonous substances. The service provider currently lists hours of 08:30 to 01:30 daily. For urgent medical help if the line cannot be reached, contact emergency medical services.",
+      "source": [
+        "https://www.health.gov.za/eh-contacts/",
+        "https://health.uct.ac.za/department-paediatrics/clinical-services-medical-services/poisons-information-centre",
+        "https://www.health.gov.za/wp-content/uploads/2025/04/Adult-Hospital-Chapter-19-Poisoning-with-supporting-NEMLC-report-2020-4-Version-2.0-27-March-2025.pdf#page=1",
+        "https://www.sanews.gov.za/south-africa/arrive-alive-road-safety-tips"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-20",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "National Sea Rescue Institute (NSRI)",
+      "number": "087 094 9774",
+      "how": ["call"],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "zu": ["nsri", "ukuminza"],
+        "xh": ["nsri", "ukurhaxwa"],
+        "af": ["seeredding", "waterredding", "verdrinking", "nsri"],
+        "en": ["sea rescue", "water rescue", "drowning", "nsri"]
+      },
+      "when": "Rescue emergencies in coastal and inland waters. The NSRI operates day and night.",
+      "source": "https://www.nsri.org.za/rescue/",
+      "url": "https://www.nsri.org.za/rescue/",
+      "checked_on": "2026-12-20",
+      "verified": "official"
+    }
+  ]
+}

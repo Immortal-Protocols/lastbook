@@ -103,7 +103,7 @@
     "publisher": "Microsoft",
     "url": "https://github.com/microsoft/CanadianBuildingFootprints",
     "licence": "ODbL-1.0",
-    "licence_url": "https://www.openstreetmap.org/copyright",
+    "licence_url": "https://opendatacommons.org/licenses/odbl/",
     "attribution": "Microsoft Canadian Building Footprints, under the Open Database License (ODbL).",
     "access": "https://minedbuildings.z5.web.core.windows.net/legacy/canadian-buildings-v2/Ontario.zip",
     "notes": "Optional fill-in: used only in zoom-14 cells where ODB has no building. The repository was archived on 8 October 2026."

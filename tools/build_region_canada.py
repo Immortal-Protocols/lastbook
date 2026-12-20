@@ -36,11 +36,13 @@ Addresses are not built here: tools/build_addresses.py --country CA writes Canad
 and so on; installing them as region address indexes is shared work (#31). Every source, licence and attribution is listed in packaging/regions/<code>.json, which this tool reads.
 This tool runs on a build machine and downloads public data into derived/geo/sources/canada/. It is never part of the
 app, which only reads the files it writes. --bbox builds a smaller box (a test); the default is the region's box.
+Every layer is written to a staged file beside its output and put in place only when it finishes (see staged()), so a
+failed or interrupted rebuild leaves the last completed file exactly as it was.
 Needs numpy, tifffile, rasterio (GDAL) and pyproj, as the build environment has for the US tools.
 """
 import argparse, csv, io, json, math, os, re, shutil, sqlite3, subprocess, sys, tempfile, time, urllib.parse, urllib.request, zipfile, zlib
 from array import array
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent.parent
@@ -189,6 +191,42 @@ def finish(path):
     db.close()
 
 
+def _drop(path):
+    for p in (path, Path(f'{path}-wal'), Path(f'{path}-shm'), Path(f'{path}-journal')):
+        p.unlink(missing_ok=True)
+
+
+@contextmanager
+def staged(dest, keep=False, resume=False):
+    """A layer is built into a file beside dest, which replaces dest in one step only when the build finishes. Until then
+    dest is never opened for writing, so a failed or interrupted rebuild leaves the last completed file byte for byte.
+    keep: start from a copy of dest, for layers that keep rows between runs (water's other sources, buildings' OSM
+    heights). resume: the staged file has a fixed name and is kept after a failure, so the next run carries on from it
+    (terrain records the supertiles it has finished)."""
+    dest = Path(dest)
+    if resume:
+        tmp = dest.with_name(f'.{dest.name}.partial')
+    else:
+        fd, name = tempfile.mkstemp(prefix=f'.{dest.name}.', suffix='.staged', dir=dest.parent)
+        os.close(fd)
+        tmp = Path(name)
+        tmp.unlink()
+    ok = False
+    try:
+        if (keep or resume) and dest.exists() and not tmp.exists():
+            with closing(sqlite3.connect(f'file:{dest}?mode=ro', uri=True)) as src, closing(sqlite3.connect(tmp)) as dst:
+                src.backup(dst)                       # a consistent copy, -wal included; dest is only read
+        yield tmp
+        finish(tmp)
+        os.replace(tmp, dest)                         # atomic on one file system: dest is the old file or the new one
+        for p in (Path(f'{dest}-wal'), Path(f'{dest}-shm')):
+            p.unlink(missing_ok=True)                 # the old file's, if it had any; the new one is a single file
+        ok = True
+    finally:
+        if not ok and not resume:
+            _drop(tmp)
+
+
 # --------------------------------------------------------------------------------------------------------------- roads --
 # The Geofabrik layers and columns tools/build_map.py reads. British Columbia comes as six extracts (one per
 # administrative region) that overlap at their edges, so each layer is read as the UNION of every extract: a feature
@@ -233,7 +271,11 @@ def build_roads(code, r, box, out, gpkg=None):
             extracts.append(extract)
     else:
         extracts = gpkg
-    dest = out / 'national.sqlite'
+    with staged(out / 'national.sqlite') as dest:
+        write_roads(dest, extracts, box)
+
+
+def write_roads(dest, extracts, box):
     with closing(osm_extracts(extracts)) as src, closing(sqlite3.connect(dest)) as dst:
         build_map.build(src, dst, {})
     db = sqlite3.connect(dest)
@@ -246,7 +288,6 @@ def build_roads(code, r, box, out, gpkg=None):
                                                                 ('built', time.strftime('%Y-%m-%dT%H:%M:%S'))])
     db.commit()
     db.close()
-    finish(dest)
 
 
 # ------------------------------------------------------------------------------------------------------------- terrain --
@@ -288,10 +329,10 @@ def mrdem_cells(r, box, folder):
 def build_terrain(code, r, box, out, workers):
     folder = CACHE / 'mrdem' / (code if box == regions.box(code) else code + '-' + '_'.join(f'{v:.3f}' for v in box))
     mrdem_cells(r, box, folder)
-    subprocess.run([sys.executable, str(HERE / 'tools/build_terrain.py'), '--src', str(folder), '--out', str(out / 'terrain.sqlite'),
-                    '--source', 'Natural Resources Canada MRDEM-30 (OGL - Canada; in part Copernicus WorldDEM-30)',
-                    '--workers', str(workers), '--bbox=' + ','.join(map(str, box))], check=True)
-    finish(out / 'terrain.sqlite')
+    with staged(out / 'terrain.sqlite', resume=True) as dest:
+        subprocess.run([sys.executable, str(HERE / 'tools/build_terrain.py'), '--src', str(folder), '--out', str(dest),
+                        '--source', 'Natural Resources Canada MRDEM-30 (OGL - Canada; in part Copernicus WorldDEM-30)',
+                        '--workers', str(workers), '--bbox=' + ','.join(map(str, box))], check=True)
 
 
 # --------------------------------------------------------------------------------------------------------------- water --
@@ -329,7 +370,12 @@ def water_line(db, origin, name, cls, lines):
 
 
 def build_water(code, r, box, out, all_streams=False):
-    W.DB = out / 'water.sqlite'
+    with staged(out / 'water.sqlite', keep=True) as dest:
+        W.DB = dest
+        write_water(code, r, box, all_streams)
+
+
+def write_water(code, r, box, all_streams):
     db = W.open_db()
     prov = r['name']
     counts = {}
@@ -418,7 +464,6 @@ def build_water(code, r, box, out, all_streams=False):
     db.commit()
     db.close()
     W.build_index()
-    finish(W.DB)
     print('water', counts, flush=True)
 
 
@@ -432,8 +477,6 @@ CROP_MAXZ, CROP_MINZ, BLOCK = 13, 7, 20
 
 def build_crops(code, r, box, out, year):
     import numpy as np
-    import rasterio
-    import build_crops as C          # png_rgba and down, the same overlay as the US
     codes = sorted(ACI)
     lut = np.zeros(256, np.uint8)
     for i, c in enumerate(codes, 1):
@@ -442,7 +485,14 @@ def build_crops(code, r, box, out, year):
     for i, c in enumerate(codes, 1):
         palette[i] = (*ACI[c][2], 190)
     service = source(r, 'crops', 'Crop')['access'].format(year=year)
-    dest = out / 'crops.sqlite'
+    with staged(out / 'crops.sqlite', keep=True) as dest:
+        write_crops(r, box, dest, year, service, codes, lut, palette)
+
+
+def write_crops(r, box, dest, year, service, codes, lut, palette):
+    import numpy as np
+    import rasterio
+    import build_crops as C          # png_rgba and down, the same overlay as the US
     db = sqlite3.connect(dest)
     db.executescript('''PRAGMA journal_mode=WAL; DROP TABLE IF EXISTS resource; DROP TABLE IF EXISTS spatial; DROP TABLE IF EXISTS tile;
       CREATE TABLE resource(id INTEGER PRIMARY KEY, source_id TEXT, kind TEXT, name TEXT, lat REAL, lon REAL, detail TEXT, source TEXT);
@@ -522,7 +572,6 @@ def build_crops(code, r, box, out, year):
                                                                                  'bbox': box, 'at': time.strftime('%Y-%m-%dT%H:%M:%S')})))
     db.commit()
     db.close()
-    finish(dest)
     print(f'crops: {npts:,} clickable cells, {len(tiles):,} detailed tiles', flush=True)
 
 
@@ -586,14 +635,8 @@ def build_buildings(code, r, box, out, odb_files=None, ms=False, ms_only=False):
         src = next(s for s in r['sources']['buildings'] if s['publisher'] == 'Microsoft')
         url = src['access']
         microsoft_zip = download(url, CACHE / 'msbuildings-ca' / Path(urllib.parse.urlsplit(url).path).name)
-    dest = out / 'buildings.sqlite'
-    with tempfile.TemporaryDirectory(dir=out) as tmp:
-        target = dest if dest.exists() else Path(tmp) / dest.name
-        with closing(sqlite3.connect(target)) as db, db:
-            write_buildings(db, box, files, microsoft_zip)
-        finish(target)
-        if target != dest:
-            target.replace(dest)
+    with staged(out / 'buildings.sqlite', keep=True) as dest, closing(sqlite3.connect(dest)) as db, db:
+        write_buildings(db, box, files, microsoft_zip)
 
 
 def write_buildings(db, box, files, microsoft_zip):
@@ -688,13 +731,17 @@ def cgn_rows(r, box, csv_text):
 
 
 def build_places(code, r, box, out):
-    import struct
     s = source(r, 'places', 'Geographical Names')
     z = download(s['access'], CACHE / 'cgn' / Path(urllib.parse.urlsplit(s['access']).path).name)
     with zipfile.ZipFile(z) as zf:
         text = zf.read(next(m for m in zf.namelist() if m.endswith('.csv'))).decode('utf-8-sig')
-    dest = out / 'places.sqlite'
-    dest.unlink(missing_ok=True)
+    with staged(out / 'places.sqlite') as dest:
+        n_cgn, n_osm = write_places(r, box, out, dest, text)
+    print(f'places: {n_cgn:,} from CGN, {n_osm:,} from OpenStreetMap', flush=True)
+
+
+def write_places(r, box, out, dest, text):
+    import struct
     db = sqlite3.connect(dest)
     db.executescript('''CREATE TABLE place(id INTEGER PRIMARY KEY, name TEXT, kind TEXT, detail TEXT, lat REAL, lon REAL, rank INTEGER, source TEXT);
       CREATE VIRTUAL TABLE place_fts USING fts5(name, detail, content='place', content_rowid='id', tokenize='unicode61');''')
@@ -717,8 +764,7 @@ def build_places(code, r, box, out):
     db.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
     db.commit()
     db.close()
-    finish(dest)
-    print(f'places: {n_cgn:,} from CGN, {n_osm:,} from OpenStreetMap', flush=True)
+    return n_cgn, n_osm
 
 
 # --------------------------------------------------------------------------------------------------------------- check --

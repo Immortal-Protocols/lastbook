@@ -3,8 +3,10 @@
 No network and no library: the region files are read from packaging/regions, and every input is made here. Packing,
 Setup, credits and address search are the shared regional work (#146, #685, #31) and are not tested here.
 """
+import hashlib
 import struct
 import importlib.util
+import subprocess
 import json
 import re
 import sqlite3
@@ -207,6 +209,173 @@ class BuilderPieces(unittest.TestCase):
                     self.tool.build_buildings('CA-BC', region, regions.box('CA-BC'), out, ms_only=True)
                 with closing(sqlite3.connect(dest)) as db:
                     self.assertEqual(db.execute('SELECT n FROM bldg').fetchall(), [(9,)])
+
+
+def gpkg_line(x0, y0, x1, y1):
+    """A GeoPackage geometry blob (no envelope) holding a WKB LineString."""
+    return b'GP\x00\x01' + struct.pack('<i', 4326) + struct.pack('<bII4d', 1, 2, 2, x0, y0, x1, y1)
+
+
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def rows(path, query):
+    with closing(sqlite3.connect(f'file:{path}?mode=ro', uri=True)) as db:
+        return db.execute(query).fetchall()
+
+
+class InterruptedRebuild(unittest.TestCase):
+    """A rebuild that fails while a completed layer exists leaves that file byte for byte (same hash, same rows) and
+    leaves nothing staged beside it; a clean retry then replaces it. Places, roads, water and terrain, as buildings."""
+    def setUp(self):
+        self.tool = load('build_region_canada_under_test', ROOT / 'tools' / 'build_region_canada.py')
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self.tmp.name)
+        self.box = (-75.8, 45.3, -75.6, 45.5)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def staged_files(self):
+        return sorted(p.name for p in self.out.iterdir() if p.name.startswith('.'))
+
+    def assert_survives(self, dest, digest, before, query):
+        self.assertEqual(sha256(dest), digest)
+        self.assertEqual(rows(dest, query), before)
+        self.assertEqual([p.name for p in self.out.iterdir() if p.name.startswith(dest.name + '-')], [])
+
+    def cgn_zip(self, names):
+        z = self.out / 'cgn.zip'
+        head = 'CGNDB ID,Geographical Name,Generic Term,Generic Category,Concise Code,Latitude,Longitude,Location,Province - Territory\n'
+        body = ''.join(f'{i},{n},City,Populated Place,CITY,45.4{i},-75.7,,Ontario\n' for i, n in enumerate(names))
+        with zipfile.ZipFile(z, 'w') as zf:
+            zf.writestr('cgn_on_csv_eng.csv', head + body)
+        return z
+
+    def test_places(self):
+        region, dest, query = regions.get('CA-ON'), self.out / 'places.sqlite', 'SELECT name FROM place ORDER BY name'
+        with patch.object(self.tool, 'download', return_value=self.cgn_zip(['Ottawa', 'Kanata'])):
+            self.tool.build_places('CA-ON', region, self.box, self.out)
+        digest, before = sha256(dest), rows(dest, query)
+        self.assertEqual(before, [('Kanata',), ('Ottawa',)])
+        real = self.tool.cgn_rows
+
+        def first_row_then_fail(*a):
+            yield next(real(*a))
+            raise RuntimeError('injected after the first incoming place row')
+        with patch.object(self.tool, 'download', return_value=self.cgn_zip(['Nepean', 'Orleans'])), \
+                patch.object(self.tool, 'cgn_rows', first_row_then_fail), self.assertRaises(RuntimeError):
+            self.tool.build_places('CA-ON', region, self.box, self.out)
+        self.assert_survives(dest, digest, before, query)
+        self.assertEqual(self.staged_files(), [])
+        with patch.object(self.tool, 'download', return_value=self.cgn_zip(['Nepean', 'Orleans'])):
+            self.tool.build_places('CA-ON', region, self.box, self.out)
+        self.assertEqual(rows(dest, query), [('Nepean',), ('Orleans',)])
+        self.assertEqual(rows(dest, "SELECT name FROM place_fts WHERE place_fts MATCH 'nepean'"), [('Nepean',)])
+        self.assertEqual(self.staged_files(), [])
+
+    def extract(self, name, roads):
+        path = self.out / name
+        path.unlink(missing_ok=True)
+        with closing(sqlite3.connect(path)) as db, db:
+            for table, cols in self.tool.OSM_LAYERS.items():
+                db.execute(f'CREATE TABLE {table}(fid INTEGER PRIMARY KEY, geom BLOB, {cols})')
+            db.executemany('INSERT INTO gis_osm_roads_free(geom,fclass,name,ref) VALUES (?,?,?,?)',
+                           [(gpkg_line(-75.7 + i / 100, 45.4, -75.69 + i / 100, 45.4), 'residential', n, None) for i, n in enumerate(roads)])
+        return path
+
+    def test_roads(self):
+        region, dest, query = regions.get('CA-ON'), self.out / 'national.sqlite', "SELECT name FROM feat WHERE layer='road' ORDER BY name"
+        self.tool.build_roads('CA-ON', region, self.box, self.out, gpkg=[self.extract('a.gpkg', ['Bank St', 'Elgin St'])])
+        digest, before = sha256(dest), rows(dest, query)
+        self.assertEqual(before, [('Bank St',), ('Elgin St',)])
+        real = self.tool.build_map.build
+
+        def drop_tables_then_fail(src, dst, meta):        # build_map drops and recreates its tables first
+            dst.executescript(self.tool.build_map.MAP_SCHEMA)
+            dst.execute("INSERT INTO feat(layer,cls,name,minz,geom) VALUES ('road','primary','Half built',10,x'00')")
+            raise RuntimeError('injected after build_map recreated its tables')
+        newer = self.extract('b.gpkg', ['Bank St', 'Elgin St', 'Laurier Ave'])
+        with patch.object(self.tool.build_map, 'build', drop_tables_then_fail), self.assertRaises(RuntimeError):
+            self.tool.build_roads('CA-ON', region, self.box, self.out, gpkg=[newer])
+        self.assert_survives(dest, digest, before, query)
+        self.assertEqual(self.staged_files(), [])
+        self.assertIs(self.tool.build_map.build, real)
+        self.tool.build_roads('CA-ON', region, self.box, self.out, gpkg=[newer])
+        self.assertEqual(rows(dest, query), [('Bank St',), ('Elgin St',), ('Laurier Ave',)])
+        self.assertEqual(self.staged_files(), [])
+
+    def test_water(self):
+        region, dest = regions.get('CA-ON'), self.out / 'water.sqlite'
+        query = 'SELECT kind, name, origin FROM resource ORDER BY name'
+        lake = {'type': 'Polygon', 'coordinates': [[[-75.71, 45.40], [-75.70, 45.40], [-75.70, 45.41], [-75.71, 45.41], [-75.71, 45.40]]]}
+
+        def features(name):
+            return {'25': [{'id': 1, 'geometry': lake, 'properties': {'OGF_ID': 1, 'WATERBODY_TYPE': 'Lake', 'OFFICIAL_NAME_LABEL': name, 'PERMANENCY': 'Permanent'}}],
+                    '26': [{'id': 2, 'geometry': {'type': 'LineString', 'coordinates': [[-75.72, 45.42], [-75.71, 45.43]]},
+                            'properties': {'OGF_ID': 2, 'OFFICIAL_NAME_LABEL': 'Rideau River'}}],
+                    '0': [{'id': 3, 'geometry': {'type': 'Point', 'coordinates': [-75.70, 45.39]},
+                           'properties': {'OGF_ID': 3, 'DAM_ID': 'D1', 'DAM_NAME': 'HOGS BACK DAM', 'DAM_OWNERSHIP': 'Provincial'}}]}
+
+        def service(name, fail=False):
+            def arcgis(layer, box, where='1=1', fields='*'):
+                for f in features(name)[layer.rsplit('/', 1)[1]]:
+                    yield f
+                    if fail:
+                        raise RuntimeError('injected after the first incoming waterbody')
+            return arcgis
+        with patch.object(self.tool, 'arcgis', service("Dow's Lake")):
+            self.tool.build_water('CA-ON', region, self.box, self.out)
+        digest, before = sha256(dest), rows(dest, query)
+        self.assertEqual([r[:2] for r in before], [('lake', "Dow's Lake"), ('dam', 'Hogs Back Dam')])
+        with patch.object(self.tool, 'arcgis', service('Mooney Bay', fail=True)), self.assertRaises(RuntimeError):
+            self.tool.build_water('CA-ON', region, self.box, self.out)
+        self.assert_survives(dest, digest, before, query)
+        self.assertEqual(self.staged_files(), [])
+        with patch.object(self.tool, 'arcgis', service('Mooney Bay')):
+            self.tool.build_water('CA-ON', region, self.box, self.out)
+        self.assertEqual([r[:2] for r in rows(dest, query)], [('dam', 'Hogs Back Dam'), ('lake', 'Mooney Bay')])
+        self.assertEqual(self.staged_files(), [])
+
+    def test_terrain_keeps_its_progress_but_not_over_the_last_build(self):
+        """build_terrain.py records each finished supertile, so a failed run keeps its staged file and the next run
+        carries on from it, while terrain.sqlite stays the last completed build until a run finishes."""
+        region, dest, query = regions.get('CA-ON'), self.out / 'terrain.sqlite', 'SELECT x, y FROM done ORDER BY x'
+        calls = []
+
+        def terrain(tiles, fail=False):
+            def run(cmd, check):
+                out = Path(cmd[cmd.index('--out') + 1])
+                calls.append((out, sorted(rows(out, 'SELECT x FROM done')) if out.exists() else None))
+                with closing(sqlite3.connect(out)) as db, db:
+                    db.execute('CREATE TABLE IF NOT EXISTS done(x INT, y INT, h8 BLOB, PRIMARY KEY(x,y)) WITHOUT ROWID')
+                    for x in tiles[:1] if fail else tiles:
+                        db.execute('INSERT OR REPLACE INTO done VALUES (?,0,NULL)', (x,))
+                if fail:
+                    raise subprocess.CalledProcessError(1, cmd)
+            return run
+        with patch.object(self.tool, 'mrdem_cells'), patch.object(self.tool.subprocess, 'run', terrain([1, 2])):
+            self.tool.build_terrain('CA-ON', region, self.box, self.out, 1)
+        digest, before = sha256(dest), rows(dest, query)
+        self.assertEqual(calls[0][0].parent, self.out)
+        self.assertNotEqual(calls[0][0], dest)
+        with patch.object(self.tool, 'mrdem_cells'), patch.object(self.tool.subprocess, 'run', terrain([1, 2, 3, 4], fail=True)), \
+                self.assertRaises(subprocess.CalledProcessError):
+            self.tool.build_terrain('CA-ON', region, self.box, self.out, 1)
+        self.assert_survives(dest, digest, before, query)
+        self.assertEqual(self.staged_files(), ['.terrain.sqlite.partial'])
+        with patch.object(self.tool, 'mrdem_cells'), patch.object(self.tool.subprocess, 'run', terrain([1, 2, 3, 4])):
+            self.tool.build_terrain('CA-ON', region, self.box, self.out, 1)
+        self.assertEqual(calls[-1][1], [(1,), (2,)])            # resumed from the staged file, not from nothing
+        self.assertEqual(rows(dest, query), [(1, 0), (2, 0), (3, 0), (4, 0)])
+        self.assertEqual(self.staged_files(), [])
+
+    def test_microsoft_footprints_point_at_microsofts_odbl_link(self):
+        for code in ('CA-ON', 'CA-BC'):
+            microsoft = next(s for s in regions.get(code)['sources']['buildings'] if s['publisher'] == 'Microsoft')
+            self.assertEqual((microsoft['licence'], microsoft['licence_url']), ('ODbL-1.0', 'https://opendatacommons.org/licenses/odbl/'))
+            self.assertTrue(microsoft['access'].startswith('https://minedbuildings.z5.web.core.windows.net/legacy/canadian-buildings-v2/'))
 
 
 if __name__ == '__main__':

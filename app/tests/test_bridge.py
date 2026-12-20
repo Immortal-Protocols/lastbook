@@ -968,6 +968,14 @@ class Both:
         self.assertTrue(r)
         self.assertEqual(json.loads(self.get('/api/doc/pdfsmall').body)['id'], 'pdfsmall')
 
+    def test_emergency_directory_reads_shipped_tables(self):
+        r = self.get('/api/emergency-numbers')
+        self.assertEqual(r.status, 200)
+        tables = json.loads(r.body)
+        self.assertEqual(tables, server.emergency_numbers())
+        self.assertIn('CL', {table['code'] for table in tables})
+        self.assertTrue(all(table['services'] for table in tables))
+
     def test_short_answer(self):
         r = self.get('/documents/t/short')
         self.assertEqual(r.status, 200)

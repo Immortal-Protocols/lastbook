@@ -26,6 +26,21 @@ would cover outages, drought, wildfire, floods and coastal safety. Localised eme
 data contribution (see #261). Identification of edible or poisonous wild plants requires specialist, region-specific
 sources and review; neither ordinary gardening material nor the absence of a toxicity warning is evidence of edibility.
 
+## Proposed regional reading gaps
+
+These are planning notes about the current guide citations, not a verified audit of any installed
+pack. Before exposing a gap to readers, check the actual library catalog and files for that pack,
+verify rights and decide where a South African regional notice belongs. The global gap notices
+remain unchanged.
+
+- **water:** No verified South African municipal drought, emergency storage or drinking-water readings cited here; restrictions and notices vary by municipality.
+- **hurt:** No reviewed public first-aid reading cited specifically for South African snakebites.
+- **power:** No South African utility guide cited for load shedding, planned outages and preparation for failures of domestic equipment.
+- **comms:** No current ICASA licence-exempt radio reference cited for South Africa.
+- **disaster:** No South African-facing wildfire readiness or flood preparedness source cited here, including material from provincial disaster management.
+- **grow:** No South African climate-specific food-garden planting calendar or water-wise growing source cited here.
+- **land:** No South African coastal rip-current, mountain hiking or regional wild-plant identification source cited here.
+
 ## Acceptance for a future guide card
 
 - Confirm redistribution permissions, language, date, public versus professional audience, and geographic scope.

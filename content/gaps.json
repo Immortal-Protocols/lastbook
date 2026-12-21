@@ -1,7 +1,6 @@
 {
  "water": {
   "missing": [
-   "No verified South African municipal drought, emergency storage or drinking-water readings cited here; restrictions and notices vary by municipality.",
    "No current CDC or EPA page on disinfecting drinking water. Every bleach dose here assumes 5\u20136% bleach, and today's stronger US bleach labels are not covered.",
    "No guidance on choosing certified filters or tablets, storing water in large barrels, or treating pool or spa water.",
    "No local water utility's boil-water notice material.",
@@ -34,7 +33,6 @@
  },
  "hurt": {
   "missing": [
-   "No reviewed public first-aid reading cited specifically for South African snakebites.",
    "No simple mass-casualty triage method (such as START) written for the public. The medical encyclopedia\u2019s START article (under Go deeper) explains it, but is written for responders.",
    "No stand-alone psychological first aid guide. The medical encyclopedia has an overview article (under Go deeper), but not a guide to follow.",
    "No agency videos on carbon monoxide or burns.",
@@ -64,7 +62,6 @@
  },
  "power": {
   "missing": [
-   "No South African utility guide cited for load shedding, planned outages and preparation for failures of domestic equipment.",
    "No manual for EcoFlow, Jackery or similar battery power stations.",
    "Nothing from FDA or health agencies on keeping CPAP or oxygen machines running in an outage beyond Red Cross/FEMA planning advice.",
    "No local utility's material on gas meters, seismic shut-off valves or planned power shut-offs.",
@@ -80,7 +77,6 @@
  },
  "comms": {
   "missing": [
-   "No current ICASA licence-exempt radio reference cited for South Africa.",
    "No text of the FCC amateur radio rules (Part 97) or current GMRS licence guidance; the ham study guide covers the 2014\u20132018 question pool.",
    "No modern civilian land-navigation manual.",
    "No practical emergency-antenna builds for handhelds (tape-measure or roll-up J-pole, counterpoise upgrades); the antenna theory and math are in NEETS Module 10 and Wireless Networking in the Developing World, but not quick field builds.",
@@ -93,7 +89,6 @@
  },
  "disaster": {
   "missing": [
-   "No South African-facing wildfire readiness or flood preparedness source cited here, including material from provincial disaster management.",
    "No California tsunami inundation maps or local tsunami zone guide.",
    "No EPA/CDC wildfire smoke guide.",
    "No guidance on getting out of a subway or other transit during an emergency, or on what to do when transit stops running.",
@@ -103,14 +98,12 @@
  },
  "grow": {
   "missing": [
-   "No South African climate-specific food-garden planting calendar or water-wise growing source cited here.",
    "No current coastal Southern California planting calendar in text form (the UC Ventura chart is a scanned image).",
    "No extension guides for dry beans, winter squash or home-scale grains; the sweet potato guide is for hotter Sacramento."
   ]
  },
  "land": {
   "missing": [
-   "No South African coastal rip-current, mountain hiking or regional wild-plant identification source cited here.",
    "No California Geological Survey liquefaction or fault-zone maps, tsunami inundation maps or FEMA flood maps.",
    "No regional guide to edible or poisonous wild plants."
   ]

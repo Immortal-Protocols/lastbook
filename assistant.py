@@ -184,6 +184,28 @@ def hybrid(q, k=8, kind='any', doc=None):
     return res
 
 
+# A home-canning question about a plain vegetable can match pickled or acidified recipes first (Pickled Dilled Beans
+# for "can green beans"), whose water-bath steps then read as the answer. The page that decides the method, the
+# low-acid rule (pressure canner for plain vegetables, meat and fish), rarely shares the question's words, so for
+# canning questions it is found by its own search and put first, in place of the last result (#9).
+CANNING = re.compile(r'\b(?:canning|canners?|water[- ]bath|pressure[- ]can\w*|home[- ]can\w*)\b|'
+                     r'(?<=\w )can (?:(?:plain|fresh|raw|pickled|my|some|our|homegrown|green|wax|sweet) )*'
+                     r'(?:beans|beets|carrots|corn|peas|potato(?:es)?|tomato(?:es)?|squash|pumpkin|peppers|asparagus|okra|'
+                     r'vegetables|veggies|meat|beef|venison|chicken|salmon|tuna|soup|stock|broth|salsa)\b', re.I)
+LOW_ACID_RULE = 'low-acid foods pressure canner vegetables'
+
+
+def canning_rule_first(q, hits, k):
+    """hits with the library's low-acid canning rule first for a canning question; otherwise hits unchanged."""
+    if not CANNING.search(q):
+        return hits
+    rule = next((h for h in hybrid(LOW_ACID_RULE, 3)
+                 if re.search(r'low[- ]acid', h['excerpt'], re.I) and re.search(r'pressure[- ]canner', h['excerpt'], re.I)), None)
+    if not rule:
+        return hits
+    return ([rule] + [h for h in hits if (h['doc_id'], h['page']) != (rule['doc_id'], rule['page'])])[:k]
+
+
 
 def wiki_row(hit, text=None):
     """A citable Session row for one encyclopedia article."""
@@ -631,7 +653,7 @@ def chat(messages, about, emit, cancelled):
     # Search for the question straight away: the person sees matching pages at once, and the model starts with them.
     question = next((m['content'] for m in reversed(messages) if m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
     if question and not about:
-        hits = hybrid(question[:300], 8)
+        hits = canning_rule_first(question[:300], hybrid(question[:300], 8), 8)
         wiki = encyclopedia_hits(question[:300], limit=encyclopedias.INITIAL_LIMIT, excerpt=encyclopedias.INITIAL_CHARS)
         blocks = []
         for n, h in enumerate(hits):

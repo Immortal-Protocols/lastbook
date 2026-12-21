@@ -267,3 +267,20 @@ Each of these needs the maintainers' decision before any code changes. The first
   tile for the UAE is public; the contents of any Dubai Pulse file; Sharjah's addressing; Abu Dhabi's open data
   platform and its licence; the positions and status of the islands and enclaves, which are from general knowledge;
   and the size of any download.
+
+### Dubai portal check, 21 December 2026
+
+The [archived Dubai Pulse list](https://web.archive.org/web/20251215092223/https://www.dubaipulse.gov.ae/organisation/dubai-municipality/service/dm-location)
+gives the old dataset keys. The English pages on Data Dubai returned these titles. This check covers the
+catalogue pages only. The contents of the three data files remain unverified.
+
+| Dubai Pulse key | Data Dubai page title |
+| --- | --- |
+| `dm_community-open` | [Communities - Data Dubai](https://data.dubai/en/l/461494) |
+| `dm_sectors-open` | [Sectors - Data Dubai](https://data.dubai/en/l/469026) |
+| `dm_dmgisnet_enterances-open` | [Entrances as per Geographic Information System Network (GIS Net) of Dubai Municipality - Data Dubai](https://data.dubai/en/l/462928) |
+
+The [Dubai Pulse licence archived on 7 July 2022](https://web.archive.org/web/20220707105909id_/https://www.dubaipulse.gov.ae/docs/DDE%20_%20DRAFT_Open_Data%20Licence_LONG_Form_English%203.pdf)
+and the [Data Dubai licence](https://data.dubai/documents/20117/0/Open+Data+License+-+English+%284%29.pdf/b4116590-0abb-ee75-5d74-ca33eca79b64)
+were identical byte for byte. Both PDFs were 92,998 bytes and had the same SHA-256 digest
+`f380f9fe755c9f298bba40f94bf2638abd06de851dc813a0c35ad8a9adacbadc`.

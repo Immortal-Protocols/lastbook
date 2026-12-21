@@ -188,23 +188,44 @@ def hybrid(q, k=8, kind='any', doc=None):
 # for "can green beans"), whose water-bath steps then read as the answer. The page that decides the method, the
 # low-acid rule (pressure canner for plain vegetables, meat and fish), rarely shares the question's words, so for
 # canning questions it is found by its own search and put first, in place of the last result (#9).
-CANNING = re.compile(r'\b(?:canning|canners?|water[- ]bath|pressure[- ]can\w*|home[- ]can\w*)\b|'
-                     r'(?<=\w )can (?:(?:plain|fresh|raw|pickled|my|some|our|homegrown|green|wax|sweet) )*'
-                     r'(?:beans|beets|carrots|corn|peas|potato(?:es)?|tomato(?:es)?|squash|pumpkin|peppers|asparagus|okra|'
-                     r'vegetables|veggies|meat|beef|venison|chicken|salmon|tuna|soup|stock|broth|salsa)\b', re.I)
+_FOOD = (r'(?:beans|beets|carrots|corn|peas|potato(?:es)?|tomato(?:es)?|squash|pumpkin|peppers|asparagus|okra|'
+         r'vegetables|veggies|meat|beef|venison|chicken|salmon|tuna|soup|stock|broth|salsa)')
+CANNING = re.compile(
+    r'\b(?:canning|canners?|home[- ]canned|pressure[- ]can\w*|water[- ]bath[- ]can\w*)\b'
+    # "can" as a verb: after its subject or "to", then an optional amount ("10 pounds of", "a batch of"), then a food
+    r'|\b(?:i|we|you|to)\s+can\s+(?:(?:\d+|a|an|some|my|our|the|this|these|those|more)\s+)?'
+    r'(?:(?:pounds?|lbs?|quarts?|pints?|jars?|bushels?|pecks?|batch(?:es)?|cups?|loads?)\s+of\s+)?'
+    r'(?:(?:fresh|plain|raw|pickled|homegrown|home-grown|green|wax|sweet|my|our)\s+)*' + _FOOD + r'\b'
+    # a water bath for preserving, pickling or jars, not for baking
+    r'|\b(?:preserv\w*|pickl\w*)\b.*\bwater[- ]bath\b|\bwater[- ]bath\b.*\b(?:jars?|preserv\w*|pickl\w*)\b', re.I)
 LOW_ACID_RULE = 'low-acid foods pressure canner vegetables'
 
 
+def states_low_acid_rule(text):
+    """True when one sentence of text says low-acid food should or must be processed in a pressure canner."""
+    return any(re.search(r'\blow[- ]acid\b', s, re.I) and re.search(r'\b(?:should|must)\b', s, re.I)
+               and re.search(r'\bpressure[- ]canners?\b', s, re.I)
+               for s in re.split(r'(?<=[.!?])\s+', re.sub(r'\s+', ' ', text or '')))
+
+
 def canning_rule_first(q, hits, k):
-    """hits with the library's low-acid canning rule first for a canning question; otherwise hits unchanged."""
+    """hits with the library's low-acid canning rule first for a canning question; otherwise hits unchanged.
+
+    The rule is the first PDF page among the rule search's results whose own text states it (not its search excerpt,
+    which can mention both words without it); with no such page the question keeps its results."""
     if not CANNING.search(q):
         return hits
-    rule = next((h for h in hybrid(LOW_ACID_RULE, 3)
-                 if re.search(r'low[- ]acid', h['excerpt'], re.I) and re.search(r'pressure[- ]canner', h['excerpt'], re.I)), None)
+    rule = None
+    for h in hybrid(LOW_ACID_RULE, 5):
+        if h['kind'] != 'pdf' or not h.get('page'):
+            continue
+        ps = S.page_texts(S.catalog()['by_id'][h['doc_id']])
+        if 0 < h['page'] <= len(ps) and states_low_acid_rule(ps[h['page'] - 1]):
+            rule = h
+            break
     if not rule:
         return hits
     return ([rule] + [h for h in hits if (h['doc_id'], h['page']) != (rule['doc_id'], rule['page'])])[:k]
-
 
 
 def wiki_row(hit, text=None):

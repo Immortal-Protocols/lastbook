@@ -853,9 +853,10 @@ def crop_tile(z, x, y):
     return row[0] if row else None
 
 
-def data_version():
+def data_version(status=None):
     """Changes whenever map data changes: every 20 s while the national map builds, and when the water inventory is written."""
-    status = national_status()
+    if status is None:
+        status = national_status()
     v = f"n{int(time.time() // 20)}" if status.get('state') == 'building' else f"n{status.get('features', 0)}"
     for f in (WATERDB, WATERDB.with_name(WATERDB.name + '-wal'), CROPDB, TERRAINDB, BLDGDB, BLDGDB.with_name(BLDGDB.name + '-wal')):
         try:
@@ -1703,11 +1704,32 @@ def regional_datasets(meta, layers):
     return datasets, ' · '.join(dict.fromkeys(credits))
 
 
+def map_progress(meta, receipt, streets):
+    """Regional conversion progress belongs to the selected national street layer."""
+    status = national_status()
+    if meta:
+        national = HERE / 'derived/geo/national.sqlite'
+        if receipt and 'derived/geo/national-status.json' not in receipt['files']:
+            return {}
+        if national not in streets or not national.is_file():
+            return {}
+        if status.get('region') and status['region'] not in (receipt.get('name'), meta['region']):
+            return {}
+        country = receipt.get('country') or streets[national].get('country')
+        reported = str(status.get('country') or '').upper()
+        if reported == 'US' or (reported and country and reported != country.upper()):
+            return {}
+        source = str(status.get('source') or '').replace('\\', '/')
+        if us_map(Path(source).name):
+            return {}
+    return {k: v for k, v in status.items() if k not in ('source', 'database')}
+
+
 def map_info():
     receipt = install.map_set(HERE) or {}
     streets = matching_layers(receipt, (MAPDB, HERE / 'derived/geo/national.sqlite'))
     meta = regional_map(receipt, streets)
-    national = {k: v for k, v in national_status().items() if k not in ('source', 'database')}
+    national = map_progress(meta, receipt, streets)
     if meta:
         layers = matching_layers(receipt, (PLACEDB, WATERDB, TERRAINDB, BLDGDB, CROPDB,
                                            LIB / 'geography/resources/atlas.sqlite'))
@@ -1722,7 +1744,7 @@ def map_info():
         except (TypeError, ValueError):
             pass  # fall back to the area covered by help points
         return {**extra, 'units': 'metric', 'meta': meta, 'credit': credit, 'datasets': datasets,
-                'national': national, 'version': data_version(), 'aerial': has_aerial(),
+                'national': national, 'version': data_version(national), 'aerial': has_aerial(),
                 'aerial_detail': None, 'aerial_rev': None, 'terrain_circle': None}
     meta = streets[MAPDB] if MAPDB in streets else layer_meta(MAPDB)
     geo = []

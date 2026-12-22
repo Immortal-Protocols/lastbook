@@ -1,14 +1,14 @@
 """Map wording through the same HTTP endpoints as web/map.js, with tiny offline map sets."""
 import json
+import socket
 import sqlite3
 import tempfile
 import threading
 import unittest
 from contextlib import closing
-from http.server import ThreadingHTTPServer
+from http.client import HTTPResponse
 from pathlib import Path
 from unittest.mock import patch
-from urllib.request import urlopen
 
 
 NORMANDY = 'Basse-Normandie (Calvados, Manche, Orne)'
@@ -27,20 +27,23 @@ class MapWording(unittest.TestCase):
         paths = {key: self.geo / getattr(server, key).name for key in
                  ('MAPDB', 'WATERDB', 'CROPDB', 'BLDGDB', 'TERRAINDB', 'PLACEDB',
                   'AERIALDB', 'AERIAL_DETAIL', 'AERIAL_COAST', 'TERRAIN_DETAIL')}
-        self.enterContext(patch.multiple(server, HERE=root, LIB=root / 'library-data', _pack={}, **paths))
+        self.enterContext(patch.multiple(server, HERE=root, LIB=root / 'library-data', _pack={},
+                                         _tls=threading.local(), **paths))
         for cache in (server.map_contents, server._pins):
             cache.cache_clear()
             self.addCleanup(cache.cache_clear)
-        http = self.enterContext(ThreadingHTTPServer(('127.0.0.1', 0), server.Handler))
-        thread = threading.Thread(target=http.serve_forever, args=(.01,))
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(http.shutdown)
-        self.origin = f'http://127.0.0.1:{http.server_port}'
 
     def get(self, path):
-        with urlopen(self.origin + '/api/map/' + path, timeout=5) as response:
-            return json.load(response)
+        # Exercise the HTTP handler without opening a listening port in the bridge test process.
+        client, peer = socket.socketpair()
+        with client, peer:
+            client.settimeout(5)
+            client.sendall(f'GET /api/map/{path} HTTP/1.0\r\n\r\n'.encode())
+            self.server.Handler(peer, ('127.0.0.1', 0), None)
+            with HTTPResponse(client) as response:
+                response.begin()
+                self.assertEqual(response.status, 200)
+                return json.load(response)
 
     def layer(self, name, **meta):
         with closing(sqlite3.connect(self.geo / (name + '.sqlite'))) as db, db:
@@ -78,9 +81,12 @@ class MapWording(unittest.TestCase):
     def test_us_crop_and_credits_without_region_metadata(self):
         self.layer('map', data_as_of='2026-10-25T21:21:21Z')
         self.layer('crops', built='{"year":2025,"cells":1,"states":1}')
+        (self.geo / 'national-status.json').write_text(
+            '{"state":"building","features":123456,"source":"/tmp/us-latest.osm.pbf"}')
         self.check_apple(USDA, 'Apples · about 25 acres in this block')
         info = self.get('info')
         self.assertEqual(info['units'], 'us')
+        self.assertEqual(info['national'], {'state': 'building', 'features': 123456})
         self.assertEqual(info['meta'], {'data_as_of': '2026-10-25T21:21:21Z'})
         self.assertIn('USDA Cropland Data Layer 2025', json.dumps(info['datasets']))
         self.assertNotIn('layers', info)
@@ -114,7 +120,8 @@ class MapWording(unittest.TestCase):
         self.assertNotRegex(json.dumps(info), 'USDA|USGS|Orchards')
 
     def receipt(self, name, *layers, **fields):
-        files = {f'derived/geo/{layer}.sqlite': (self.geo / (layer + '.sqlite')).stat().st_size for layer in layers}
+        paths = [self.geo / (layer if layer.endswith('.json') else layer + '.sqlite') for layer in layers]
+        files = {f'derived/geo/{path.name}': path.stat().st_size for path in paths}
         (self.server.HERE / 'map-set.json').write_text(json.dumps(dict(name=name, files=files, **fields)))
 
     def test_switch_from_us_pack_to_spain_ignores_leftover_layers(self):
@@ -125,23 +132,61 @@ class MapWording(unittest.TestCase):
         self.layer('crops', source='USDA', attribution='US crops')
         self.resource('crops', 'orchard', 'Apples', USDA, crop='Apples')
         self.layer('water', source='USGS')
-        self.receipt('CA', 'national', 'map', 'crops', 'water')
+        progress = {'state': 'building', 'features': 123456}
+        (self.geo / 'national-status.json').write_text(json.dumps(
+            dict(progress, source='/tmp/us-latest.osm.pbf', database='/tmp/national.sqlite')))
+        self.receipt('CA', 'national', 'map', 'crops', 'water', 'national-status.json')
         us = self.get('info')
         self.assertEqual(us['units'], 'us')
+        self.assertEqual(us['national'], progress)
         self.assertIn('orchard', us['layers'])
         self.assertIn('USDA Cropland Data Layer', us['datasets'][-1]['label'])
 
         # Neither an empty file list nor a listed file that identifies a different map is a match.
-        for layers in ((), ('national', 'map')):
+        for layers in ((), ('national', 'map'), ('national', 'map', 'national-status.json')):
             with self.subTest(layers=layers):
                 self.receipt('ES', *layers, country='ES', title='All of Spain', bounds=[-18, 27, 5, 44])
                 info = self.get('info')
                 self.assertEqual(info['units'], 'metric')
                 self.assertEqual(info['meta']['region'], 'All of Spain')
                 self.assertEqual(info['bounds'], [-18, 27, 5, 44])
+                self.assertEqual(info['national'], {})
                 self.assertEqual(info['layers'], [])
                 self.assertEqual(info['datasets'], [{'label': 'All of Spain', 'status': ''}])
                 self.assertNotRegex(json.dumps(info), 'US|California|2026-10-25|-125')
+
+    def test_spain_only_reports_progress_for_its_own_streets(self):
+        self.layer('national', credit='OpenStreetMap')
+        status = self.geo / 'national-status.json'
+        ready = {'state': 'complete', 'stage': 'ready', 'features': 42}
+        status.write_text(json.dumps(ready))
+        spain = dict(country='ES', title='All of Spain')
+        self.receipt('ES', 'national', **spain)
+        self.assertEqual(self.get('info')['national'], {})
+        self.receipt('ES', status.name, **spain)
+        self.assertEqual(self.get('info')['national'], {})
+        self.receipt('ES', 'national', status.name, **spain)
+        self.assertEqual(self.get('info')['national'], ready)
+        for other in (dict(source='/tmp/us-latest.osm.pbf'), dict(region='US national'),
+                      dict(region='DE-BE'), dict(country='FR')):
+            with self.subTest(other=other):
+                status.write_text(json.dumps(dict(state='building', features=123456, **other)))
+                self.receipt('ES', 'national', status.name, **spain)
+                self.assertEqual(self.get('info')['national'], {})
+
+    def test_regional_build_without_receipt_ignores_us_progress(self):
+        self.layer('national', region=NORMANDY)
+        status = self.geo / 'national-status.json'
+        version = self.get('info')['version']
+        progress = {'state': 'building', 'features': 123456}
+        for other in (dict(source='/tmp/us-latest.osm.pbf'), dict(region='US national'), dict(country='US')):
+            with self.subTest(other=other):
+                status.write_text(json.dumps(dict(progress, **other)))
+                info = self.get('info')
+                self.assertEqual(info['national'], {})
+                self.assertEqual(info['version'], version)
+        status.write_text(json.dumps(dict(progress, source='/tmp/basse-normandie-latest.osm.pbf')))
+        self.assertEqual(self.get('info')['national'], progress)
 
     def test_spain_uses_matching_streets_and_layer_credits(self):
         self.layer('national', credit='OpenStreetMap · Natural Earth', data_as_of='2026-11-01')

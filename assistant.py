@@ -189,7 +189,7 @@ def hybrid(q, k=8, kind='any', doc=None):
 # low-acid rule (pressure canner for plain vegetables, meat and fish), rarely shares the question's words, so for
 # canning questions it is found by its own search and put first, in place of the last result (#9).
 _FOOD = (r'(?:beans|beets|carrots|corn|peas|potato(?:es)?|tomato(?:es)?|squash|pumpkin|peppers|asparagus|okra|'
-         r'vegetables|veggies|meat|beef|venison|chicken|salmon|tuna|soup|stock|broth|salsa)')
+         r'vegetables|veggies|meat|beef|pork|lamb|venison|poultry|chicken|turkey|salmon|tuna|soup|stock|broth|salsa)')
 CANNING = re.compile(
     r'\b(?:canning|canners?|home[- ]canned|pressure[- ]can\w*|water[- ]bath[- ]can\w*)\b'
     # "can" as a verb: after its subject or "to", then an optional amount ("10 pounds of", "a batch of"), then a food
@@ -201,11 +201,19 @@ CANNING = re.compile(
 LOW_ACID_RULE = 'low-acid foods pressure canner vegetables'
 
 
+# The rule itself, as one sentence: low-acid food (the subject, not "a canner used for low-acid foods") should or must be
+# processed, and a pressure canner is how. A sentence that negates it, or offers a boiling-water canner, is not the rule.
+_RULE_SENTENCE = re.compile(
+    r'(?:^|[,;:]\s)(?:therefore,?\s|thus,?\s)?(?:(?:all|most|fresh|plain|other)\s)*low[- ]acid\s(?:canned\s)?'
+    r'(?:foods?|vegetables?|meats?|products?)\b[^;:]{0,80}?\b(?:should|must)\s(?:always\s|only\s)?be\s'
+    r'(?:sterilized|processed|canned|preserved)\s(?P<how>[^;:]{0,80}?)\bpressure[- ]canners?\b', re.I)
+_NOT_THE_RULE = re.compile(r"\b(?:not|never|without|before|after|unless|boiling|water[- ]bath)\b|n't\b", re.I)
+
+
 def states_low_acid_rule(text):
     """True when one sentence of text says low-acid food should or must be processed in a pressure canner."""
-    return any(re.search(r'\blow[- ]acid\b', s, re.I) and re.search(r'\b(?:should|must)\b', s, re.I)
-               and re.search(r'\bpressure[- ]canners?\b', s, re.I)
-               for s in re.split(r'(?<=[.!?])\s+', re.sub(r'\s+', ' ', text or '')))
+    found = (_RULE_SENTENCE.search(s) for s in re.split(r'(?<=[.!?])\s+', re.sub(r'\s+', ' ', text or '')))
+    return any(m and not _NOT_THE_RULE.search(m['how']) for m in found)
 
 
 def canning_rule_first(q, hits, k):

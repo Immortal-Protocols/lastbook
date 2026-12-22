@@ -26,9 +26,11 @@ RULE_TEXT = ('Low-acid foods have pH values higher than 4.6. Therefore, all low-
 # Guide 1 p8 states the rule. The decoy's excerpt names both "low-acid" and "pressure canner" without stating it.
 PAGES = {'guide01': {8: RULE_TEXT},
          'intro': {5: 'The bacterium Clostridium botulinum is destroyed in low-acid foods when they are processed at the '
-                      'correct time and pressure in pressure canners.'}}
+                      'correct time and pressure in pressure canners.'},
+         'maintenance': {2: 'A pressure canner used for low-acid foods should be inspected annually.'}}
 RULE = hit('guide01', 8, 'Low-acid foods ... attainable with pressure canners')
 DECOY = hit('intro', 5, 'botulinum is destroyed in low-acid foods ... in pressure canners')
+MAINTENANCE = hit('maintenance', 2, 'A pressure canner used for low-acid foods should be inspected annually.')
 SEARCHES = {
     'How do I can plain green beans?': [
         hit('sustainable-farming', 8), hit('guide06', 14, 'Pickled Dilled Beans'), hit('sustainable-farming', 9),
@@ -37,6 +39,7 @@ SEARCHES = {
     'Can I water-bath can carrots?': [
         hit('army-survival', 40), hit('ifrc-guidelines', 469), hit('guide06', 16), hit('crop-rotation', 44),
         hit('crop-rotation', 58), hit('preserve-food', None), hit('guide06', 3), hit('intro', 10)],
+    'How do I can pork?': [hit('guide01', 36), hit('army-survival', 40), hit('intro', 10)],
     'How do I can 10 pounds of carrots?': [hit('guide06', 16), hit('crop-rotation', 44), hit('intro', 10)],
     'How do I make pickled green beans in a boiling-water bath?': [
         hit('guide06', 14, 'Pickled Dilled Beans'), hit('guide06', 15, 'Pickled Three-Bean Salad'), hit('intro', 10),
@@ -51,7 +54,8 @@ SEARCHES = {
     'How long can chicken stay in the fridge?': [hit('food-safety', 4), hit('power-outage', 3)],
     'How do I bake a cheesecake in a water bath?': [hit('baking', 12)],
 }
-PLAIN = ('How do I can plain green beans?', 'Can I water-bath can carrots?', 'How do I can 10 pounds of carrots?')
+PLAIN = ('How do I can plain green beans?', 'Can I water-bath can carrots?', 'How do I can 10 pounds of carrots?',
+         'How do I can pork?')
 PICKLED = 'How do I make pickled green beans in a boiling-water bath?'
 CONTROLS = ('How many drops of bleach per gallon to purify water?', 'Can I eat canned food after a flood?',
             'How do I store dried beans long term?', 'Is it safe to run a generator in the garage?',
@@ -103,17 +107,33 @@ class CanningRuleFirst(unittest.TestCase):
         self.rule_search = [DECOY, RULE]
         self.assertEqual(keys(self.first(PLAIN[0]))[0], ('guide01', 8))
 
+    def test_a_maintenance_page_ranked_first_is_not_the_rule(self):
+        self.rule_search = [MAINTENANCE, RULE]
+        self.assertEqual(keys(self.first(PLAIN[0]))[0], ('guide01', 8))
+
     def test_a_library_without_the_rule_keeps_the_results(self):
-        for rule_search in ([DECOY], [hit('pickling', None, 'low-acid foods need a pressure canner')], []):
+        for rule_search in ([DECOY], [MAINTENANCE], [MAINTENANCE, DECOY], [hit('pickling', None, 'low-acid foods need a pressure canner')], []):
             with self.subTest(rule_search=rule_search):
                 self.rule_search = rule_search
                 self.assertIs(self.first(PLAIN[0]), SEARCHES[PLAIN[0]])
 
     def test_which_sentences_state_the_rule(self):
-        self.assertTrue(assistant.states_low_acid_rule(RULE_TEXT))
-        self.assertTrue(assistant.states_low_acid_rule('Low-acid vegetables must be processed in a pressure canner.'))
-        self.assertFalse(assistant.states_low_acid_rule(PAGES['intro'][5]))
-        self.assertFalse(assistant.states_low_acid_rule('Low-acid foods are listed below. You should own a pressure canner.'))
+        for text in (RULE_TEXT, 'Low-acid vegetables must be processed in a pressure canner.',
+                     'Low-acid foods must be processed in a pressure canner to be free of botulism risks.'):   # Guide 1 p17
+            with self.subTest(text=text):
+                self.assertTrue(assistant.states_low_acid_rule(text))
+        for text in (PAGES['intro'][5], PAGES['maintenance'][2],
+                     'Low-acid foods are listed below. You should own a pressure canner.',
+                     # Guide 1 p23: a step for someone already using one
+                     'To destroy microorganisms in low-acid foods processed with a pressure canner, you must: Process the '
+                     'jars using the correct time and pressure specified for your altitude.',
+                     'Jars for low-acid foods should be sterilized before they go in a pressure canner.',
+                     'Low-acid foods should be stored away from the pressure canner.',
+                     'Low-acid foods must not be processed in a pressure canner with a damaged gasket.',
+                     'Low-acid foods should be processed without a pressure canner.',
+                     'Low-acid foods should be processed in a boiling-water canner, not in a pressure canner.'):
+            with self.subTest(text=text):
+                self.assertFalse(assistant.states_low_acid_rule(text))
 
     def test_which_questions_are_about_canning(self):
         for q in ('How do I can plain green beans?', 'How do I can beets?', 'Can I water-bath can carrots?',

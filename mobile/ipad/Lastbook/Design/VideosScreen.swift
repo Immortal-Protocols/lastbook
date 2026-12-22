@@ -43,7 +43,7 @@ final class VideoProgress: ObservableObject {
     }
     /// Started, not watched to 90%, and in the open library: worth offering again. Newest first.
     var continuing: [(String, Entry)] {
-        let started = all.filter { VideoResume.offers(at: $0.value.t, duration: $0.value.d) }
+        let started = all.filter { VideoResume.offers($0.key, at: $0.value.t, saved: $0.value.d) }
             .sorted { $0.value.updated > $1.value.updated }
         let held = Set(VideoResume.held(started.map(\.key)))
         return started.filter { held.contains($0.key) }.map { ($0.key, $0.value) }

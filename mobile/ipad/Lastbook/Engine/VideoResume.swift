@@ -22,6 +22,21 @@ enum VideoResume {
     /// Worth offering again: there is a place to resume, and the video is not already watched.
     static func offers(at t: Double, duration d: Double) -> Bool { canResume(at: t, duration: d) && !isWatched(at: t, duration: d) }
 
+    /// The length a saved place is judged by: the open library's catalog length when it is known (more than 0 and finite),
+    /// otherwise the length saved with the place. As desktop's watch page does (`d.duration || p.d`).
+    static func duration(catalog c: Double?, saved s: Double) -> Double {
+        if let c, c.isFinite, c > 0 { return c }
+        return s
+    }
+
+    /// Whether to offer this video's saved place again. Continue watching and the watch page's Resume offer both ask this,
+    /// so they always agree. `catalog` gives a video's catalog length (nil when the open library doesn't list it); tests
+    /// pass their own.
+    static func offers(_ id: String, at t: Double, saved s: Double,
+                       catalog: (String) -> Double? = { Catalog.shared.get($0)?.d("duration") }) -> Bool {
+        offers(at: t, duration: duration(catalog: catalog(id), saved: s))
+    }
+
     /// The ids, in the order given, that the open library holds: those /api/doc/<id> would answer (desktop's held()).
     /// `holds` is the library check; tests pass their own.
     static func held(_ ids: [String], holds: (String) -> Bool = { Catalog.shared.get($0) != nil }) -> [String] {

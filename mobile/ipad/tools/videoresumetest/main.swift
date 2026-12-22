@@ -88,6 +88,40 @@ for (t, d, watched, offered, what) in watchedRules {
     check("offers t=\(t) d=\(d): \(what)", o == offered, "got \(o), want \(offered)")
 }
 
+// ------------------------------------------------------------------ the length a saved place is judged by ----
+// (catalog length, saved length, expected, what)
+let lengths: [(Double?, Double, Double, String)] = [
+    (600, 0, 600, "the catalog's length when nothing was saved"),
+    (600, 1200, 600, "the catalog's length wins when the two differ"),
+    (nil, 600, 600, "not in the catalog: the saved length"),
+    (0, 600, 600, "catalog length 0 is unknown: the saved length"),
+    (-1, 600, 600, "a negative catalog length is unknown"),
+    (.nan, 600, 600, "a catalog length that is not a number is unknown"),
+    (.infinity, 600, 600, "an infinite catalog length is unknown"),
+    (0, 0, 0, "both unknown"),
+]
+for (c, s, want, what) in lengths {
+    let got = VideoResume.duration(catalog: c, saved: s)
+    check("duration catalog=\(c.map { "\($0)" } ?? "none") saved=\(s): \(what)", got == want, "got \(got), want \(want)")
+}
+
+// The one call Continue watching and the Resume offer both make. (catalog length, time, saved length, offered, what)
+let calls: [(Double?, Double, Double, Bool, String)] = [
+    (600, 555, 0, false, "10 min, left at 9:15, saved length 0: watched, so neither screen offers it"),
+    (600, 300, 0, true, "10 min, left at 5:00, saved length 0: offered"),
+    (600, 555, 1200, false, "catalog 10 min, saved 20 min, left at 9:15: judged by the catalog, watched"),
+    (1200, 555, 600, true, "catalog 20 min, saved 10 min, left at 9:15: judged by the catalog, offered"),
+    (nil, 555, 600, false, "not in the catalog, saved 10 min, left at 9:15: watched"),
+    (nil, 555, 0, true, "no length anywhere: only the 15 s rule"),
+    (600, 15, 0, false, "still needs more than 15 s"),
+    (600, 16, 0, true, "just past 15 s"),
+    (60, 41, 0, false, "20 s or less left, from the catalog's length"),
+]
+for (c, t, s, want, what) in calls {
+    let got = VideoResume.offers("v", at: t, saved: s, catalog: { _ in c })
+    check("offers saved place: \(what)", got == want, "got \(got), want \(want)")
+}
+
 // ------------------------------------------------------------------ held, with a given check ----
 let some: Set<String> = ["b", "d"]
 check("held keeps order and drops what the check refuses", VideoResume.held(["d", "a", "b", "c"], holds: some.contains) == ["d", "b"])
@@ -97,11 +131,15 @@ check("held keeps repeated ids as given", VideoResume.held(["b", "b"], holds: so
 
 // ------------------------------------------------------------------ held, against the open library's catalog ----
 /// A LastbookData folder whose catalog lists these video ids, and optional video-exclusions.json.
-func library(_ name: String, videos: [String], excluded: [String] = []) throws -> URL {
+func library(_ name: String, videos: [String], excluded: [String] = [], durations: [String: Double] = [:]) throws -> URL {
     let root = here.appendingPathComponent(name).appendingPathComponent("LastbookData")
     let lib = root.appendingPathComponent("library-data")
     try fm.createDirectory(at: lib, withIntermediateDirectories: true)
-    let recs: [[String: Any]] = videos.map { ["id": $0, "kind": "video", "path": "videos/\($0).mp4", "title": "Video \($0)"] }
+    let recs: [[String: Any]] = videos.map { id in
+        var r: [String: Any] = ["id": id, "kind": "video", "path": "videos/\(id).mp4", "title": "Video \(id)"]
+        if let d = durations[id] { r["duration"] = d }
+        return r
+    }
     try JSONSerialization.data(withJSONObject: recs).write(to: lib.appendingPathComponent("catalog.json"))
     if !excluded.isEmpty {
         let ex: [String: Any] = ["videos": Dictionary(uniqueKeysWithValues: excluded.map { ($0, "test") })]
@@ -121,6 +159,13 @@ Library.shared.useForTesting(medium)
 check("after switching to Medium: Small's v1 leaves the list, Medium's v3 joins", VideoResume.held(history) == ["v2", "v3"],
       "\(VideoResume.held(history))")
 check("a video the library excludes is not offered", !VideoResume.held(history).contains("v4"))
+
+// The default catalog lookup reads the open library: a 10-minute video left at 9:15 with no saved length is not offered.
+let timed = try library("Timed", videos: ["ten"], durations: ["ten": 600])
+Library.shared.useForTesting(timed)
+check("the open library's length is used when none was saved", !VideoResume.offers("ten", at: 555, saved: 0))
+check("the open library's length is used when they differ", VideoResume.offers("ten", at: 300, saved: 320) )
+check("a video the library doesn't list falls back to its saved length", !VideoResume.offers("gone", at: 555, saved: 600))
 
 Library.shared.useForTesting(here.appendingPathComponent("Missing/LastbookData"))
 check("no readable catalog: nothing is offered", VideoResume.held(history).isEmpty, "\(VideoResume.held(history))")

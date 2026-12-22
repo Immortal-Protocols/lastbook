@@ -111,7 +111,7 @@ This plans and checks Small, Medium and All installs against tiny fixtures; the 
 bash tools/build_videoresumetest.sh && build/videoresumetest
 ```
 
-The current result is 85 pass.
+The current result is 105 pass.
 
 **Parity with the desktop engine.**
 1. Put a test copy of a `LastbookData` folder at `build/LastbookData`.

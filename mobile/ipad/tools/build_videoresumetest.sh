@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds build/videoresumetest: the video resume checks (tools/videoresumetest/main.swift) against the engine sources,
-# like tools/build_mediumalltest.sh. Run: build/videoresumetest [FIXTURE_DIR, default build/video-resume/test]
+# like tools/build_mediumalltest.sh. Run: build/videoresumetest [PARENT_DIR, default build/video-resume]
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 mkdir -p "$HERE/build"

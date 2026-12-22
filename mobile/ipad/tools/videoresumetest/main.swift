@@ -2,16 +2,31 @@ import Foundation
 
 // Mac test tool: when a started video is offered again (Engine/VideoResume.swift), and that "Continue watching" keeps
 // only the videos the open library holds, as desktop's web/app.js canResume() and resumable() do. Tiny fixture
-// libraries made under build/video-resume/test/; no real pack, simulator or device.
+// libraries made in a new folder for each run, inside build/video-resume/ (or the folder given); no real pack, simulator or
+// device. Only that run's own folder is removed afterwards: nothing else in the given folder is touched.
 //
-//   tools/build_videoresumetest.sh && build/videoresumetest
+//   tools/build_videoresumetest.sh && build/videoresumetest [PARENT_DIR]
 //
 // Each check prints PASS or FAIL. Exit 0 when every check passes, 1 otherwise.
 
-let here = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "build/video-resume/test")
 let fm = FileManager.default
-try? fm.removeItem(at: here)
-try fm.createDirectory(at: here, withIntermediateDirectories: true)
+
+/// A new folder inside `parent` for one run, and removing it. Creating fails rather than reuse a folder that is already
+/// there, so a run never deletes anything it did not make.
+struct FixtureRun {
+    let dir: URL
+    init(in parent: URL) throws {
+        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
+        dir = parent.appendingPathComponent("run-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: false)
+    }
+    func cleanUp() { try? fm.removeItem(at: dir) }
+}
+
+let parent = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "build/video-resume")
+let parentBefore = Set((try? fm.contentsOfDirectory(atPath: parent.path)) ?? [])
+let run = try FixtureRun(in: parent)
+let here = run.dir
 
 var passed = 0, failed: [String] = []
 func check(_ name: String, _ ok: Bool, _ detail: @autoclosure () -> String = "") {
@@ -82,6 +97,26 @@ check("a video the library excludes is not offered", !VideoResume.held(history).
 
 Library.shared.useForTesting(here.appendingPathComponent("Missing/LastbookData"))
 check("no readable catalog: nothing is offered", VideoResume.held(history).isEmpty, "\(VideoResume.held(history))")
+
+// ------------------------------------------------------------------ the fixture folder ----
+// A run inside a folder that already holds a file: cleaning up removes only the run's own folder.
+let nestParent = here.appendingPathComponent("Parent")
+try fm.createDirectory(at: nestParent, withIntermediateDirectories: true)
+let keep = nestParent.appendingPathComponent("keep.txt")
+try Data("keep".utf8).write(to: keep)
+let nested = try FixtureRun(in: nestParent)
+try Data("x".utf8).write(to: nested.dir.appendingPathComponent("fixture.json"))
+check("each run gets its own new folder", nested.dir.deletingLastPathComponent().path == nestParent.path && nested.dir.lastPathComponent.hasPrefix("run-"))
+check("two runs never share a folder", try FixtureRun(in: nestParent).dir != nested.dir)
+nested.cleanUp()
+check("cleaning up removes the run's folder", !fm.fileExists(atPath: nested.dir.path))
+check("a file already in the given folder survives", (try? String(contentsOf: keep, encoding: .utf8)) == "keep")
+
+run.cleanUp()
+let parentAfter = Set((try? fm.contentsOfDirectory(atPath: parent.path)) ?? [])
+check("after the run: its folder is gone", !fm.fileExists(atPath: here.path))
+check("after the run: everything that was in the given folder is still there", parentBefore.isSubset(of: parentAfter),
+      "\(parentBefore.subtracting(parentAfter).sorted())")
 
 print("\npassed \(passed)  failed \(failed.count)")
 exit(failed.isEmpty ? 0 : 1)

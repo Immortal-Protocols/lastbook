@@ -8,7 +8,7 @@ import base64, json, re, socket, sqlite3, threading, time, urllib.error, urllib.
 import retrieval
 from engine import encyclopedias
 from engine.paths import ro_uri
-from engine import page_tables
+from engine import canning_tables, page_tables
 
 import os
 from engine.model_server import LOOPBACK, loopback_base, model_open   # noqa: F401  (LOOPBACK and model_open: also used by the tests)
@@ -196,6 +196,8 @@ CANNING = re.compile(
     r'|\b(?:i|we|you|to)\s+can\s+(?:(?:\d+|a|an|some|my|our|the|this|these|those|more)\s+)?'
     r'(?:(?:pounds?|lbs?|quarts?|pints?|jars?|bushels?|pecks?|batch(?:es)?|cups?|loads?)\s+of\s+)?'
     r'(?:(?:fresh|plain|raw|pickled|homegrown|home-grown|green|wax|sweet|my|our)\s+)*' + _FOOD + r'\b'
+    # "How do I can ...", whatever comes next: here it can only be the verb
+    r'|\bhow\s+(?:long\s+)?(?:do|should|would)\s+(?:i|we|you)\s+can\b'
     # a water bath for preserving, pickling or jars, not for baking
     r'|\b(?:preserv\w*|pickl\w*)\b.*\bwater[- ]bath\b|\bwater[- ]bath\b.*\b(?:jars?|preserv\w*|pickl\w*)\b', re.I)
 LOW_ACID_RULE = 'low-acid foods pressure canner vegetables'
@@ -353,6 +355,7 @@ class Session:
 
     def __init__(self):
         self.sources, self.n, self.m = {}, 0, 0
+        self.canning = None   # canning_tables.Ask when the question is about canning a food
 
     def add(self, d):
         for k, v in self.sources.items():
@@ -374,6 +377,63 @@ def page_body(text, cap):
     if os.environ.get('LASTBOOK_AI_TABLES') == '0':
         return re.sub(r'[ \t]{2,}', ' ', text).strip()[:cap]
     return page_tables.page_text(text, cap)
+
+
+def _page_of(hit):
+    """The text of a search hit's PDF page, or None."""
+    if hit['kind'] != 'pdf' or not hit.get('page'):
+        return None
+    ps = S.page_texts(S.catalog()['by_id'][hit['doc_id']])
+    return ps[hit['page'] - 1] if 0 < hit['page'] <= len(ps) else None
+
+
+def hit_body(hit, sess, whole=0):
+    """What the model reads of a search hit: its whole page up to `whole` characters, or its excerpt. For a canning
+    question, neither can carry another food's processing times (engine/canning_tables.py)."""
+    text = _page_of(hit) if whole or sess.canning else None
+    if text is None:
+        return hit['excerpt']
+    if sess.canning:
+        own = canning_tables.page(sess.canning, text)
+        if own is not text:   # an excerpt cut from the page could hold any of its tables
+            return page_body(own, whole or 900)
+    return page_body(text, whole) if whole else hit['excerpt']
+
+
+def canning_tables_for(ask, hits):
+    """(hits, note): the pages holding the asked food's processing-time tables, added after the hits from the same
+    documents, and a note on what was found. A recipe's table can be on the next page (Guide 6 p15 and p16)."""
+    hits, found, unread, related, seen = list(hits), [], [], [], set()
+    for h in list(hits):
+        if h['kind'] != 'pdf' or h['doc_id'] in seen:
+            continue
+        seen.add(h['doc_id'])
+        r = S.catalog()['by_id'][h['doc_id']]
+        for p, text in enumerate(S.page_texts(r), 1):
+            tables = canning_tables.matching(ask, text)
+            if tables:
+                found += [t['food'] for t in tables]
+                if not any(x['doc_id'] == h['doc_id'] and x['page'] == p for x in hits):
+                    at = max(i for i, x in enumerate(hits) if x['doc_id'] == h['doc_id'])
+                    hits.insert(at + 1, dict(h, page=p, excerpt=re.sub(r'\s+', ' ', canning_tables.written(tables))[:900]))
+            for c in canning_tables.captions(text):
+                if ask.related(c):
+                    (unread if ask.matches(c) else related).append(f"{c} ({h['title']}, page {p})")
+    if found:
+        note = (f"Processing times for {', '.join(dict.fromkeys(found))} are in the sources above. Give only those times, "
+                'with their altitudes, and cite the source they are in.')
+    else:
+        note = (f'No processing-time table for {ask.label} was found in these sources. Say so under "Not found in the '
+                'library:". Do not give a processing time or pressure for it, and do not use one from another food or recipe.')
+        if unread:
+            note += (' The library has one whose text cannot be read reliably; tell the person to open that page: '
+                     + '; '.join(dict.fromkeys(unread)) + '.')
+        if related:
+            note += ' There are tables for these, which are different products: ' + '; '.join(list(dict.fromkeys(related))[:6]) + '.'
+    if ask.plain:
+        note += (f' The question is about plain {ask.label}, not pickled. A pickled recipe does not answer it: do not give '
+                 'its steps or times.')
+    return hits, note
 
 
 def _src_block(key, d, body):
@@ -398,7 +458,7 @@ def run_tool(name, args, sess, extra_msgs, root=None):
         blocks = []
         for it in items:
             k = sess.add(it)
-            blocks.append(_src_block(k, it, it['excerpt']))
+            blocks.append(_src_block(k, it, hit_body(it, sess)))
         return '\n\n'.join(blocks), {'query': q, 'count': len(items)}
     if name == 'read_pages':
         d = str(args.get('doc_id', ''))
@@ -415,7 +475,8 @@ def run_tool(name, args, sess, extra_msgs, root=None):
             if not 1 <= p <= len(texts):
                 out.append(f'(page {p} does not exist; the document has {len(texts)} pages)')
                 continue
-            body = page_body(texts[p - 1], 3500) or '(no text on this page — it may be a picture; use view_page)'
+            text = canning_tables.page(sess.canning, texts[p - 1]) if sess.canning and r['kind'] == 'pdf' else texts[p - 1]
+            body = page_body(text, 3500) or '(no text on this page — it may be a picture; use view_page)'
             src = {'doc_id': d, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': r['kind'], 'trust': pub['trust'],
                    'pages': pub['pages'], 'page': p if r['kind'] == 'pdf' else None, 't': None, 'excerpt': re.sub(r'\s+', ' ', body)[:600], 'notes': (r.get('notes') or '')[:300]}
             out.append(_src_block(sess.add(src), src, body))
@@ -683,16 +744,16 @@ def chat(messages, about, emit, cancelled):
     question = next((m['content'] for m in reversed(messages) if m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
     if question and not about:
         hits = canning_rule_first(question[:300], hybrid(question[:300], 8), 8)
+        note = None
+        if CANNING.search(question[:300]):
+            sess.canning = canning_tables.asked(question[:300])
+        if sess.canning:
+            hits, note = canning_tables_for(sess.canning, hits)
         wiki = encyclopedia_hits(question[:300], limit=encyclopedias.INITIAL_LIMIT, excerpt=encyclopedias.INITIAL_CHARS)
         blocks = []
         for n, h in enumerate(hits):
-            body = h['excerpt']
-            if n < 4 and h['kind'] == 'pdf' and h.get('page'):  # whole page for the best few, so a second read is rarely needed
-                r = S.catalog()['by_id'][h['doc_id']]
-                ps = S.page_texts(r)
-                if 0 < h['page'] <= len(ps):
-                    body = page_body(ps[h['page'] - 1], 3200)
-            blocks.append(_src_block(sess.add(h), h, body))
+            # whole page for the best few, so a second read is rarely needed
+            blocks.append(_src_block(sess.add(h), h, hit_body(h, sess, 3200 if n < 4 else 0)))
         if wiki:
             blocks.append('Encyclopedia articles (community-written — background only; prefer a manual for safety-critical steps when both exist):')
             for it in wiki:
@@ -703,6 +764,8 @@ def chat(messages, about, emit, cancelled):
             msgs.append({'role': 'system', 'content': 'Initial library search results for the latest question (already retrieved — search again only if these are not enough; use read_pages or read_encyclopedia to check exact wording):\n\n' + '\n\n'.join(blocks)})
         else:
             msgs.append({'role': 'system', 'content': 'An initial library search for the latest question found nothing. Try other wording once, or search_encyclopedia; if still nothing, say the library does not cover it.'})
+        if note:
+            msgs.append({'role': 'system', 'content': note})
         emit({'type': 'found', 'count': len(hits) + len(wiki)})
     if sess.sources:
         emit({'type': 'sources', 'sources': list(sess.sources.values())})

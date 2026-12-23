@@ -140,6 +140,7 @@ class CanningRuleFirst(unittest.TestCase):
                   'How long do I pressure can corn?', 'Can I preserve green beans using a boiling-water bath?',
                   'I can green beans every year, is that right?', 'Do I need a pressure canner for venison?',
                   'How do I can 10 pounds of carrots?', 'How do I can a batch of salsa?', PICKLED,
+                  'How do I can pickled kidney beans?', 'How do I can mushrooms?',
                   'Is it safe to can tomatoes in a boiling-water bath?'):
             with self.subTest(q=q):
                 self.assertTrue(assistant.CANNING.search(q))

@@ -222,13 +222,21 @@ def states_low_acid_rule(text):
 # for water-bathing plain carrots and quoted the rule further down (#698). By kind of food, so no list has to name it.
 LOW_ACID_NOTE = (
     'Canning safety rule from [{key}]. Decide which group the food in the question belongs to before you answer. '
-    'Low-acid foods are plain vegetables, meat, poultry, seafood, milk, and most mixtures that contain them: these need a '
-    'pressure canner, because a boiling-water bath (water bath) does not get hot enough to destroy botulinum spores. If '
-    'asked whether one can go in a water bath, the answer starts with "No"; if asked how to can one, say first that it '
-    'needs a pressure canner. Say this even when no processing time was found, and do not give water-bath steps for it. '
+    'Low-acid foods are plain vegetables, meat, poultry, seafood, milk, and soups or stews made with them: these need a '
+    'pressure canner, because a boiling-water bath (water bath) does not get hot enough to destroy botulinum spores. For '
+    'one of these, {start}. Say this even when no processing time was found, and do not give water-bath steps for it. '
     'Acid foods are fruits, jams, jellies, pickles and sauerkraut: a boiling-water canner is safe for these. Tomatoes and '
-    'figs are borderline: a boiling-water canner is safe only when lemon juice or citric acid is added. Cite [{key}] for '
-    'this rule.')
+    'figs are borderline: a boiling-water canner is safe only when lemon juice or citric acid is added. Mixtures such as '
+    'salsa are safe in one only when a tested recipe adds enough lemon juice, citric acid or vinegar, followed exactly; '
+    'otherwise they are low-acid. Cite [{key}] for this rule.')
+_WATER_BATH = re.compile(r'\b(?:water[- ]bath|boiling[- ]water)', re.I)
+
+
+def low_acid_note(question, key):
+    """LOW_ACID_NOTE for this question: "No" answers one about a water bath, and not "How do I can chicken?"."""
+    start = ('start the answer with "No" and say it needs a pressure canner' if _WATER_BATH.search(question)
+             else 'start by saying it needs a pressure canner')
+    return LOW_ACID_NOTE.format(key=key, start=start)
 
 
 def canning_rule_first(q, hits, k):
@@ -779,7 +787,7 @@ def chat(messages, about, emit, cancelled):
         else:
             msgs.append({'role': 'system', 'content': 'An initial library search for the latest question found nothing. Try other wording once, or search_encyclopedia; if still nothing, say the library does not cover it.'})
         if rule:   # its page is the first source
-            msgs.append({'role': 'system', 'content': LOW_ACID_NOTE.format(key=next(iter(sess.sources)))})
+            msgs.append({'role': 'system', 'content': low_acid_note(question[:300], next(iter(sess.sources)))})
         if note:
             msgs.append({'role': 'system', 'content': note})
         emit({'type': 'found', 'count': len(hits) + len(wiki)})

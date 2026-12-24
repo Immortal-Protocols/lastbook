@@ -371,6 +371,20 @@ class InChat(unittest.TestCase):
                 self.assertIn('[S1]', got.split('Low-acid foods are plain')[1])   # the page that states it
                 self.assertLess(got.index('Low-acid foods are plain'), (got + 'No processing-time').index('No processing-time'))
 
+    def test_only_a_question_about_a_water_bath_is_told_to_start_with_no(self):
+        for q, no in (('Can I water-bath can carrots?', True), ('Is it safe to can carrots in a boiling-water bath?', True),
+                      ('Can I can green beans in boiling water?', True), ('How do I can chicken?', False),
+                      ('How long do I pressure can corn?', False)):
+            with self.subTest(q=q):
+                got = self.ask(q)
+                self.assertEqual('start the answer with "No"' in got, no)
+                self.assertEqual('start by saying it needs a pressure canner' in got, not no)
+
+    def test_the_rule_allows_mixtures_with_enough_acid(self):
+        got = self.ask('Can I water-bath can salsa?')
+        self.assertIn('Mixtures such as salsa', got)
+        self.assertIn('tested recipe', got)
+
     def test_a_pickled_question_does_not_get_the_low_acid_rule(self):
         for q in ('How do I can pickled beets?', 'Can I water-bath can dilly beans (pickled green beans with vinegar)?',
                   'How do I can pickled radishes?'):

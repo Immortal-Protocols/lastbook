@@ -3,7 +3,7 @@
  "mode": "learn",
  "title": "Make and manage power",
  "short": "Electricity basics, batteries, solar, generators",
- "intro": "A beginner's path from electrical safety and basic theory to batteries, solar panels, charge controllers, inverters and generator care, with pointers to small wind and micro-hydro. It is for understanding and looking after a system; wiring into a house is a job for a qualified electrician.",
+ "intro": "A beginner's path from electrical safety and basic theory to batteries, solar panels, charge controllers, inverters and generator care, with pointers to small wind, micro-hydro, and one workshop manual for a low-voltage alternator. It is for understanding and looking after a system; wiring into a house is a job for a qualified electrician.",
  "keywords": [
   "electricity",
   "solar",
@@ -23,6 +23,8 @@
   "Ohm's law",
   "wind turbine",
   "micro-hydro",
+  "alternator",
+  "permanent magnet",
   "NEETS"
  ],
  "choices": [],
@@ -341,6 +343,30 @@
      "title": "Bicycle generator: The ultimate DIY guide (With examples!)",
      "label": "Appropedia: bicycle generator build guide (CCAT)",
      "note": "Cal Poly Humboldt CCAT's step-by-step guide: bike stand, belt and pulley, generator, diode, fuse, battery and inverter. Community-written, so check each part against your own battery's and inverter's manuals."
+    }
+   ]
+  },
+  {
+   "title": "Step 8: A small alternator for wind or a stream (advanced, optional)",
+   "goal": "See how a low-voltage alternator is built to charge a 12 V battery from wind or a stream, and what that workshop manual leaves out.",
+   "read": [
+    {
+     "doc": "47e8a442a2b343f0",
+     "page": 13,
+     "label": "Read first: a charging battery gives off explosive gas",
+     "note": "Bureau of Reclamation 2020 battery page: charging gives off explosive hydrogen, with no sparks and no breaking a live connection. The alternator manual below says the same."
+    },
+    {
+     "zim": "zim/appropedia_en_all_maxi_2026-02.zim/Practical_Action/Permanent_magnet_alternator_construction",
+     "title": "Practical Action/Permanent magnet alternator construction",
+     "label": "Practical Action: build a permanent-magnet alternator",
+     "note": "Hugh Piggott workshop manual (CC BY-SA 3.0) for a 12 V battery-charging alternator, for wind or a stream. No blades, tower or yaw head. Needs magnets, copper wire and resin."
+    },
+    {
+     "zim": "zim/appropedia_en_all_maxi_2026-02.zim/Practical_Action/Permanent_magnet_alternator_construction",
+     "title": "Practical Action/Permanent magnet alternator construction",
+     "label": "Hazards on that page, before any building",
+     "note": "Supervised workshop project. Peroxide with cobalt will explode; keep it off skin. Unloaded voltage can reach about 50 V, and a battery short burns the cable. Glued magnets come loose."
     }
    ]
   }

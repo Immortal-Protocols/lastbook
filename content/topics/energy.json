@@ -82,21 +82,6 @@
    "text": "Make sure a generator's engine is off and cool before maintenance, and never use gasoline to clean parts.",
    "doc": "equipment-b463000c0e14b4ad",
    "page": 59
-  },
-  {
-   "text": "Do not mix peroxide catalyst with cobalt, except cobalt already in the resin, or it will explode; keep peroxide off the skin.",
-   "zim": "zim/appropedia_en_all_maxi_2026-02.zim/Practical_Action/Permanent_magnet_alternator_construction",
-   "title": "Practical Action/Permanent magnet alternator construction"
-  },
-  {
-   "text": "Do not run this alternator fast with no battery connected; the manual says the voltage can then rise to about 50 volts.",
-   "zim": "zim/appropedia_en_all_maxi_2026-02.zim/Practical_Action/Permanent_magnet_alternator_construction",
-   "title": "Practical Action/Permanent magnet alternator construction"
-  },
-  {
-   "text": "Magnets on this design can come loose and destroy it. Do not simply glue them to the steel disks, and do not run it faster than 800 rpm on a wind turbine.",
-   "zim": "zim/appropedia_en_all_maxi_2026-02.zim/Practical_Action/Permanent_magnet_alternator_construction",
-   "title": "Practical Action/Permanent magnet alternator construction"
   }
  ],
  "prepare": [
@@ -376,6 +361,12 @@
      "title": "Practical Action/Permanent magnet alternator construction",
      "label": "Practical Action: build a permanent-magnet alternator",
      "note": "Hugh Piggott workshop manual (CC BY-SA 3.0) for a 12 V battery-charging alternator, for wind or a stream. No blades, tower or yaw head. Needs magnets, copper wire and resin."
+    },
+    {
+     "zim": "zim/appropedia_en_all_maxi_2026-02.zim/Practical_Action/Permanent_magnet_alternator_construction",
+     "title": "Practical Action/Permanent magnet alternator construction",
+     "label": "Hazards on that page, before any building",
+     "note": "Supervised workshop project. Peroxide with cobalt will explode; keep it off skin. Unloaded voltage can reach about 50 V, and a battery short burns the cable. Glued magnets come loose."
     }
    ]
   }

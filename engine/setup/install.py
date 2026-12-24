@@ -354,8 +354,8 @@ KEPT_KINDS = ('map', 'model', 'addresses', 'other')
 def plan_update(lib, new):
     """What updating the installed library at lib to a release would do, without doing any of it (issue #144). new is the
     release's rows, as read_pack_manifest returns them; the installed list is lib's own pack-manifest.tsv. Read-only: it
-    reads the two lists and the names and sizes of the library's files, and opens, downloads, writes and deletes nothing.
-    Nothing in setup calls it yet.
+    reads the installed manifest and map metadata, processes the release's manifest rows, and reads the names and sizes of
+    the library's files. It never downloads, writes or deletes files, or opens a network port. Nothing in setup calls it yet.
 
     The pack's own files are compared as compare_pack_manifests does, and its keys are all here. What is not the pack's is
     never counted as removed or changed, and is listed apart in kept, as it would stay:

@@ -170,6 +170,12 @@ class Asked(unittest.TestCase):
             with self.subTest(q=q):
                 self.assertEqual(ct.asked(q).plain, plain)
 
+    def test_label(self):
+        for q, label in (('How do I pickle radishes in a water bath?', 'pickles'), ('How do I can pickles?', 'pickles'),
+                         ('How do I can pickled beets?', 'pickled beets'), ('How do I can green beans?', 'green beans')):
+            with self.subTest(q=q):
+                self.assertEqual(ct.asked(q).label, label)
+
     def test_no_food_named(self):
         for q in ('How does altitude change canning times?', 'Do I need a pressure canner?'):
             with self.subTest(q=q):
@@ -352,6 +358,35 @@ class InChat(unittest.TestCase):
             with self.subTest(tool=name):
                 self.calls = [('', {0: {'id': 'c', 'name': name, 'args': args}})]
                 self.assertNotRegex(self.ask('How do I can pickled beets?').replace('\ufffd', ' '), r'15 min|min\W+\d+ +\d')
+
+    def test_a_question_about_plain_food_gets_the_low_acid_rule(self):
+        # stated by kind of food, so it also covers foods that no list here names (parsnips)
+        for q in ('Can I water-bath can carrots?', 'Can I water-bath can parsnips?', 'How do I can chicken?',
+                  'Can I water-bath can peaches?', 'Is it safe to can tomatoes in a boiling-water bath?'):
+            with self.subTest(q=q):
+                got = self.ask(q)
+                self.assertIn('Low-acid foods are plain vegetables, meat, poultry, seafood', got)
+                self.assertIn('Acid foods are fruits, jams, jellies, pickles', got)
+                self.assertIn('Tomatoes and figs', got)
+                self.assertIn('[S1]', got.split('Low-acid foods are plain')[1])   # the page that states it
+                self.assertLess(got.index('Low-acid foods are plain'), (got + 'No processing-time').index('No processing-time'))
+
+    def test_a_pickled_question_does_not_get_the_low_acid_rule(self):
+        for q in ('How do I can pickled beets?', 'Can I water-bath can dilly beans (pickled green beans with vinegar)?',
+                  'How do I can pickled radishes?'):
+            with self.subTest(q=q):
+                self.assertNotIn('Low-acid foods are plain', self.ask(q))
+
+    def test_the_rule_is_only_given_with_a_page_that_states_it(self):
+        self.hits = [hit(15)]
+        self.assertNotIn('Low-acid foods are plain', self.ask('Can I water-bath can carrots?'))
+
+    def test_other_questions_do_not_get_the_rule(self):
+        self.hits = [hit(1, 'guide01'), hit(15)]
+        for q in ('How do I store dried beans long term?', 'How do I bake a cheesecake in a water bath?',
+                  'Can I eat canned food after a flood?'):
+            with self.subTest(q=q):
+                self.assertNotIn('Low-acid foods are plain', self.ask(q))
 
     def test_other_questions_get_the_page_as_before(self):
         self.hits = [hit(15)]

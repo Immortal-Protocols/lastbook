@@ -218,6 +218,19 @@ def states_low_acid_rule(text):
     return any(m and not _NOT_THE_RULE.search(m['how']) for m in found)
 
 
+# The same page's groups and what follows from them, said outright: with the page alone, answers still opened with "Yes"
+# for water-bathing plain carrots and quoted the rule further down (#698). By kind of food, so no list has to name it.
+LOW_ACID_NOTE = (
+    'Canning safety rule from [{key}]. Decide which group the food in the question belongs to before you answer. '
+    'Low-acid foods are plain vegetables, meat, poultry, seafood, milk, and most mixtures that contain them: these need a '
+    'pressure canner, because a boiling-water bath (water bath) does not get hot enough to destroy botulinum spores. If '
+    'asked whether one can go in a water bath, the answer starts with "No"; if asked how to can one, say first that it '
+    'needs a pressure canner. Say this even when no processing time was found, and do not give water-bath steps for it. '
+    'Acid foods are fruits, jams, jellies, pickles and sauerkraut: a boiling-water canner is safe for these. Tomatoes and '
+    'figs are borderline: a boiling-water canner is safe only when lemon juice or citric acid is added. Cite [{key}] for '
+    'this rule.')
+
+
 def canning_rule_first(q, hits, k):
     """hits with the library's low-acid canning rule first for a canning question; otherwise hits unchanged.
 
@@ -744,9 +757,10 @@ def chat(messages, about, emit, cancelled):
     question = next((m['content'] for m in reversed(messages) if m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
     if question and not about:
         hits = canning_rule_first(question[:300], hybrid(question[:300], 8), 8)
-        note = None
+        note, rule = None, False
         if CANNING.search(question[:300]):
             sess.canning = canning_tables.asked(question[:300])
+            rule = bool(hits) and not canning_tables.pickled(question[:300]) and states_low_acid_rule(_page_of(hits[0]))
         if sess.canning:
             hits, note = canning_tables_for(sess.canning, hits)
         wiki = encyclopedia_hits(question[:300], limit=encyclopedias.INITIAL_LIMIT, excerpt=encyclopedias.INITIAL_CHARS)
@@ -764,6 +778,8 @@ def chat(messages, about, emit, cancelled):
             msgs.append({'role': 'system', 'content': 'Initial library search results for the latest question (already retrieved — search again only if these are not enough; use read_pages or read_encyclopedia to check exact wording):\n\n' + '\n\n'.join(blocks)})
         else:
             msgs.append({'role': 'system', 'content': 'An initial library search for the latest question found nothing. Try other wording once, or search_encyclopedia; if still nothing, say the library does not cover it.'})
+        if rule:   # its page is the first source
+            msgs.append({'role': 'system', 'content': LOW_ACID_NOTE.format(key=next(iter(sess.sources)))})
         if note:
             msgs.append({'role': 'system', 'content': note})
         emit({'type': 'found', 'count': len(hits) + len(wiki)})

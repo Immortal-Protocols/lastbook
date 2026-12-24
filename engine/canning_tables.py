@@ -52,13 +52,18 @@ def _words(s):
     return [_one(w) for w in re.findall(r'[a-z]+', s.lower().replace('ñ', 'n'))]
 
 
+def pickled(question):
+    """True when the question is about something pickled, not merely "without vinegar"."""
+    return bool(_PICKLED.search(_WITHOUT.sub(' ', question)))
+
+
 class Ask:
     """What a canning question is about: the food it names, and whether it is pickled."""
 
     def __init__(self, question):
         self.words = set(_words(question))
         self.foods = self.words & FOODS
-        self.plain = not _PICKLED.search(_WITHOUT.sub(' ', question))
+        self.plain = not pickled(question)
         names, before = [], ''
         for w in re.findall(r'[a-z]+', question.lower()):
             if _one(w) in FOODS:
@@ -66,7 +71,8 @@ class Ask:
                 if name not in names:
                     names.append(name)
             before = w
-        self.label = ('' if self.plain else 'pickled ') + ' and '.join(n for n in names if n != 'pickles' or len(names) == 1)
+        names = [n for n in names if _one(n) != 'pickle']
+        self.label = ('' if self.plain else 'pickled ') + ' and '.join(names) if names else 'pickles'
 
     def related(self, caption):
         """The same food, prepared the same way (pickled or not); maybe not the same product."""

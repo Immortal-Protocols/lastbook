@@ -220,23 +220,73 @@ def states_low_acid_rule(text):
 
 # The same page's groups and what follows from them, said outright: with the page alone, answers still opened with "Yes"
 # for water-bathing plain carrots and quoted the rule further down (#698). By kind of food, so no list has to name it.
+# It calls no group safe in a water bath: white-flesh peaches have no tested procedure, and Asian pears need their own.
 LOW_ACID_NOTE = (
     'Canning safety rule from [{key}]. Decide which group the food in the question belongs to before you answer. '
     'Low-acid foods are plain vegetables, meat, poultry, seafood, milk, and soups or stews made with them: these need a '
     'pressure canner, because a boiling-water bath (water bath) does not get hot enough to destroy botulinum spores. For '
     'one of these, {start}. Say this even when no processing time was found, and do not give water-bath steps for it. '
-    'Acid foods are fruits, jams, jellies, pickles and sauerkraut: a boiling-water canner is safe for these. Tomatoes and '
-    'figs are borderline: a boiling-water canner is safe only when lemon juice or citric acid is added. Mixtures such as '
-    'salsa are safe in one only when a tested recipe adds enough lemon juice, citric acid or vinegar, followed exactly; '
-    'otherwise they are low-acid. Cite [{key}] for this rule.')
+    'Any other food (fruits, jams, jellies, pickles) is safe to can only by a tested recipe for that exact food and variety. '
+    'Tomatoes and figs also need added lemon juice or citric acid. Mixtures such as salsa need a tested recipe with enough '
+    'added acid, followed exactly; otherwise they are low-acid. {tested} Cite [{key}] for this rule.')
+UNTESTED = ('No tested recipe for {label} was matched in these sources, so do not say that canning it is safe, by any '
+            'method, and do not reason that it is safe from the group it belongs to: say that a tested recipe is needed.')
 _WATER_BATH = re.compile(r'\b(?:water[- ]bath|boiling[- ]water)', re.I)
 
+# A question that carries on from a canning question, or from an open canning page, without saying "canning" itself.
+_CANNING_WORDS = re.compile(
+    r'\b(?:water[- ]bath|boiling[- ]water|pressure|psi|jars?|altitude|vinegar|lemon juice|citric|acid|headspace|canners?|'
+    r'botulism|pickl\w*|raw[- ]pack\w*|hot[- ]pack\w*|process(?:ing|ed)?(?!\s+an?\b))\b', re.I)
+_CARRIES_ON = re.compile(
+    r'^\W*(?:(?:ok(?:ay)?|so|and|but)\b\W*)?(?:what|how)\s+(?:about|if)\b|^\W*and\b|\b(?:them|those|ones|instead)\b|'
+    r'\b(?:can|do|make|for|with)\s+it\b', re.I)
+_ANOTHER_SUBJECT = re.compile(
+    r'\b(?:fridge|refrigerat\w*|freez\w*|frozen|bak(?:e|ed|ing)|\w*cakes?|custard|stor(?:e|ed|age|ing)|dehydrat\w*|smok(?:e|ing)|'
+    r'grow\w*|plant(?:s|ed|ing)?|rais(?:e|ing)|roast\w*|grill\w*|hunt\w*)\b', re.I)
+_THIS_PAGE = re.compile(r'\b(?:this|these|here|page)\b', re.I)
 
-def low_acid_note(question, key):
+
+class CanningTurn:
+    """The latest question, when it is about canning: what to search for, the food (ask), and what was said of it."""
+
+    def __init__(self, question, before=None, page=None):
+        own = canning_tables.asked(question)
+        full = bool(own and CANNING.search(question))   # it stands on its own
+        page_pickled = True if page and canning_tables.only_pickled(page) else None
+        if page and _THIS_PAGE.search(question):
+            before = None   # "this" is the open page, not the last question's food
+        was = None if full else before.pickled if before and before.ask else page_pickled
+        if own or not (before and before.ask):
+            self.ask, self.text = canning_tables.asked(question, was=was), question
+        else:
+            self.ask = canning_tables.asked(question, before.text, was)
+            self.text = f'{before.text} {question}'[-600:]
+        said = canning_tables.prepared(question)
+        self.pickled = not self.ask.plain if self.ask else bool(was if said is None else said)
+        self.water_bath = bool(_WATER_BATH.search(question)
+                               or not full and before and before.water_bath and 'pressure' not in question.lower())
+        self.query = self.text if CANNING.search(self.text) else f'canning {self.text}'
+
+
+def canning_turn(questions, page=None):
+    """The CanningTurn for the last of the person's questions, or None when it is not about canning. A follow-up ("What
+    about a water bath?") keeps the food of the one before it; a new subject drops it. page: the open page's text."""
+    page = page if page and canning_tables.about_canning(page) else None
+    turn = None
+    for q in questions:
+        on = bool(CANNING.search(q))
+        if not on and not _ANOTHER_SUBJECT.search(q):
+            on = bool((turn or page) and _CANNING_WORDS.search(q) or turn and _CARRIES_ON.search(q))
+        turn = CanningTurn(q, turn, page) if on else None
+    return turn
+
+
+def low_acid_note(water_bath, key, label=None, tested=False):
     """LOW_ACID_NOTE for this question: "No" answers one about a water bath, and not "How do I can chicken?"."""
-    start = ('start the answer with "No" and say it needs a pressure canner' if _WATER_BATH.search(question)
+    start = ('start the answer with "No" and say it needs a pressure canner' if water_bath
              else 'start by saying it needs a pressure canner')
-    return LOW_ACID_NOTE.format(key=key, start=start)
+    return LOW_ACID_NOTE.format(key=key, start=start, tested='The tested recipe matched for this food is in the sources above: '
+                                'follow only that one.' if tested else UNTESTED.format(label=label or 'this food'))
 
 
 def canning_rule_first(q, hits, k):
@@ -422,7 +472,7 @@ def hit_body(hit, sess, whole=0):
 
 
 def canning_tables_for(ask, hits):
-    """(hits, note): the pages holding the asked food's processing-time tables, added after the hits from the same
+    """(hits, note, found): the pages holding the asked food's processing-time tables, added after the hits from the same
     documents, and a note on what was found. A recipe's table can be on the next page (Guide 6 p15 and p16)."""
     hits, found, unread, related, seen = list(hits), [], [], [], set()
     for h in list(hits):
@@ -445,16 +495,17 @@ def canning_tables_for(ask, hits):
                 'with their altitudes, and cite the source they are in.')
     else:
         note = (f'No processing-time table for {ask.label} was found in these sources. Say so under "Not found in the '
-                'library:". Do not give a processing time or pressure for it, and do not use one from another food or recipe.')
+                'library:". Do not give a processing time or pressure for it, and do not use one from another food or recipe. '
+                + UNTESTED.format(label=ask.label))
         if unread:
             note += (' The library has one whose text cannot be read reliably; tell the person to open that page: '
                      + '; '.join(dict.fromkeys(unread)) + '.')
         if related:
-            note += ' There are tables for these, which are different products: ' + '; '.join(list(dict.fromkeys(related))[:6]) + '.'
+            note += ' There are tables for these, which may not cover what was asked: ' + '; '.join(list(dict.fromkeys(related))[:6]) + '.'
     if ask.plain:
         note += (f' The question is about plain {ask.label}, not pickled. A pickled recipe does not answer it: do not give '
                  'its steps or times.')
-    return hits, note
+    return hits, note, bool(found)
 
 
 def _src_block(key, d, body):
@@ -610,7 +661,8 @@ def context_for(about, sess):
             return None
         texts, pub = S.page_texts(r), S.public(r)
         p = int(p or 1)
-        body = page_body(texts[p - 1], 4000) if 0 < p <= len(texts) else ''
+        text = texts[p - 1] if 0 < p <= len(texts) else ''
+        body = page_body(canning_tables.page(sess.canning, text) if sess.canning and r['kind'] == 'pdf' else text, 4000)
         src = {'doc_id': d, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': r['kind'], 'trust': pub['trust'],
                'pages': pub['pages'], 'page': p if r['kind'] == 'pdf' else None, 't': None, 'excerpt': re.sub(r'\s+', ' ', body)[:600], 'notes': (r.get('notes') or '')[:300]}
         k = sess.add(src)
@@ -642,6 +694,19 @@ def context_for(about, sess):
                     picks.append(f"- {c['label']}: {i.get('label')} (doc_id {i['doc']}{', page ' + str(i['page']) if i.get('page') else ''})")
         return f"The person is on the guide “{t['title']}”. Curated pages they can see (use read_pages to cite them):\n" + '\n'.join(picks[:24])
     return None
+
+
+def _open_page(about):
+    """The open PDF page as a search hit, or None."""
+    kind, _, rest = (about or '').partition(':')
+    d, _, p = rest.rpartition(':')
+    r = S.catalog()['by_id'].get(d) if kind == 'doc' else None
+    if not r or r['kind'] != 'pdf':
+        return None
+    pub = S.public(r)
+    h = {'doc_id': d, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': 'pdf',
+         'trust': pub['trust'], 'page': int(p or 1), 't': None, 'excerpt': ''}
+    return h if _page_of(h) else None
 
 
 # --------------------------------------------------------------------- chat --
@@ -755,6 +820,10 @@ def chat(messages, about, emit, cancelled):
     t0 = time.time()
     sess = Session()
     msgs = [{'role': 'system', 'content': SYSTEM}]
+    asked = [m['content'][:300] for m in messages[-12:] if m.get('role') == 'user' and isinstance(m.get('content'), str)]
+    opened = _open_page(about)
+    canning = canning_turn(asked, _page_of(opened) if opened else None)
+    sess.canning = canning.ask if canning else None
     ctx = context_for(about, sess)
     if ctx:
         msgs.append({'role': 'system', 'content': ctx})
@@ -763,15 +832,23 @@ def chat(messages, about, emit, cancelled):
             msgs.append({'role': m['role'], 'content': m['content'][:6000]})
     # Search for the question straight away: the person sees matching pages at once, and the model starts with them.
     question = next((m['content'] for m in reversed(messages) if m.get('role') == 'user' and isinstance(m.get('content'), str)), '')
-    if question and not about:
-        hits = canning_rule_first(question[:300], hybrid(question[:300], 8), 8)
-        note, rule = None, False
-        if CANNING.search(question[:300]):
-            sess.canning = canning_tables.asked(question[:300])
-            rule = bool(hits) and not canning_tables.pickled(question[:300]) and states_low_acid_rule(_page_of(hits[0]))
+    if question and (canning or not about):
+        query = canning.query if canning else question[:300]
+        # On an open page, the page is the main source: a few results beside it, or only the rule when no food is named.
+        k = 8 if not about else 4 if sess.canning else 1
+        hits = canning_rule_first(query, hybrid(query, k) if k > 1 else [], k)
+        note, rule, tested = None, None, False
+        if canning and not canning.pickled and hits and states_low_acid_rule(_page_of(hits[0])):
+            rule = hits[0]
+        if opened:
+            here = (opened['doc_id'], opened['page'])
+            hits = [h for h in hits if (h['doc_id'], h['page']) != here]
+            hits.insert(1 if rule in hits else 0, opened)
         if sess.canning:
-            hits, note = canning_tables_for(sess.canning, hits)
-        wiki = encyclopedia_hits(question[:300], limit=encyclopedias.INITIAL_LIMIT, excerpt=encyclopedias.INITIAL_CHARS)
+            hits, note, tested = canning_tables_for(sess.canning, hits)
+        if opened:
+            hits.remove(opened)   # already sent, above
+        wiki = [] if about else encyclopedia_hits(query, limit=encyclopedias.INITIAL_LIMIT, excerpt=encyclopedias.INITIAL_CHARS)
         blocks = []
         for n, h in enumerate(hits):
             # whole page for the best few, so a second read is rarely needed
@@ -784,10 +861,11 @@ def chat(messages, about, emit, cancelled):
                 blocks.append(_src_block(sess.add(src), src, body))
         if blocks:
             msgs.append({'role': 'system', 'content': 'Initial library search results for the latest question (already retrieved — search again only if these are not enough; use read_pages or read_encyclopedia to check exact wording):\n\n' + '\n\n'.join(blocks)})
-        else:
+        elif not about:
             msgs.append({'role': 'system', 'content': 'An initial library search for the latest question found nothing. Try other wording once, or search_encyclopedia; if still nothing, say the library does not cover it.'})
-        if rule:   # its page is the first source
-            msgs.append({'role': 'system', 'content': low_acid_note(question[:300], next(iter(sess.sources)))})
+        if rule:
+            msgs.append({'role': 'system', 'content': low_acid_note(canning.water_bath, sess.add(rule),
+                                                                    sess.canning and sess.canning.label, tested)})
         if note:
             msgs.append({'role': 'system', 'content': note})
         emit({'type': 'found', 'count': len(hits) + len(wiki)})

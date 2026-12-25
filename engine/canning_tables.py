@@ -22,9 +22,38 @@ tomato tuna turkey turnip vegetable veggie venison zucchini broth'''.split()) - 
 _KIND = set('''lima kidney dry dried black pinto navy garbanzo sweet white hot bell jalapeno yellow cream ground smoked dill
 bread butter relish salad slaw chutney salsa sauce juice ketchup soup stock broth jam jelly puree sugar sodium'''.split())
 _SNAP = {'snap', 'italian', 'string', 'wax', 'green'}   # one table covers these beans
-_FILLER = {'pickled', 'dilled', 'fresh', 'and', 'or', 'a', 'the'}   # say nothing about which food it is
+_FILLER = {'pickled', 'unpickled', 'dilled', 'dilly', 'fresh', 'and', 'or', 'a', 'the'}   # say nothing about which food it is
 _PICKLED = re.compile(r'\b(?:pickl\w*|dill\w*|vinegar|brined?|marinat\w*|relish\w*|ferment\w*|sauerkraut|kraut|slaw|'
                       r'chutney|piccalilli|gherkins?|cucumbers?)\b', re.I)
+_CUCUMBER = re.compile(r'(?:cucumber|gherkin)s?', re.I)   # pickled unless the question says plain
+_PLAIN = re.compile(r'\b(?:plain|fresh)\b', re.I)
+# Words of a question that say nothing about which food it is. Any other word might name a variety or an ingredient that
+# a table does not cover ("Asian" pears), so no table matches a question that has one its caption lacks.
+_COMMON = set('''a about above acid add added adding after again ago all allowed almost already also altitude always am an and
+another any anyone anything are around as ask at away bag bad ball basket bath batch be because been before being below best
+better between big black boil boiled boiling both botulism bottle bring bushel but buy by can canned canner canning cannot
+celsius cold container cook cooked cooking cool correct could couple cup cut danger dangerous day degree dial did didn different
+directly do doe does doesn doing don done down each easy eat either elevation else enough even ever every extra fahrenheit
+family fast feet few fill filled find fine finish first five follow following food foot for four freeze freezer from ft full
+gallon garden gauge get getting give go going good got grandma guide had half halve halved half-pint handle hard harvest has
+have having headspace heat help her here high him his home homegrown grown hour how i if in ingredient inside instead instruction
+into is isn it item jar jarred just keep kept kill kind kitchen know large last later lb least left lemon lid like liquid liter
+little load long longer lot low lug make making many mason may maybe me mean method might mine minimum minute mix mixed mixture
+more most much must my name need needed never new next no non normal not now number of off often oh ok okay old on once one only
+open or other ounce our out outside over own oz pack packed page pantry peck peel peeled per person picked piece pint place plain
+please pound powder pressure pressurize prepare prepared preserve preserved preserving process processed processing processor
+product proper properly psi put quart quick quickly raw ready really recipe recommend recommended regular require required right
+ring risk rolling safe safely safety salt same save say sea seal sealed season second see seem set shelf should show simple
+simply since six size slice sliced small so some someone something soon spice stable start step steam sterilize sterilized still
+stop store stored storing stove sure table take ten tell temperature tender than thank thanks that the their them then there
+these they thing think this those three through time to together too top toward trying try two under until up us use used using
+usual vinegar want was wash washed water way we weight weighted well were what when where whether which while who whole why will
+winter with without work would wrong year yes yet you your seven eight nine diced chopped cube cubed chunk ripe dilled pickling
+pickle pickled brine brined unpickled fermented ferment marinated marinate bacteria spore poison poisoning level meter mile
+fridge refrigerate later today tomorrow tonight week month morning friend mom dad grandmother mother neighbor husband wife ve re
+ll s t d m won wouldn shouldn couldn aren wasn haven hot'''.split())
+_VERB = re.compile(r'\b(?:can|canning|canner for|preserv(?:e|ing)|pickl(?:e|ed|ing)|jar(?:ring)?|(?:what|how) about)\s+(?=[a-z])', re.I)
+_STOP = {'in', 'at', 'on', 'for', 'with', 'without', 'from', 'to', 'if', 'when', 'and', 'or', 'by', 'using', 'after', 'is'}
 _WITHOUT = re.compile(r"\b(?:without|not|no|non|un)[\s-]*(?:any\s+|using\s+|adding\s+)?(?:pickl\w*|vinegar|brine)\b", re.I)
 
 _CAPTION = re.compile(r'recommended process(?:ing)? times? for (?P<food>.+?) in an?\b(?P<rest>.*)', re.I)
@@ -52,26 +81,62 @@ def _words(s):
     return [_one(w) for w in re.findall(r'[a-z]+', s.lower().replace('ñ', 'n'))]
 
 
-def pickled(question):
-    """True when the question is about something pickled, not merely "without vinegar"."""
-    return bool(_PICKLED.search(_WITHOUT.sub(' ', question)))
+def prepared(question):
+    """True when the question says the food is pickled, False when it says it is not, None when it says neither."""
+    rest = _WITHOUT.sub(' ', question)
+    if any(not _CUCUMBER.fullmatch(m.group()) for m in _PICKLED.finditer(rest)):
+        return True
+    if rest != question or _PLAIN.search(rest):
+        return False
+    return True if _CUCUMBER.search(rest) else None
+
+
+def _unknown(words):
+    return {w for w in words if len(w) > 1} - FOODS - _KIND - _SNAP - _FILLER - _COMMON
+
+
+def _unlisted(question):
+    """What a question asks to can when FOODS does not have it ("parsnips"), or ''."""
+    q = question.lower()
+    for m in _VERB.finditer(q):
+        run = []
+        for w in re.findall(r'[a-z]+', q[m.end():]):
+            if _unknown({_one(w)}):
+                run.append(w)
+            elif run or w in _STOP:
+                break
+        if run:
+            return ' '.join(run)
+    return ''
 
 
 class Ask:
-    """What a canning question is about: the food it names, and whether it is pickled."""
+    """What a canning question is about: the food it names, and whether it is pickled.
 
-    def __init__(self, question):
-        self.words = set(_words(question))
+    `earlier` is the question it follows, when that one names the food; `was` is whether that food was pickled, for a
+    question that does not say."""
+
+    def __init__(self, question, earlier='', was=None):
+        text = f'{earlier} {question}'.strip()
+        self.words = set(_words(text))
         self.foods = self.words & FOODS
-        self.plain = not pickled(question)
-        names, before = [], ''
-        for w in re.findall(r'[a-z]+', question.lower()):
-            if _one(w) in FOODS:
-                name = f'{before} {w}' if before in _KIND | _SNAP else w
+        self.unknown = _unknown(self.words)
+        said = [p for p in (prepared(question), prepared(earlier), was) if p is not None]
+        self.plain = not (said and said[0])
+        names, before = [], []
+        for w in re.findall(r'[a-z]+', text.lower()):
+            one = _one(w)
+            if one in FOODS:
+                name = ' '.join(before + [w])
                 if name not in names:
                     names.append(name)
-            before = w
+                before = []
+            else:
+                before = before + [w] if w in _KIND | _SNAP or _unknown({one}) else []
         names = [n for n in names if _one(n) != 'pickle']
+        if not self.foods:
+            names = [_unlisted(earlier) or _unlisted(question)]
+        self.named = bool(self.foods or names[0])
         self.label = ('' if self.plain else 'pickled ') + ' and '.join(names) if names else 'pickles'
 
     def related(self, caption):
@@ -79,20 +144,22 @@ class Ask:
         return bool(set(_words(caption)) & self.foods) and bool(_PICKLED.search(caption)) != self.plain
 
     def matches(self, caption):
-        """True when the caption names what was asked for and nothing else."""
+        """True when the caption names what was asked for, all of it, and nothing else."""
         if not self.related(caption):
             return False
         names = set(_words(caption)) - _FILLER
+        if (self.unknown | self.foods - {'pickle'}) - set(_words(caption)):
+            return False   # a variety, or part of a mixture, that this table does not name
         snap = 'bean' in self.foods and bool(self.words & _SNAP)
         if snap and self.plain and not names & _SNAP:
             return False   # green beans, and a table for shelled or dried ones
         return names <= self.words | (_SNAP if snap else set()) and self.words & _KIND <= names
 
 
-def asked(question):
+def asked(question, earlier='', was=None):
     """The Ask for a canning question, or None when it names no food."""
-    ask = Ask(question or '')
-    return ask if ask.foods else None
+    ask = Ask(question or '', earlier, was)
+    return ask if ask.named else None
 
 
 def _cells(line):
@@ -247,6 +314,16 @@ def _recipes(text):
         if s.isupper() and len(s) < 70 and re.search(r'\bPICKLED\b', s):
             names.append(s.title())
     return list({n.lower().replace('-', ' '): n for n in reversed(names)}.values())[::-1]
+
+
+def only_pickled(text):
+    """True for a page whose recipes are all pickled."""
+    return bool(_recipes(text))
+
+
+def about_canning(text):
+    """True for a page of canning directions: a question asked while it is open may not say "canning"."""
+    return bool(captions(text) or re.search(r'\b(?:pressure|boiling[- ]water)[- ]cann(?:er|ing)', _plain_spaces(text), re.I))
 
 
 def matching(ask, text):

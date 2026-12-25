@@ -151,7 +151,7 @@ class CanningRuleFirst(unittest.TestCase):
 
     def test_chat_uses_it_for_its_first_search(self):
         chat = (ROOT / 'assistant.py').read_text(encoding='utf-8').split('\ndef chat(', 1)[1].split('\ndef ', 1)[0]
-        self.assertIn('hits = canning_rule_first(question[:300], hybrid(question[:300], 8), 8)', chat)
+        self.assertIn('hits = canning_rule_first(query, hybrid(query, k) if k > 1 else [], k)', chat)
 
 
 if __name__ == '__main__':

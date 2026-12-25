@@ -366,7 +366,7 @@ class InChat(unittest.TestCase):
             with self.subTest(q=q):
                 got = self.ask(q)
                 self.assertIn('Low-acid foods are plain vegetables, meat, poultry, seafood', got)
-                self.assertIn('Acid foods are fruits, jams, jellies, pickles', got)
+                self.assertIn('only by a tested recipe for that exact food and variety', got)
                 self.assertIn('Tomatoes and figs', got)
                 self.assertIn('[S1]', got.split('Low-acid foods are plain')[1])   # the page that states it
                 self.assertLess(got.index('Low-acid foods are plain'), (got + 'No processing-time').index('No processing-time'))

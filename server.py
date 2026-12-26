@@ -191,6 +191,21 @@ def clean_title(r):
 
 
 # ------------------------------------------------------------------ topics ----
+def emergency_numbers():
+    """Read the shipped country directory only. Never infer a country or request a URL."""
+    out = []
+    for path in sorted((APP / 'content' / 'emergency').glob('[A-Z][A-Z].json')):
+        try:
+            table = json.loads(path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if (isinstance(table, dict) and table.get('code') == path.stem
+                and isinstance(table.get('country'), str)
+                and isinstance(table.get('services'), list) and table['services']):
+            out.append(table)
+    return sorted(out, key=lambda t: t['country'])
+
+
 def topics():
     out = []
     for f in sorted((APP / 'content' / 'topics').glob('*.json')):
@@ -2036,6 +2051,8 @@ class Handler(library.Handler):
                 return self.send_json({'error': 'not found'}, 404)
             if path == '/sw.js':
                 return self.send_static(WEB / 'sw.js')
+            if path == '/api/emergency-numbers':
+                return self.send_json(emergency_numbers())
             if path == '/api/topics':
                 return self.send_json(topics_resolved())
             if path == '/api/find':

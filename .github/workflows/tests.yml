@@ -1,0 +1,71 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Skipping macos-latest and windows-latest for now: 
+        # - macos-latest frequently times out waiting for a test runner, which is then reported as a test failure
+        # - windows-latest has some flakeyness and sometimes fails then passes when the tests are re-run
+        # Change to `os: [ubuntu-latest, windows-latest, macos-latest]` to enable all three.
+        os: [ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "lts/*"
+
+      - name: Install system packages (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
+      - name: Install system packages (macOS)
+        if: runner.os == 'macOS'
+        run: brew install poppler
+
+      - name: Install system packages (Windows)
+        if: runner.os == 'Windows'
+        run: choco install poppler -y
+
+      - name: Install Python packages (Linux)
+        if: runner.os == 'Linux'
+        run: python -m pip install -r packaging/linux/requirements_linux.txt
+
+      - name: Install Python packages (macOS)
+        if: runner.os == 'macOS'
+        run: python -m pip install -r packaging/requirements_macos.txt
+
+      - name: Install Python packages (Windows)
+        if: runner.os == 'Windows'
+        run: python -m pip install -r packaging/requirements_app.txt
+
+      - name: Unit tests
+        run: python -B -m unittest app.tests.test_readable app.tests.test_bridge app.tests.test_setup app.tests.test_data_folder app.tests.test_what_ships app.tests.test_update app.tests.test_address_search app.tests.test_topic_search app.tests.test_chat_steps app.tests.test_appearance_ui app.tests.test_validate_topics app.tests.test_libq app.tests.test_video_transcripts app.tests.test_video_moments app.tests.test_video_watched app.tests.test_library_extract app.tests.test_shell_macos app.tests.test_run_source_linux app.tests.test_i18n_catalogs app.tests.test_page_tables app.tests.test_battery app.tests.test_build_region_de_be app.tests.test_build_region_pt_30 app.tests.test_cancellable_body app.tests.test_chat_tables app.tests.test_download_writes app.tests.test_emergency_numbers app.tests.test_encyclopedias app.tests.test_encyclopedias_real app.tests.test_export_reading_catalog app.tests.test_guide_contrast app.tests.test_headless_setup app.tests.test_large_reading_catalog app.tests.test_llm_local app.tests.test_local_ai_first_load_copy app.tests.test_local_ai_start_timeout app.tests.test_local_ai_zero_progress app.tests.test_notes app.tests.test_reading_catalog_browse app.tests.test_retrieval app.tests.test_search_eval_stats app.tests.test_setup_stub app.tests.test_spain_maps app.tests.test_speak app.tests.test_stage_linux app.tests.test_test_list app.tests.test_topic_search_emergency app.tests.test_topic_search_prefix app.tests.test_update_macos app.tests.test_videos_search app.tests.test_videos_speed app.tests.test_wiki_routes
+
+      - name: Localization catalogues
+        run: python -B packaging/i18n_catalogs.py --check
+
+      - name: Localization engine tests
+        run: node --test app/tests/i18n_core_test.cjs

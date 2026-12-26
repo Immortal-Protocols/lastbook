@@ -109,6 +109,52 @@ class ParcelSearch(unittest.TestCase):
         self.assertEqual(len({r['parcelNumber'] for r in rows}), 24)
         self.assertTrue(all(r['parcelCount'] == 24 for r in rows))
 
+    def test_unreadable_outline_does_not_discard_other_parcels(self):
+        query = 'PR-19 km 4.4, Bo. Las Peñas, Villa Ejemplo'
+        path = self.root / 'derived/geo/addresses/PR.sqlite'
+        for broken in ('not JSON', None, 'null', '{}', '[null]', '[]'):
+            with self.subTest(rings=broken):
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute('UPDATE pr_parcel SET rings=? WHERE base=?', (broken, '00100200301'))
+                rows = self.search(query)
+                self.assertEqual([r['parcelNumber'] for r in rows],
+                                 [f'001-002-003-{i:02d}' for i in range(2, 22)])
+                self.assertEqual(self.search('00100200301'), [])
+                second = self.search(query, len(rows))
+                self.assertEqual([r['parcelNumber'] for r in second],
+                                 [f'001-002-003-{i:02d}' for i in range(22, 25)])
+                self.assertTrue(all(r['parcelCount'] == 23 for r in rows + second))
+                self.assertEqual(self.search(query, len(rows + second)), [])
+
+    def test_unreadable_second_part_skips_the_entire_parcel(self):
+        path = self.root / 'derived/geo/addresses/PR.sqlite'
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("""INSERT INTO pr_parcel (base,barrio,municipio,zip,lat,lon,area,rings)
+                          SELECT base,barrio,municipio,zip,lat,lon,0.5,'not JSON'
+                          FROM pr_parcel WHERE base='00100200301'""")
+        self.assertEqual(self.search('00100200301'), [])
+        self.assertEqual(self.search('00100200302')[0]['parcelNumber'], '001-002-003-02')
+        rows = self.search('PR-19 km 4.4, Bo. Las Peñas, Villa Ejemplo')
+        self.assertNotIn('001-002-003-01', [r['parcelNumber'] for r in rows])
+        self.assertEqual(rows[0]['parcelCount'], 23)
+
+    def test_missing_permit_outline_does_not_discard_valid_parcel(self):
+        query = 'CARR 135, KM 4.4, BO ALIAS, Villa Ejemplo'
+        path = self.root / 'derived/geo/addresses/PR.sqlite'
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute('CREATE TABLE municipios(name)')
+            db.execute("INSERT INTO municipios VALUES ('Villa Ejemplo')")
+            db.execute(pr_permit.SCHEMA)
+            signature = pr_permit.key(query, 'villa ejemplo')
+            for base in ('00100200300', '00100200303'):
+                db.execute('INSERT INTO pr_permit_wording VALUES (?,?,?,?,?,?)',
+                           ('villa ejemplo', *signature, base, 'ARPE permit', query))
+        hit, = self.search(query)
+        self.assertEqual(hit['parcelNumber'], '001-002-003-03')
+        self.assertEqual(hit['name'], query)
+        self.assertEqual(hit['parcelCount'], 1)
+        self.assertTrue(hit['rings'])
+
     def test_candidate_pages_and_incomplete_kilometer(self):
         query = 'PR-19 km 4.4, Bo. Las Peñas, Villa Ejemplo'
         first, second = self.search(query), self.search(query,20)

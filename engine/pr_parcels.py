@@ -35,10 +35,22 @@ def outline(db, base):
     first = next(rows, None)
     if first is None:
         return None
-    barrio, town, lat, lon, rings = first
-    parts = json.loads(rings)
-    for row in rows:
-        parts.extend(json.loads(row[4]))
+    barrio, town, lat, lon, _ = first
+    parts = []
+    for row in (first, *rows):
+        try:
+            rings = json.loads(row[4])
+        except (ValueError, TypeError):
+            return None
+        if not isinstance(rings, list) or not all(
+                isinstance(ring, list) and all(
+                    isinstance(point, list) and all(type(n) in (int, float) for n in point)
+                    for point in ring)
+                for ring in rings):
+            return None
+        parts.extend(rings)
+    if not parts:
+        return None
     return {'name': display(base), 'parcelNumber': display(base), 'kind': 'CRIM parcel', 'lat': lat, 'lon': lon,
             'detail': ', '.join(part for part in ('Bo. ' + barrio if barrio else '', town, 'PR') if part),
             'source': 'CRIM / Junta de Planificación', 'rings': parts, 'onMap': True}
@@ -85,11 +97,18 @@ def candidates(db, address, offset=0, limit=PAGE, wording=None):
     records = structured_records(db, address) if address else {}
     ordered = sorted(wording) + sorted(records.keys() - wording.keys(), key=lambda base: (records[base][0] is None, base))
     result = []
-    for base in ordered[offset:offset + limit]:
+    count = 0
+    # Page over usable outlines: the client advances by the number of results shown.
+    for base in ordered:
         item = outline(db, base)
+        if item is None:
+            continue
+        count += 1
+        if count <= offset or len(result) >= limit:
+            continue
         if base in wording:
             source, text = wording[base]
-            item.update(name=text, kind='Possible parcel', parcelCount=len(ordered),
+            item.update(name=text, kind='Possible parcel',
                         detail=item['detail'] + ' · ' + source)
             result.append(item)
             continue
@@ -100,7 +119,9 @@ def candidates(db, address, offset=0, limit=PAGE, wording=None):
                                         ('Interior ' + access).rstrip() if inside else '') if part]
         name = f'{qualifiers[0]} · {road}' if qualifiers else road
         detail = [', '.join(qualifiers[1:]), item['detail'], 'km unrecorded' if meters is None else '', source]
-        item.update(name=name, kind='Possible parcel', parcelCount=len(ordered),
+        item.update(name=name, kind='Possible parcel',
                     detail=' · '.join(part for part in detail if part))
         result.append(item)
+    for item in result:
+        item['parcelCount'] = count
     return result

@@ -17,7 +17,7 @@ FOODS = set('''apple apricot asparagus bean beef beet berry blackberry blueberry
 cherry chicken chile chili clam corn crab cranberry cucumber duck fig fish garlic gherkin grape green jicama kale ketchup
 lamb meat mushroom okra onion oyster pea peach pear pepper pickle pineapple plum pork potato poultry pumpkin rabbit
 raspberry relish rhubarb rutabaga salmon salsa sauerkraut soup spinach sprout squash stock strawberry succotash tomatillo
-tomato tuna turkey turnip vegetable veggie venison zucchini broth'''.split()) - {'green'}
+tomato tuna turkey turnip vegetable veggie venison zucchini broth jalapeno'''.split()) - {'green'}
 # words that make it another product, with its own table: asked for, they must be in the caption
 _KIND = set('''lima kidney dry dried black pinto navy garbanzo sweet white hot bell jalapeno yellow cream ground smoked dill
 bread butter relish salad slaw chutney salsa sauce juice ketchup soup stock broth jam jelly puree sugar sodium'''.split())
@@ -117,6 +117,7 @@ class Ask:
     question that does not say."""
 
     def __init__(self, question, earlier='', was=None):
+        question, earlier = (s.replace('ñ', 'n').replace('Ñ', 'N') for s in (question, earlier))
         text = f'{earlier} {question}'.strip()
         self.words = set(_words(text))
         self.foods = self.words & FOODS
@@ -140,8 +141,11 @@ class Ask:
         self.label = ('' if self.plain else 'pickled ') + ' and '.join(names) if names else 'pickles'
 
     def related(self, caption):
-        """The same food, prepared the same way (pickled or not); maybe not the same product."""
-        return bool(set(_words(caption)) & self.foods) and bool(_PICKLED.search(caption)) != self.plain
+        """The same food, prepared the same way (pickled or not); maybe not the same product. A food no list names
+        (piccalilli) is the same when the caption has every word of it."""
+        words = set(_words(caption))
+        same = words & self.foods or not self.foods and self.unknown and self.unknown <= words
+        return bool(same) and bool(_PICKLED.search(caption)) != self.plain
 
     def matches(self, caption):
         """True when the caption names what was asked for, all of it, and nothing else."""

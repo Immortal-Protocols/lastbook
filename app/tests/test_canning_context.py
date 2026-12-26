@@ -39,6 +39,34 @@ class Match(unittest.TestCase):
             with self.subTest(q=q, caption=caption):
                 self.assertEqual(ct.asked(q).matches(caption), want)
 
+    def test_every_table_in_the_library_matches_a_question_that_names_it(self):
+        # every caption in the Small pack's Guides 1 and 6, asked for by name
+        for c in ('Peaches', 'fruit-based baby foods', 'Dill Pickles', 'Sauerkraut', 'Bread-and-Butter Pickles',
+                  'Quick Fresh-Pack Dill Pickles', 'Sweet Gherkin Pickles', '14-Day Sweet Pickles', 'Quick Sweet Pickles',
+                  'Pickled Asparagus', 'Pickled Dilled Beans', 'Pickled Three-Bean Salad', 'Pickled Beets', 'Pickled Carrots',
+                  'Pickled Cauliflower or Brussels Sprouts', 'Chayote and Jicama Slaw', 'Bread-and-Butter Pickled Jicama',
+                  'Marinated Whole Mushrooms', 'Pickled Dilled Okra', 'Pickled Pearl Onions', 'Marinated Peppers',
+                  'Pickled Bell Peppers', 'Pickled Hot Peppers', 'Pickled Jalapeño Rings', 'Pickled Yellow Pepper Rings',
+                  'Pickled Sweet Green Tomatoes', 'Pickled Mixed Vegetables', 'Pickled Bread-and-Butter Zucchini',
+                  'Chayote Pear Relish', 'Piccalilli', 'Pickle Relish', 'Pickled Corn Relish', 'Pickled Green Tomato Relish',
+                  'Pickled Pepper-Onion Relish', 'Spicy Jicama Relish', 'Tangy Tomatillo Relish', 'No Sugar Added Pickled Beets',
+                  'No Sugar Added Sweet Cucumber Pickle Slices', 'Reduced-Sodium Sliced Dill Pickles',
+                  'Reduced-Sodium Sliced Sweet Pickles'):
+            with self.subTest(caption=c):
+                ask = ct.asked(f'How do I can {c}?')
+                self.assertIsNotNone(ask)
+                self.assertTrue(ask.matches(c))
+
+    def test_a_food_only_one_table_names_still_has_to_be_all_there(self):
+        for q, caption in (('How do I can baby foods?', 'fruit-based baby foods'),
+                           ('How do I can piccalilli with extra corn?', 'Piccalilli'),
+                           ('How do I can pickled jalapeño peppers?', 'Pickled Jalapeño Rings'),
+                           ('How do I can pickled jalapeño rings?', 'Pickled Hot Peppers'),
+                           ('Can I water-bath can parsnips?', 'Piccalilli')):
+            with self.subTest(q=q):
+                self.assertFalse(ct.asked(q).matches(caption))
+        self.assertEqual(ct.asked('How do I can pickled jalapeño rings?').label, 'pickled jalapeno')
+
     def test_a_food_no_list_names_is_still_a_food(self):
         for q, label in (('Can I water-bath can parsnips?', 'parsnips'), ('How do I can pickled radishes?', 'pickled radishes'),
                          ('Canning fiddlehead ferns', 'fiddlehead ferns'), ('How do I can Asian pears?', 'asian pears')):

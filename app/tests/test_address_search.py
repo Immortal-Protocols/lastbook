@@ -125,6 +125,35 @@ class AddressSearchTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertEqual(find_addresses(query, self.geo), [])
 
+    def test_complete_street_names_made_of_directions_and_street_types(self):
+        self.write_state('DE', [
+            ('42', 'East Avenue', 'Newark', 'DE', '19711', 39.68, -75.75),
+            ('42', 'Court Drive', 'Newark', 'DE', '19711', 39.69, -75.76),
+            ('42', 'East Avenue Extension', 'Newark', 'DE', '19711', 39.70, -75.77),
+            ('42', 'E Street', 'Newark', 'DE', '19711', 39.71, -75.78),
+            ('42', 'Avenue E', 'Newark', 'DE', '19711', 39.72, -75.79),
+            ('53', 'South Avenue', None, 'DE', '19711', 39.73, -75.80),
+            ('53', 'South Avenue', 'Newark', 'DE', '19711', 39.74, -75.81),
+        ])
+        for name in ('East Avenue', 'Court Drive', 'Avenue E'):
+            with self.subTest(name=name):
+                exact = '42 ' + name
+                self.assertEqual([r['name'] for r in find_addresses(exact, self.geo)], [exact])
+                for query in ('43 ' + name, exact + ' RI', exact + ' DE 99999', exact + ' Elsewhere DE'):
+                    with self.subTest(query=query):
+                        self.assertEqual(find_addresses(query, self.geo), [])
+        self.assertEqual(len(find_addresses('53 South Ave DE', self.geo)), 2)
+        for query, name in [('42 East Ave., Newark, DE 19711', 'East Avenue'),
+                            ('42 Court Dr Newa Delaware', 'Court Drive'), ('42 E St DE', 'E Street'),
+                            ('42 Avenue E, DE', 'Avenue E')]:
+            with self.subTest(query=query):
+                self.assertEqual([r['name'] for r in find_addresses(query, self.geo)], ['42 ' + name])
+        for query in ('42 East', '42 East St DE', '42 East Ave North DE', '42 East Ave DE 99999',
+                      '42 Court Dr RI', '43 Court Dr DE', '42 West Ave DE', '42 East Avenue Elsewhere DE',
+                      '42 Avenue East DE'):
+            with self.subTest(query=query):
+                self.assertEqual(find_addresses(query, self.geo), [])
+
     def test_ordinal_street(self):
         result = find_addresses('21 ninth st Example CA', self.geo)
         self.assertEqual(result[0]['name'], '21 W 9 ST')

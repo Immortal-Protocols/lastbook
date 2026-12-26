@@ -96,20 +96,28 @@ class Chat(ux_harness.LibraryTest):
         expect(self.bot(page)).not_to_contain_text('Stopped.')
         expect(page.locator('#chatIn')).to_have_value('And for how long?')   # still there to send
 
+    def expect_stopped(self, page):
+        bot = self.bot(page)
+        expect(bot.locator('.ans-stopped')).to_have_text('Stopped.')
+        expect(page.locator('#sendBtn')).to_have_attribute('aria-label', 'Send')
+        saved = page.evaluate("JSON.parse(localStorage.getItem('sg.chats'))[0].messages[1]")
+        self.assertIs(saved.get('stopped'), True)
+        self.assertFalse(saved.get('running'))
+        expect(bot.locator('.answer')).not_to_contain_text('Step 60')
+
     def test_stop_button_still_stops(self):
         self.online(lines=60)
         page = self.ask()
         expect(self.bot(page).locator('.answer')).to_contain_text('Step 1')
         page.click('#sendBtn')
-        expect(self.bot(page)).to_contain_text('(Stopped.)')
-        expect(page.locator('#sendBtn')).to_have_attribute('aria-label', 'Send')
+        self.expect_stopped(page)
 
     def test_escape_still_stops(self):
         self.online(lines=60)
         page = self.ask()
         expect(self.bot(page).locator('.answer')).to_contain_text('Step 1')
         page.press('#chatIn', 'Escape')
-        expect(self.bot(page)).to_contain_text('(Stopped.)')
+        self.expect_stopped(page)
 
     # 2. The model fails: the matching pages are shown when the answer ends, and kept
     def test_model_failure_shows_and_keeps_matching_pages(self):

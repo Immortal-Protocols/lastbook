@@ -58,7 +58,7 @@ class LocalLlamaTest {
     @Test
     fun `release frees only after generate returns and a second generate is refused`() {
         val runtime = FakeRuntime()
-        val llama = LocalLlama(runtime)
+        val llama = LocalLlama(runtime, cpuSupport = { CpuSupport(true) })
         val texts = arrayOf("question")
         val special = booleanArrayOf(true)
         fun generate() = llama.generate("/models/a.gguf", texts, special, 8, 0.2f, 40, 0.95f)
@@ -120,7 +120,7 @@ class LocalLlamaTest {
     @Test
     fun `stop cancel cannot overlap a concurrent free`() {
         val runtime = GatedCancelRuntime()
-        val llama = LocalLlama(runtime)
+        val llama = LocalLlama(runtime, cpuSupport = { CpuSupport(true) })
         assertNotNull(llama.generate("/models/a.gguf", arrayOf("q"), booleanArrayOf(true), 8, 0.2f, 40, 0.95f))
 
         val stopThread = Thread { llama.stop() }.apply { isDaemon = true; start() }
@@ -173,7 +173,7 @@ class LocalLlamaTest {
         // CPU-only llama.cpp reports status="fits" with 7.28 GB host_bytes, leaving 10.60 GB mapped weights uncounted.
         val measureJson = """{"ev":"fit","status":"fits","ram_total":16331776000,"ram_free":2732249088,"device_bytes":0,"host_bytes":7281262528,"memory":[{"kind":"host","model":6349572032,"context":356515840,"compute":575174656}]}"""
         val runtime = MeasureOnlyRuntime(measureJson)
-        val llama = LocalLlama(runtime, fileSize = { 16_947_541_728L })
+        val llama = LocalLlama(runtime, fileSize = { 16_947_541_728L }, cpuSupport = { CpuSupport(true) })
 
         val out = llama.generate("/models/gemma-4-26B.gguf", arrayOf("q"), booleanArrayOf(true), 8, 0.2f, 40, 0.95f)
         assertNull("oversized model must be refused", out)
@@ -186,13 +186,13 @@ class LocalLlamaTest {
     @Test
     fun `does_not_fit and unreadable model refuse before nativeLoad`() {
         val doesNotFit = MeasureOnlyRuntime("""{"ev":"fit","status":"does_not_fit","ram_total":8000000000,"device_bytes":0,"host_bytes":6000000000,"memory":[]}""")
-        val llama1 = LocalLlama(doesNotFit, fileSize = { 5_000_000_000L })
+        val llama1 = LocalLlama(doesNotFit, fileSize = { 5_000_000_000L }, cpuSupport = { CpuSupport(true) })
         assertNull(llama1.generate("/models/big.gguf", arrayOf("q"), booleanArrayOf(true), 8, 0.2f, 40, 0.95f))
         assertEquals(listOf("measure"), doesNotFit.events)
         assertTrue(llama1.lastError()!!.contains("memory"))
 
         val unreadable = MeasureOnlyRuntime("""{"ev":"error","code":"model_file","msg":"bad file"}""")
-        val llama2 = LocalLlama(unreadable, fileSize = { 1_000L })
+        val llama2 = LocalLlama(unreadable, fileSize = { 1_000L }, cpuSupport = { CpuSupport(true) })
         assertNull(llama2.generate("/models/bad.gguf", arrayOf("q"), booleanArrayOf(true), 8, 0.2f, 40, 0.95f))
         assertEquals(listOf("measure"), unreadable.events)
         assertTrue(llama2.lastError()!!.contains("could not read"))
@@ -203,11 +203,57 @@ class LocalLlamaTest {
         // Gemma 4 12B (~7.37 GB file) on a 16 GB phone: ~8.1 GB in RAM + 2 GiB reserve ≈ 10.2 GB <= 16.33 GB.
         val measureJson = """{"ev":"fit","status":"fits","ram_total":16331776000,"device_bytes":0,"host_bytes":3500000000,"memory":[{"kind":"host","model":2800000000,"context":300000000,"compute":400000000}]}"""
         val runtime = MeasureOnlyRuntime(measureJson)
-        val llama = LocalLlama(runtime, fileSize = { 7_366_423_360L })
+        val llama = LocalLlama(runtime, fileSize = { 7_366_423_360L }, cpuSupport = { CpuSupport(true) })
 
         val out = llama.generate("/models/gemma-4-12b.gguf", arrayOf("q"), booleanArrayOf(true), 8, 0.2f, 40, 0.95f)
         assertEquals("answer", out)
         assertNull(llama.lastError())
         assertEquals(listOf("measure", "load", "generate"), runtime.events)
+    }
+
+    @Test
+    fun `unsupported ARMv8_0 CPU fails gracefully before touching native runtime`() {
+        val armv80CpuInfo = """
+            processor	: 0
+            Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32
+            CPU architecture: 8
+        """.trimIndent()
+        val unsupported = LocalAiSupport.check(listOf("arm64-v8a"), armv80CpuInfo)
+        assertFalse(unsupported.supported)
+        assertTrue(unsupported.missingFeatures.containsAll(setOf("asimddp", "fphp", "asimdhp")))
+        assertNotNull(unsupported.reason)
+
+        val runtime = MeasureOnlyRuntime("""{"ev":"fit","status":"fits"}""")
+        val llama = LocalLlama(runtime, cpuSupport = { unsupported })
+        assertNull(llama.generate("/models/gemma-4-e2b.gguf", arrayOf("q"), booleanArrayOf(true), 8, 0.2f, 40, 0.95f))
+        assertEquals("native runtime must not be called on unsupported CPU", emptyList<String>(), runtime.events)
+        assertTrue(llama.lastError()!!.contains("ARMv8.2"))
+    }
+
+    @Test
+    fun `ARMv8_2 CPU with dotprod and fp16 is accepted and missing cpuinfo or wrong ABI fails closed`() {
+        val motoCpuInfo = """
+            processor	: 0
+            Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+            processor	: 1
+            Features	: fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm lrcpc dcpop asimddp
+        """.trimIndent()
+        val ok = LocalAiSupport.check(listOf("arm64-v8a", "armeabi-v7a"), motoCpuInfo)
+        assertTrue(ok.supported)
+        assertNull(ok.reason)
+
+        // Heterogeneous cores where one core lacks dotprod must fail closed.
+        val mixedCpuInfo = """
+            processor	: 0
+            Features	: fp asimd crc32 atomics fphp asimdhp asimdrdm asimddp
+            processor	: 1
+            Features	: fp asimd crc32 atomics fphp asimdhp asimdrdm
+        """.trimIndent()
+        assertFalse(LocalAiSupport.check(listOf("arm64-v8a"), mixedCpuInfo).supported)
+
+        // Non-arm64 ABI or unreadable cpuinfo must fail closed.
+        assertFalse(LocalAiSupport.check(listOf("x86_64"), motoCpuInfo).supported)
+        assertFalse(LocalAiSupport.check(listOf("arm64-v8a"), null).supported)
+        assertFalse(LocalAiSupport.check(listOf("arm64-v8a"), "processor : 0\n").supported)
     }
 }

@@ -28,6 +28,88 @@ class WebRoutes(
 ) {
     companion object {
         const val ORIGIN = "https://lastbook.local"
+
+        private val ALLOWED_PREFIXES = listOf(
+            "documents/", "pages/", "videos/", "videos-external/", "transcripts/",
+            "metadata/videos/", "courses/", "collections/", "assets/",
+        )
+        private val ACTIVE_SUFFIXES = setOf(
+            "html", "htm", "shtml", "xhtml", "xht", "svg", "svgz", "xml", "xsl", "xslt", "rdf", "mht", "mhtml",
+        )
+
+        internal fun decodePercent(s: String): String {
+            val bytes = ByteArrayOutputStream(s.length)
+            var i = 0
+            while (i < s.length) {
+                val c = s[i]
+                if (c == '%' && i + 2 < s.length) {
+                    val hi = Character.digit(s[i + 1], 16)
+                    val lo = Character.digit(s[i + 2], 16)
+                    if (hi >= 0 && lo >= 0) {
+                        bytes.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                if (Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1])) {
+                    bytes.write(s.substring(i, i + 2).toByteArray(Charsets.UTF_8))
+                    i += 2
+                } else {
+                    bytes.write(c.toString().toByteArray(Charsets.UTF_8))
+                    i++
+                }
+            }
+            return String(bytes.toByteArray(), Charsets.UTF_8)
+        }
+
+        internal fun isAllowed(rel: String): Boolean {
+            if (rel == "reader.css") return true
+            val lower = rel.lowercase()
+            if (lower.endsWith(".zim") || lower.endsWith(".info.json")) return false
+            return ALLOWED_PREFIXES.any { rel.startsWith(it) }
+        }
+
+        internal fun isActiveWebFile(rel: String): Boolean {
+            val ext = rel.substringAfterLast('/', rel).substringAfterLast('.', "").lowercase()
+            return ext in ACTIVE_SUFFIXES
+        }
+
+        /**
+         * Decodes [rawPath], rejects traversal/hidden/absolute segments, resolves symlinks via [File.canonicalFile],
+         * and verifies the canonical target remains strictly inside [libRoot]'s canonical directory and allow-list.
+         */
+        internal fun resolveLibraryFile(
+            libRoot: File?,
+            rawPath: String,
+            requirePdf: Boolean = false,
+        ): Pair<String, File>? {
+            val root = libRoot ?: return null
+            val decoded = decodePercent(rawPath)
+            if (decoded.isEmpty() || decoded.indexOf('\u0000') >= 0) return null
+            val normalized = decoded.replace('\\', '/')
+            if (normalized.startsWith("/")) return null
+            val segments = normalized.split('/')
+            if (segments.any { it == ".." || it == "." || it.startsWith(".") }) return null
+
+            val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return null
+            if (!canonicalRoot.isDirectory) return null
+            val rootPath = canonicalRoot.path
+            val rootPrefix = if (rootPath.endsWith(File.separator)) rootPath else rootPath + File.separator
+
+            val candidate = File(canonicalRoot, normalized)
+            val canonicalFile = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+            val filePath = canonicalFile.path
+            if (!filePath.startsWith(rootPrefix)) return null
+
+            val canonicalRel = filePath.substring(rootPrefix.length).replace(File.separatorChar, '/')
+            if (canonicalRel.isEmpty()) return null
+            val canonicalSegments = canonicalRel.split('/')
+            if (canonicalSegments.any { it.isEmpty() || it == ".." || it == "." || it.startsWith(".") }) return null
+            if (!isAllowed(canonicalRel)) return null
+            if (requirePdf && !canonicalRel.lowercase().endsWith(".pdf")) return null
+            if (!canonicalFile.isFile) return null
+            return canonicalRel to canonicalFile
+        }
     }
 
     private fun asset(path: String): ByteArray? = runCatching {
@@ -126,24 +208,22 @@ class WebRoutes(
 
         // Reading pages and PDFs
         if (p == "/api/pdfpage") {
-            val rel = decode(query["path"] ?: "")
+            val resolved = resolveLibraryFile(library.lib, query["path"] ?: "", requirePdf = true)
+                ?: return WebResponse(404, "text/plain")
             val page = (query["n"] ?: "1").toIntOrNull() ?: 1
-            val file = library.lib?.resolve(rel)
-            val png = file?.let { PdfPages.render(it, page - 1) }
+            val png = PdfPages.render(resolved.second, page - 1)
             return if (png == null) WebResponse(404, "text/plain") else WebResponse(200, "image/png", png)
         }
 
         // Library files
-        val rel = decode(p.removePrefix("/"))
-        if (rel.isNotEmpty() && isAllowed(rel)) {
-            val file = library.lib?.resolve(rel)
-            if (file != null && file.isFile) {
-                if (rel.lowercase().endsWith(".pdf")) return pdfViewer(rel, file)
-                val bytes = runCatching { file.readBytes() }.getOrNull() ?: return WebResponse(404)
-                val headers = if (rel.lowercase().endsWith(".html") || rel.lowercase().endsWith(".htm"))
-                    mapOf("Content-Security-Policy" to "sandbox; default-src 'none'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self' data:") else emptyMap()
-                return WebResponse(200, Mime.of(rel), bytes, headers)
-            }
+        val resolved = resolveLibraryFile(library.lib, p.removePrefix("/"))
+        if (resolved != null) {
+            val (rel, file) = resolved
+            if (rel.lowercase().endsWith(".pdf")) return pdfViewer(rel, file)
+            val bytes = runCatching { file.readBytes() }.getOrNull() ?: return WebResponse(404)
+            val headers = if (isActiveWebFile(rel))
+                mapOf("Content-Security-Policy" to "sandbox; default-src 'none'; script-src 'none'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; font-src 'self' data:") else emptyMap()
+            return WebResponse(200, Mime.of(rel), bytes, headers)
         }
         if (p.startsWith("/zim/")) {
             val rest = p.removePrefix("/zim/")
@@ -168,13 +248,6 @@ class WebRoutes(
 
     private fun decode(s: String): String = runCatching { URLDecoder.decode(s, "UTF-8") }.getOrDefault(s)
 
-    private fun isAllowed(rel: String): Boolean {
-        if (rel == "reader.css") return true
-        if (rel.lowercase().endsWith(".zim")) return false
-        val prefixes = listOf("documents/", "pages/", "videos/", "videos-external/", "transcripts/", "metadata/videos/", "courses/", "collections/", "assets/")
-        return prefixes.any { rel.startsWith(it) } || rel.startsWith("library-data/")
-    }
-
     private fun pdfViewer(rel: String, file: File): WebResponse {
         val pages = PdfPages.pageCount(file)
         val title = rel.substringAfterLast('/')
@@ -184,7 +257,7 @@ class WebRoutes(
         return WebResponse(200, "text/html; charset=utf-8", html.toByteArray())
     }
 
-    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
     private fun esc(s: String): String = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
     private fun librarySummary(): Rec {

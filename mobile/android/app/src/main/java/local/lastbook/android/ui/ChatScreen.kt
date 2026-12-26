@@ -70,6 +70,7 @@ import local.lastbook.android.data.Services
 import local.lastbook.core.obj
 import local.lastbook.core.truthy
 import local.lastbook.core.s
+import local.lastbook.core.str
 
 private val starters = listOf(
     "The tap water is off. How do I make water safe to drink?",
@@ -139,12 +140,19 @@ fun ChatScreen(onOpenVideo: (String, Double?) -> Unit, onOpenDoc: (String, Int?)
                             Text("Answers from the manuals and videos on this phone, with the exact page or moment for each point.",
                                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (!sources.truthy("online")) {
+                                val local = sources.obj("local")
+                                val unsupported = local?.s("state") == "unsupported"
                                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                                     Column(Modifier.padding(12.dp)) {
                                         Text("Library pages only", fontWeight = FontWeight.SemiBold)
-                                        Text("No local AI is running, so a question shows the library pages that match it.",
-                                            style = MaterialTheme.typography.bodySmall)
-                                        TextButton(onClick = onManage) { Text("Install local AI") }
+                                        Text(
+                                            local?.str("message")?.takeIf { it.isNotEmpty() }
+                                                ?: "No local AI is running, so a question shows the library pages that match it.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                        )
+                                        if (!unsupported) {
+                                            TextButton(onClick = onManage) { Text("Install local AI") }
+                                        }
                                     }
                                 }
                             }

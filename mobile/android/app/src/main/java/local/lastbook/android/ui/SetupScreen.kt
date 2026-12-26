@@ -1,14 +1,14 @@
 package local.lastbook.android.ui
 
 import android.Manifest
-import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,24 +20,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,38 +44,36 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import local.lastbook.android.install.InstallService
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import local.lastbook.android.install.InstallController
+import local.lastbook.android.install.InstallPhase
+import local.lastbook.android.install.InstallRequest
 import local.lastbook.core.LastbookCore
 import local.lastbook.core.Library
+import local.lastbook.core.ai.LocalAiSupport
 import local.lastbook.core.install.CatalogEntry
+import local.lastbook.core.install.InstallJob
 import local.lastbook.core.install.InstallProgress
 import local.lastbook.core.install.ItemState
 import local.lastbook.core.install.Plan
 import local.lastbook.core.install.PlanItem
-import org.json.JSONObject
 import java.io.File
 
 private fun bytes(n: Long): String = android.text.format.Formatter.formatFileSize(
@@ -93,12 +84,14 @@ private fun bytes(n: Long): String = android.text.format.Formatter.formatFileSiz
 @Composable
 fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val catalog = LastbookCore.installCatalog
     val packs = remember { catalog.packs }
+    val aiCpuSupport = remember { LocalAiSupport.current() }
+    val installState by InstallController.state.collectAsState()
+
     var packId by remember { mutableStateOf(packs.firstOrNull { it.id == "small" }?.id ?: packs.firstOrNull()?.id ?: "small") }
     var stateId by remember { mutableStateOf<String?>(null) }
-    var wantAI by remember { mutableStateOf(LastbookCore.chat.aiEnabled()) }
+    var wantAI by remember { mutableStateOf(aiCpuSupport.supported && LastbookCore.chat.aiEnabled()) }
     val totalRam = remember {
         runCatching { File("/proc/meminfo").readLines().first { it.startsWith("MemTotal:") }.split(Regex("\\s+"))[1].toLong() * 1024 }
             .getOrDefault(8L * 1024 * 1024 * 1024)
@@ -107,17 +100,20 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     var modelId by remember { mutableStateOf(best?.id) }
     var customUri by remember { mutableStateOf<Uri?>(null) }
     var customName by remember { mutableStateOf<String?>(null) }
+    var customNeedsReselect by remember { mutableStateOf(false) }
     var showStatePicker by remember { mutableStateOf(false) }
     var showModelMenu by remember { mutableStateOf(false) }
     var targetRoot by remember { mutableStateOf(LastbookCore.library.root ?: LastbookCore.paths.root) }
-    var modelsVersion by remember { mutableStateOf(0) }
-    var plan by remember { mutableStateOf<Plan?>(null) }
-    var running by remember { mutableStateOf(false) }
-    var paused by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<InstallProgress?>(null) }
+    var modelsVersion by remember { mutableIntStateOf(0) }
+    var jobVersion by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
-    var done by remember { mutableStateOf(false) }
-    var hasPending by remember { mutableStateOf(LastbookCore.paths.hasPendingFirstInstall()) }
+
+    val pendingJob = remember(jobVersion, installState.phase) {
+        InstallJob.read(LastbookCore.paths.installJobFile)
+    }
+    val hasPendingFirst = remember(jobVersion, installState.phase) {
+        LastbookCore.paths.hasPendingFirstInstall()
+    }
 
     val maps = remember { catalog.maps.sortedBy { it.title } }
     val stateTitle = maps.firstOrNull { it.id == stateId }?.title ?: "Choose your state"
@@ -125,98 +121,138 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
     val notifyPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
             customUri = uri
-            customName = queryName(context, uri) ?: "custom-model.gguf"
+            customName = InstallJob.safeCustomModelName(queryName(context, uri))
             modelId = null
+            customNeedsReselect = false
+            error = null
         }
     }
 
-    fun buildPlan(): Plan {
-        val p = LastbookCore.installer.plan(packId, stateId, wantAI, if (customUri != null) null else modelId, targetRoot = targetRoot)
-        plan = p
-        return p
-    }
+    fun startInstall(
+        usePackId: String = packId,
+        useStateId: String? = stateId,
+        useWantAI: Boolean = wantAI && aiCpuSupport.supported,
+        useModelId: String? = modelId,
+        useCustomUri: Uri? = customUri,
+        useCustomName: String? = customName,
+        useTargetRoot: File = targetRoot,
+        useNeedsReselect: Boolean = customNeedsReselect,
+    ) {
+        error = null
+        if (useStateId == null) {
+            error = "Choose your state first."
+            return
+        }
+        val effectiveAI = useWantAI && aiCpuSupport.supported
+        val customAlreadyInstalled = effectiveAI && useCustomName != null &&
+            InstallJob.isCustomModelInstalled(useTargetRoot, useCustomName)
+        if (effectiveAI && useNeedsReselect && useCustomUri == null && !customAlreadyInstalled) {
+            error = "Select ${useCustomName ?: "your custom GGUF file"} again before resuming, or choose another AI option."
+            return
+        }
+        if (effectiveAI && useCustomUri != null && !customAlreadyInstalled && !isUriReadable(context, useCustomUri)) {
+            customUri = null
+            customNeedsReselect = true
+            error = "Could not reopen ${useCustomName ?: "your custom GGUF file"}. Please select it again before resuming."
+            return
+        }
 
-    fun startInstall() {
-        error = null; done = false; paused = false
-        val p = buildPlan()
-        val destRoot = p.targetRoot ?: targetRoot
-        if (stateId == null) { error = "Choose your state first."; return }
-        if (!p.fits) { error = "There is not enough room: this needs ${bytes(p.peakBytes)} free and there is ${bytes(p.freeBytes)}."; return }
-        running = true
-        LastbookCore.chat.setAiEnabled(wantAI)
-        if (wantAI) LastbookCore.chat.setSelectedModel(selectedModelFile(modelId, customName))
-        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        val p = LastbookCore.installer.plan(
+            usePackId,
+            useStateId,
+            effectiveAI,
+            if (useCustomUri != null || customAlreadyInstalled) null else useModelId,
+            targetRoot = useTargetRoot,
+        )
+        val destRoot = p.targetRoot ?: useTargetRoot
+        if (!p.fits) {
+            error = "There is not enough room: this needs ${bytes(p.peakBytes)} free and there is ${bytes(p.freeBytes)}."
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
             notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        InstallService.start(context)
-        LastbookCore.paths.installJobFile.writeText(JSONObject(mapOf(
-            "pack" to packId, "state" to stateId, "model" to (modelId ?: ""), "ai" to wantAI,
-            "target" to destRoot.absolutePath, "firstInstall" to !manage
-        )).toString())
-        scope.launch {
-            try {
-                LastbookCore.installer.run(p, { pr ->
-                    progress = pr
-                    if (paused) throw kotlinx.coroutines.CancellationException("paused")
-                }, isCancelled = { paused })
-                if (customUri != null) {
-                    withContext(Dispatchers.IO) { copyCustomModel(context, customUri!!, customName!!, destRoot) }
-                    if (Library.looksLikeLibrary(destRoot)) LastbookCore.paths.root = destRoot
-                }
-                LastbookCore.paths.installJobFile.delete()
-                hasPending = false
-                LastbookCore.reloadLibrary()
-                InstallService.stop(context)
-                running = false; done = true
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                running = false
-                InstallService.stop(context)
-                if (!paused) error = "Install cancelled."
-            } catch (e: Exception) {
-                running = false
-                InstallService.stop(context)
-                error = e.message ?: "Install failed."
-            }
-        }
+        val request = InstallRequest(
+            packId = usePackId,
+            stateId = useStateId,
+            wantAI = effectiveAI,
+            modelId = if (useCustomUri != null || customAlreadyInstalled) null else useModelId,
+            customUri = if (effectiveAI && !customAlreadyInstalled) useCustomUri else null,
+            customName = if (effectiveAI) useCustomName else null,
+            targetRoot = destRoot,
+            firstInstall = !manage,
+        )
+        InstallController.start(context, request, p)
     }
 
-    BackHandler(enabled = manage && !running && progress == null) { onDone() }
+    BackHandler(enabled = manage && installState.phase == InstallPhase.IDLE) { onDone() }
 
-    if (running || (progress != null && !done)) {
+    if (installState.phase == InstallPhase.RUNNING ||
+        installState.phase == InstallPhase.PAUSED ||
+        installState.phase == InstallPhase.FAILED
+    ) {
         ProgressScreen(
-            plan = plan, progress = progress, paused = paused,
-            onPause = { paused = true },
-            onResume = { paused = false; error = null; val p = buildPlan(); val destRoot = p.targetRoot ?: targetRoot; running = true; InstallService.start(context); scope.launch {
-                try {
-                    LastbookCore.installer.run(p, { progress = it; if (paused) throw kotlinx.coroutines.CancellationException("paused") }, isCancelled = { paused })
-                    if (customUri != null) {
-                        withContext(Dispatchers.IO) { copyCustomModel(context, customUri!!, customName!!, destRoot) }
-                        if (Library.looksLikeLibrary(destRoot)) LastbookCore.paths.root = destRoot
-                    }
-                    LastbookCore.paths.installJobFile.delete(); hasPending = false; LastbookCore.reloadLibrary(); InstallService.stop(context); running = false; done = true
-                } catch (e: kotlinx.coroutines.CancellationException) { running = false; InstallService.stop(context) } catch (e: Exception) { running = false; InstallService.stop(context); error = e.message ?: "Install failed." }
-            } },
-            onCancel = {
-                paused = true
-                running = false
-                progress = null
-                LastbookCore.paths.installJobFile.delete()
-                hasPending = false
-                InstallService.stop(context)
+            plan = installState.plan,
+            progress = installState.progress,
+            paused = installState.phase != InstallPhase.RUNNING,
+            onPause = { InstallController.pause(context) },
+            onResume = {
+                val req = installState.request
+                if (req != null && req.wantAI && req.customUri != null &&
+                    !InstallJob.isCustomModelInstalled(req.targetRoot, req.customName) &&
+                    !isUriReadable(context, req.customUri)
+                ) {
+                    // Permission expired while paused: return to Setup form and ask to re-select the custom GGUF.
+                    packId = req.packId
+                    stateId = req.stateId
+                    wantAI = true
+                    modelId = null
+                    customUri = null
+                    customName = req.customName
+                    customNeedsReselect = true
+                    targetRoot = req.targetRoot
+                    error = "Your custom GGUF file (${req.customName ?: "custom model"}) needs to be selected again before resuming."
+                    InstallController.returnToSetup(context)
+                } else {
+                    InstallController.resume(context)
+                }
             },
-            onDone = onDone,
-            error = error,
+            onCancel = {
+                InstallController.cancel(context)
+                jobVersion++
+            },
+            onDone = {
+                InstallController.acknowledgeDone()
+                onDone()
+            },
+            error = installState.error,
         )
         return
     }
 
-    if (done) {
+    if (installState.phase == InstallPhase.DONE) {
         AlertDialog(
-            onDismissRequest = { onDone() },
+            onDismissRequest = {
+                InstallController.acknowledgeDone()
+                onDone()
+            },
             title = { Text("Lastbook is ready") },
             text = { Text("Your library, map and local AI are installed. Everything works offline from here.") },
-            confirmButton = { Button(onClick = onDone) { Text("Start") } },
+            confirmButton = {
+                Button(onClick = {
+                    InstallController.acknowledgeDone()
+                    onDone()
+                }) { Text("Start") }
+            },
         )
     }
 
@@ -242,20 +278,88 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            if (hasPending && !manage) {
+            if (pendingJob != null && ((!manage && hasPendingFirst) || (manage && pendingJob.firstInstall == false))) {
+                val pendingTarget = pendingJob.targetRoot?.let(::File) ?: targetRoot
+                val pendingCustomInstalled = pendingJob.isCustomModel &&
+                    InstallJob.isCustomModelInstalled(pendingTarget, pendingJob.customModelName)
+                val pendingCustomUri = if (pendingJob.isCustomModel && !pendingCustomInstalled) {
+                    parseReadableUri(context, pendingJob.customModelUri)
+                } else {
+                    null
+                }
+                val pendingNeedsCustomReselect = pendingJob.isCustomModel &&
+                    aiCpuSupport.supported &&
+                    !pendingCustomInstalled &&
+                    pendingCustomUri == null
+
                 Card {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("An install was interrupted", fontWeight = FontWeight.SemiBold)
-                        Text("Your partial download is kept. Resume to carry on from where it stopped.", style = MaterialTheme.typography.bodySmall)
-                        OutlinedButton(onClick = {
-                            runCatching {
-                                val o = JSONObject(LastbookCore.paths.installJobFile.readText())
-                                packId = o.optString("pack", packId); stateId = o.optString("state").takeIf { it.isNotEmpty() }
-                                wantAI = o.optBoolean("ai", true); modelId = o.optString("model").takeIf { it.isNotEmpty() }
-                                o.optString("target").takeIf { it.isNotEmpty() }?.let { targetRoot = File(it) }
+                        if (pendingNeedsCustomReselect) {
+                            Text(
+                                "Your partial download is kept, but your custom GGUF file (${pendingJob.customModelName ?: "custom model"}) needs to be selected again before resuming.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = {
+                                    packId = pendingJob.packId
+                                    stateId = pendingJob.stateId
+                                    wantAI = aiCpuSupport.supported
+                                    modelId = null
+                                    customUri = null
+                                    customName = pendingJob.customModelName
+                                    customNeedsReselect = true
+                                    targetRoot = pendingTarget
+                                    modelPicker.launch(arrayOf("application/octet-stream", "application/x-gguf", "*/*"))
+                                }) { Text("Select GGUF file…") }
+                                OutlinedButton(onClick = {
+                                    packId = pendingJob.packId
+                                    stateId = pendingJob.stateId
+                                    wantAI = false
+                                    modelId = null
+                                    customUri = null
+                                    customName = null
+                                    customNeedsReselect = false
+                                    targetRoot = pendingTarget
+                                    startInstall(
+                                        usePackId = pendingJob.packId,
+                                        useStateId = pendingJob.stateId,
+                                        useWantAI = false,
+                                        useModelId = null,
+                                        useCustomUri = null,
+                                        useCustomName = null,
+                                        useTargetRoot = pendingTarget,
+                                        useNeedsReselect = false,
+                                    )
+                                }) { Text("Resume without AI") }
                             }
-                            startInstall()
-                        }) { Text("Resume install") }
+                        } else {
+                            Text(
+                                "Your partial download is kept. Resume to carry on from where it stopped.",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            OutlinedButton(onClick = {
+                                val nextAI = pendingJob.wantAI && aiCpuSupport.supported
+                                packId = pendingJob.packId
+                                stateId = pendingJob.stateId
+                                wantAI = nextAI
+                                modelId = if (pendingJob.isCustomModel) null else pendingJob.modelId
+                                customUri = if (nextAI) pendingCustomUri else null
+                                customName = if (nextAI && pendingJob.isCustomModel) pendingJob.customModelName else null
+                                customNeedsReselect = false
+                                targetRoot = pendingTarget
+                                startInstall(
+                                    usePackId = pendingJob.packId,
+                                    useStateId = pendingJob.stateId,
+                                    useWantAI = nextAI,
+                                    useModelId = if (pendingJob.isCustomModel) null else pendingJob.modelId,
+                                    useCustomUri = if (nextAI) pendingCustomUri else null,
+                                    useCustomName = if (nextAI && pendingJob.isCustomModel) pendingJob.customModelName else null,
+                                    useTargetRoot = pendingTarget,
+                                    useNeedsReselect = false,
+                                )
+                            }) { Text("Resume install") }
+                        }
                     }
                 }
             }
@@ -294,15 +398,27 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Add local AI", fontWeight = FontWeight.SemiBold)
-                        Text(if (wantAI) "Answers are written on this phone from the library only." else "Without it, Chat shows the library pages that match.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            when {
+                                !aiCpuSupport.supported ->
+                                    "This phone’s processor lacks the ARMv8.2 instructions (FP16 and dot-product) required by the local AI. Chat still shows the library pages that match."
+                                wantAI -> "Answers are written on this phone from the library only."
+                                else -> "Without it, Chat shows the library pages that match."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Switch(checked = wantAI, onCheckedChange = {
-                        wantAI = it
-                        LastbookCore.chat.setAiEnabled(it)
-                    })
+                    Switch(
+                        checked = wantAI && aiCpuSupport.supported,
+                        enabled = aiCpuSupport.supported,
+                        onCheckedChange = {
+                            wantAI = it
+                            LastbookCore.chat.setAiEnabled(it)
+                        },
+                    )
                 }
-                if (wantAI) {
+                if (wantAI && aiCpuSupport.supported) {
                     Box {
                         OutlinedButton(onClick = { showModelMenu = true }, modifier = Modifier.fillMaxWidth()) {
                             Text(modelLabel(catalog, modelId, customName) + " · " + bytes(catalog.model(modelId ?: "")?.downloadBytes ?: 0),
@@ -311,7 +427,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                         }
                         DropdownMenu(expanded = showModelMenu, onDismissRequest = { showModelMenu = false }) {
                             DropdownMenuItem(text = { Text("Auto (best for this phone: ${best?.title ?: "none"})") }, onClick = {
-                                modelId = best?.id; customUri = null; customName = null; showModelMenu = false
+                                modelId = best?.id; customUri = null; customName = null; customNeedsReselect = false; showModelMenu = false
                             })
                             for (m in catalog.models.filter { it.available }) {
                                 val fits = m.memoryBytes < totalRam
@@ -323,7 +439,9 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                                                 style = MaterialTheme.typography.bodySmall)
                                         }
                                     },
-                                    onClick = { modelId = m.id; customUri = null; customName = null; showModelMenu = false },
+                                    onClick = {
+                                        modelId = m.id; customUri = null; customName = null; customNeedsReselect = false; showModelMenu = false
+                                    },
                                 )
                             }
                             DropdownMenuItem(text = { Text("Use my own GGUF file…") }, onClick = {
@@ -342,8 +460,24 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                     }
                     if (customName != null) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Selected: $customName (unverified file you chose)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            TextButton(onClick = { customUri = null; customName = null; modelId = best?.id }) { Text("Remove") }
+                            Text(
+                                if (customNeedsReselect && customUri == null) {
+                                    "Needs re-selection: $customName"
+                                } else {
+                                    "Selected: $customName (unverified file you chose)"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (customNeedsReselect && customUri == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (customNeedsReselect && customUri == null) {
+                                TextButton(onClick = {
+                                    modelPicker.launch(arrayOf("application/octet-stream", "application/x-gguf", "*/*"))
+                                }) { Text("Select") }
+                            }
+                            TextButton(onClick = {
+                                customUri = null; customName = null; customNeedsReselect = false; modelId = best?.id
+                            }) { Text("Remove") }
                         }
                     }
                     val existingModels = remember(targetRoot, modelsVersion) {
@@ -400,7 +534,14 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                 }
             }
 
-            val preview = LastbookCore.installer.plan(packId, stateId, wantAI, if (customUri != null) null else modelId, targetRoot = targetRoot)
+            val effectiveAI = wantAI && aiCpuSupport.supported
+            val preview = LastbookCore.installer.plan(
+                packId,
+                stateId,
+                effectiveAI,
+                if (customUri != null || customName != null) null else modelId,
+                targetRoot = targetRoot,
+            )
             Card {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("What will be installed", fontWeight = FontWeight.SemiBold)
@@ -423,10 +564,14 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
                             }
                         }
                     }
-                    if (customName != null && wantAI) {
+                    if (customName != null && effectiveAI) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("Custom AI ($customName)", modifier = Modifier.weight(1f))
-                            Text("Unverified GGUF", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (customNeedsReselect && customUri == null) "Select again" else "Unverified GGUF",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (customNeedsReselect && customUri == null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                     HorizontalDivider()
@@ -438,7 +583,7 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(
                 onClick = { startInstall() },
-                enabled = stateId != null && (preview.items.any { it.state == ItemState.TO_DOWNLOAD } || (wantAI && customUri != null)),
+                enabled = stateId != null && (preview.items.any { it.state == ItemState.TO_DOWNLOAD } || (effectiveAI && customUri != null)),
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (manage) "Install or update" else "Install") }
             Spacer(Modifier.height(24.dp))
@@ -449,10 +594,6 @@ fun SetupScreen(manage: Boolean = false, onDone: () -> Unit) {
         StatePicker(maps, stateId) { stateId = it; showStatePicker = false }
     }
 }
-
-private fun selectedModelFile(id: String?, custom: String?): String? =
-    if (custom != null) (if (custom.endsWith(".gguf", ignoreCase = true)) custom else "$custom.gguf")
-    else LastbookCore.installCatalog.model(id ?: "")?.files?.firstOrNull()?.name
 
 private fun modelLabel(catalog: local.lastbook.core.install.InstallCatalog, id: String?, custom: String?): String =
     when {
@@ -526,8 +667,11 @@ private fun ProgressScreen(
     Scaffold(topBar = { TopAppBar(title = { Text("Installing Lastbook") }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Text(if (paused) "Paused" else "Downloading and checking", style = MaterialTheme.typography.titleLarge)
-            Text("The download continues while Lastbook is in the background. If the app stops, it carries on from where it stopped.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "Downloads continue in the background while the notification is shown. If Android pauses the background service (including Android 15’s background time limit) or the app stops, reopen Lastbook and tap Resume to continue from your saved progress.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (active != null) {
                 val now = active.overallDone + active.itemDone
                 val fraction = if (active.overallTotal > 0) (now.toFloat() / active.overallTotal).coerceIn(0f, 1f) else 0f
@@ -572,26 +716,19 @@ private fun stateLabel(p: InstallProgress): String = when (p.state) {
     else -> p.message
 }
 
-private fun queryName(context: android.content.Context, uri: Uri): String? = runCatching {
+private fun queryName(context: Context, uri: Uri): String? = runCatching {
     context.contentResolver.query(uri, null, null, null, null)?.use { c ->
         val i = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
         if (i >= 0 && c.moveToFirst()) c.getString(i) else null
     }
 }.getOrNull()
 
-private fun copyCustomModel(context: android.content.Context, uri: Uri, name: String, targetRoot: File) {
-    val dir = targetRoot.resolve("models").apply { mkdirs() }
-    val safeName = if (name.endsWith(".gguf", ignoreCase = true)) name else "$name.gguf"
-    val dst = File(dir, safeName)
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        val header = ByteArray(4)
-        val n = input.read(header)
-        if (n < 4 || String(header, Charsets.US_ASCII) != "GGUF") {
-            throw IllegalStateException("That file is not a GGUF model (missing GGUF header).")
-        }
-        dst.outputStream().use { out ->
-            out.write(header, 0, 4)
-            input.copyTo(out)
-        }
-    } ?: throw IllegalStateException("Could not open the selected model file.")
+private fun parseReadableUri(context: Context, uriString: String?): Uri? {
+    if (uriString.isNullOrBlank()) return null
+    val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+    return uri.takeIf { isUriReadable(context, it) }
 }
+
+private fun isUriReadable(context: Context, uri: Uri): Boolean = runCatching {
+    context.contentResolver.openInputStream(uri)?.use { it.read() >= 0 } == true
+}.getOrDefault(false)

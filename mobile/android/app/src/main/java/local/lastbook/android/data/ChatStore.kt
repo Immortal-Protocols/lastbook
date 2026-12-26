@@ -219,14 +219,18 @@ class ChatStore(private val context: Context) {
                     .mapIndexed { i, r -> r + mapOf("key" to "S${i + 1}") }
                 val sources = sourceRecs.map { ChatSource.from(it) }
                 val can = withContext(Dispatchers.IO) { LastbookCore.chat.canGenerate() }
+                val unavailable = withContext(Dispatchers.IO) { LastbookCore.chat.unavailableReason() }
                 withContext(Dispatchers.Main) {
                     status = st
                     reply.fallback = sources
                     if (!can) {
                         reply.running = false
                         reply.phase = null
-                        reply.error = if (sources.isEmpty()) "The library has nothing on this question. Try fewer or different words."
-                        else "No written answer: the local AI is not installed, so these library pages match your question."
+                        reply.error = when {
+                            sources.isEmpty() -> "The library has nothing on this question. Try fewer or different words."
+                            unavailable != null -> unavailable
+                            else -> "No written answer: the local AI is not installed, so these library pages match your question."
+                        }
                         persist(); revision++
                     } else {
                         reply.phase = "writing"; revision++

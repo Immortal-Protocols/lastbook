@@ -4,6 +4,8 @@ import android.database.sqlite.SQLiteDatabase
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import local.lastbook.core.ai.CpuSupport
+import local.lastbook.core.ai.LocalAiSupport
 import local.lastbook.core.ai.LocalLlama
 
 /**
@@ -222,7 +224,21 @@ class ChatEngine(
         }.getOrNull()
     }
 
+    fun aiCpuSupport(): CpuSupport = LocalAiSupport.current()
+
     fun status(): Rec {
+        val cpu = aiCpuSupport()
+        if (!cpu.supported) {
+            return mapOf(
+                "online" to false,
+                "local" to mapOf(
+                    "state" to "unsupported",
+                    "phase" to "unavailable",
+                    "message" to (cpu.reason ?: "Local AI is not supported on this phone's processor."),
+                    "file" to "",
+                ),
+            )
+        }
         val model = localModelFile()
         val state = if (model == null) "absent" else "stopped"
         return mapOf(
@@ -237,7 +253,10 @@ class ChatEngine(
         )
     }
 
-    fun canGenerate(): Boolean = localModelFile() != null
+    fun canGenerate(): Boolean = aiCpuSupport().supported && localModelFile() != null
+
+    /** Reason local AI cannot start before generation (e.g. unsupported CPU), if any. */
+    fun unavailableReason(): String? = aiCpuSupport().takeIf { !it.supported }?.reason
 
     /** Reason the last local AI startup/generation failed (e.g. model exceeds phone RAM), if known. */
     fun lastError(): String? = llama.lastError()

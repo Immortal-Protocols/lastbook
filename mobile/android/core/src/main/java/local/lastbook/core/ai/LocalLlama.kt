@@ -21,6 +21,7 @@ internal data class FitDecision(
 internal class LocalLlama(
     private val runtime: LlamaRuntime = NativeLlamaRuntime,
     private val fileSize: (String) -> Long = { File(it).length() },
+    private val cpuSupport: () -> CpuSupport = { LocalAiSupport.current() },
 ) {
     private val handle = AtomicLong(0L)
     @Volatile private var loadedPath: String? = null
@@ -33,12 +34,17 @@ internal class LocalLlama(
 
     fun lastError(): String? = lastFailure
 
-    /** Returns null when another answer is already running, the model does not fit RAM, or the runtime cannot load/write. */
+    /** Returns null when another answer is already running, the CPU/RAM cannot run the model, or the runtime cannot load/write. */
     fun generate(path: String, texts: Array<String>, special: BooleanArray, maxTokens: Int,
                  temp: Float, topK: Int, topP: Float): String? {
         if (!genLock.tryLock()) return null
         return try {
             lastFailure = null
+            val cpu = cpuSupport()
+            if (!cpu.supported) {
+                lastFailure = cpu.reason
+                return null
+            }
             var h = handle.get()
             if (h == 0L || loadedPath != path) {
                 if (h != 0L && handle.compareAndSet(h, 0L)) free(h)

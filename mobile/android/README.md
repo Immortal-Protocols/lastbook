@@ -17,7 +17,7 @@ Licence: MIT, like the rest of this repository (see [`/LICENSE`](../../LICENSE))
   2. Choose a library size (`Small / Medium / All`), with download, installed, and peak space shown and sizes that cannot fit disabled with an explanation.
   3. Toggle local AI (auto-selects the best tier for the phone's RAM: Gemma 4 E2B on 8 GB phones, Gemma 4 12B on 12–16 GB phones, Gemma 4 26B on 24+ GB devices, or pick a custom `.gguf` file with GGUF magic validation).
   4. Choose storage location (external app storage or internal app storage).
-  5. Foreground service (`InstallService`) runs `downloading → checking → unpacking → finishing` with Pause, Resume, Cancel, SHA-256 verification, and automatic recovery if interrupted (`install-job.json`).
+  5. Foreground `dataSync` service (`InstallService`) runs `downloading → checking → unpacking → finishing` outside the activity lifecycle with live notification progress, Pause, Resume, Cancel, SHA-256 verification, Android 15 `onTimeout` handling, and saved resume metadata (`install-job.json`, including custom GGUF selection).
 
 ## Build and test
 
@@ -48,5 +48,6 @@ Run connected Compose UI tests on a device:
 
 ## Notes
 
-- The native AI library is compiled with `-O3` even in debug builds. A debug (`-O0`) llama.cpp is more than an order of magnitude slower; with `-O3`, Gemma 4 E2B answers a typical question in about 20 seconds on the Moto G Power 2026 (8 GB).
+- The native AI library (`liblastbook_llm.so`) is compiled with `-O3 -march=armv8.2-a+dotprod+fp16` even in debug builds. A debug (`-O0`) llama.cpp is more than an order of magnitude slower; with `-O3`, Gemma 4 E2B answers a typical question in about 20 seconds on the Moto G Power 2026 (8 GB).
+- **Local AI CPU baseline:** Local AI targets `arm64-v8a` devices with ARMv8.2-A FP16 and dot-product support (`asimddp`, `fphp`, `asimdhp`, `atomics`, `crc32`, `asimdrdm`). Before loading `liblastbook_llm.so`, `LocalAiSupport` checks `/proc/cpuinfo` and ABI support so older ARMv8.0/8.1 phones fail gracefully (keeping full library search, reading, videos, and maps working without crashing).
 - Connected UI tests uninstall and reinstall the app when they finish. If you keep a seeded library in app storage, back it up or re-push it after `connectedDebugAndroidTest`.

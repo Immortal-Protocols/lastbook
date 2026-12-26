@@ -243,7 +243,7 @@ struct Cue: Identifiable { let id: Int; let t: Double?; let text: String }
             }
             let saved = VideoProgress.shared.all[vid]
             if let s = startAt, s > 0 { await p.seek(to: CMTime(seconds: s, preferredTimescale: 600)) }
-            else if let e = saved, e.t > 15, d.d("duration") <= 0 || e.t < d.d("duration") - 20 { resumeAt = e.t }
+            else if let e = saved, VideoResume.canResume(at: e.t, duration: d.d("duration")) { resumeAt = e.t }
             player = p
         } else {
             error = "This video’s file isn’t on this iPad. The transcript still works."

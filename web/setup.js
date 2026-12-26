@@ -168,24 +168,35 @@
   const FREE_ON = { 'this disk': 'ThisDisk', 'this computer': 'ThisComputer', 'this Mac': 'ThisMac' };
   const freeOn = (d, prefix) => { const name = diskName(d), own = FREE_ON[name]; return own ? i18n(prefix + own) : i18n(prefix, { disk: name }) };
 
-  function plan() {   // what the current choice adds: bytes to download, space it needs (download + unpacked + 2 GB, as the engine counts)
+  function plan() {   // what the current choice adds: bytes to download, space it needs (download + unpacked + 2 GB, as the engine counts).
+    // archive: that space counts a zip still to download, kept while it is unpacked. A zip already here is not added, and the model file is not a zip.
     const c = cur() || {};
-    let dl = 0, need = 0;
+    let dl = 0, need = 0, archive = false;
     const p = packById(choice.pack);
     if (packNeedsInstall(p)) {
       const got = foundFor('pack', p.id);
       if (!got) dl += packDl(p);
       need += (got ? 0 : packDl(p)) + (p.installed_bytes || 0);
+      if (!got && packDl(p)) archive = true;
       if (p.id === c.pack) need += c.map_bytes || 0;
     }
     const m = model();
     if (choice.ai && m && !c.model && aiFits()) { const got = foundFor('model'); if (!got) { dl += m.size || 0; need += m.size || 0 } else need += m.size || 0 }
     const mp = mapAdds();
-    if (mp) { const got = foundFor('map', mp.id); if (!got) dl += packDl(mp); need += (got ? 0 : packDl(mp)) + (mp.installed_bytes || 0) }
+    if (mp) {
+      const got = foundFor('map', mp.id);
+      if (!got) dl += packDl(mp);
+      need += (got ? 0 : packDl(mp)) + (mp.installed_bytes || 0);
+      if (!got && packDl(mp)) archive = true;
+    }
     const a = addressAdds();
-    if (a) { dl += packDl(a); need += packDl(a) + (a.installed_bytes || 0) }
+    if (a) {
+      dl += packDl(a);
+      need += packDl(a) + (a.installed_bytes || 0);
+      if (packDl(a)) archive = true;
+    }
     if (need) need += 2 * 1000 ** 3;
-    return { dl, need };
+    return { dl, need, archive };
   }
 
   async function load(bg) {
@@ -369,12 +380,13 @@
     $('#mapSel').onchange = e => { choice.map = e.target.value; shortfall = null; mapSection(); summary(); $('#mapSel').focus() };
   }
   function summary() {
-    const { dl, need } = plan(), d = diskFor(folder), free = d ? d.free_bytes : null;
+    const { dl, need, archive } = plan(), d = diskFor(folder), free = d ? d.free_bytes : null;
     const short = shortfall || (need && free != null && free < need ? { need_bytes: need, free_bytes: free } : null);
     const pct = need && free ? Math.min(100, need / free * 100) : short ? 100 : 0;
     const c = cur();
     $('#sum').innerHTML = need ? `
-      <div class="s-nums"><span><small${i18n('setup.download')}>Download</small><b${dl ? '' : i18n('setup.none')}>${dl ? size(dl) : 'None'}</b></span><span><small${i18n('setup.spaceNeeded')}>Space needed</small><b>${size(short ? short.need_bytes : need)}</b></span><span><small${freeOn(d, 'setup.sumFreeOn')}>Free on ${esc(diskName(d))}</small><b${short || free != null ? '' : i18n('setup.checkedAtStart')}>${short ? size(short.free_bytes) : free != null ? size(free) : 'Checked at start'}</b></span></div>
+      <div class="s-nums"><span><small${i18n('setup.download')}>Download</small><b${dl ? '' : i18n('setup.none')}>${dl ? size(dl) : 'None'}</b></span><span><small class="s-install"${i18n('setup.spaceNeeded')}>Space needed during installation</small><b>${size(short ? short.need_bytes : need)}</b></span><span><small${freeOn(d, 'setup.sumFreeOn')}>Free on ${esc(diskName(d))}</small><b${short || free != null ? '' : i18n('setup.checkedAtStart')}>${short ? size(short.free_bytes) : free != null ? size(free) : 'Checked at start'}</b></span></div>
+      ${archive ? `<p class="s-hint"${i18n('setup.spaceIncludesArchive')}>Includes the temporary archive.</p>` : ''}
       ${free == null && !short ? '' : `<div class="s-meter${short ? ' bad' : ''}" role="img" aria-label="Uses ${Math.round(pct)} percent of the free space"><i style="width:${pct}%"></i></div>`}
       ${short ? `<p class="s-short">${ico('warn')}<span>Not enough room: this needs ${size(short.need_bytes)}, and ${esc(diskName(d))} has ${size(short.free_bytes)} free. Pick a smaller library or another folder.</span></p>` : ''}
       ${folderRow()}`

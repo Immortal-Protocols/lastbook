@@ -267,7 +267,8 @@ struct Cue: Identifiable { let id: Int; let t: Double?; let text: String }
 
     func save() {
         guard let d = doc, currentTime > 3 else { return }
-        let dur = d.d("duration") > 0 ? d.d("duration") : (player?.currentItem?.duration.seconds.isFinite == true ? player!.currentItem!.duration.seconds : 0)
+        let dur = VideoResume.lengthToSave(catalog: d.d("duration"), player: player?.currentItem?.duration.seconds,
+                                           previous: VideoProgress.shared.all[id]?.d)
         VideoProgress.shared.save(id, .init(t: currentTime, d: dur, title: d.s("title"), publisher: d.s("publisher"), thumb: d.str("thumb"), updated: Date()))
     }
 

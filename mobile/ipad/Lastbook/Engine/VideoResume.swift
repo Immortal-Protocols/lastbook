@@ -29,6 +29,12 @@ enum VideoResume {
         return s
     }
 
+    /// The length to save with a place: the catalog's, else the player's, else the one saved before. The player is gone
+    /// once a video has failed, and that must not erase a length already known. 0 when there is none.
+    static func lengthToSave(catalog c: Double?, player p: Double?, previous: Double?) -> Double {
+        duration(catalog: c, saved: duration(catalog: p, saved: duration(catalog: previous, saved: 0)))
+    }
+
     /// Whether to offer this video's saved place again. Continue watching and the watch page's Resume offer both ask this,
     /// so they always agree. `catalog` gives a video's catalog length (nil when the open library doesn't list it); tests
     /// pass their own.

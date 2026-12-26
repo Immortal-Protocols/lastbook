@@ -122,6 +122,26 @@ for (c, t, s, want, what) in calls {
     check("offers saved place: \(what)", got == want, "got \(got), want \(want)")
 }
 
+// ------------------------------------------------------------------ the length to save with a place ----
+// (catalog, player, saved before, expected, what)
+let saveRules: [(Double?, Double?, Double?, Double, String)] = [
+    (600, 590, 500, 600, "the catalog's length comes first"),
+    (0, 590, 500, 590, "no catalog length: the player's"),
+    (nil, 590, nil, 590, "the first save takes the player's"),
+    (0, nil, 500, 500, "the player is gone (the video failed): the length saved before is kept"),
+    (0, .nan, 500, 500, "the player doesn't know yet: the length saved before is kept"),
+    (0, .infinity, 500, 500, "an infinite player length: the length saved before is kept"),
+    (0, 0, 500, 500, "a player length of 0: the length saved before is kept"),
+    (600, nil, 500, 600, "the player is gone: the catalog's length still comes first"),
+    (0, nil, nil, 0, "no length anywhere"),
+    (0, nil, .nan, 0, "a saved length that is not a number is not kept"),
+    (0, nil, -5, 0, "a negative saved length is not kept"),
+]
+for (c, p, previous, want, what) in saveRules {
+    let got = VideoResume.lengthToSave(catalog: c, player: p, previous: previous)
+    check("lengthToSave: \(what)", got == want, "got \(got), want \(want)")
+}
+
 // ------------------------------------------------------------------ held, with a given check ----
 let some: Set<String> = ["b", "d"]
 check("held keeps order and drops what the check refuses", VideoResume.held(["d", "a", "b", "c"], holds: some.contains) == ["d", "b"])

@@ -152,6 +152,16 @@ def _index_info(path):
     return _INFO[key]
 
 
+def _credit(path):
+    """The source a result from this index shows: the index's own meta source, or 'Overture Maps' when it records none
+    (older indexes), records non-text or blank metadata (treated as missing), or records an Overture release (the
+    published US state indexes), so US results read as before."""
+    recorded = _index_info(path)[1]
+    if not isinstance(recorded, str) or not recorded.strip():
+        return 'Overture Maps'
+    return 'Overture Maps' if recorded.startswith('Overture Maps') else recorded
+
+
 def street_forms(street):
     words = street.split()
     forms = [street, ' '.join(TO_DIGITS.get(word, word) for word in words),
@@ -339,7 +349,7 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
     try:
         for path in paths:
             try:
-                connections.append(sqlite3.connect(ro_uri(path), uri=True))
+                connections.append((sqlite3.connect(ro_uri(path), uri=True), _credit(path)))
             except sqlite3.Error:
                 continue
         for count in range(len(words), 0 if town else len(words) - 1, -1):
@@ -371,7 +381,7 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                     parameters.append(limit * 3)
                 plain_city = ' '.join(plain[count:])   # normalize() maps word for word, so the split lines up
                 match = str.__eq__ if town == 'whole' else str.startswith   # 'whole': a state's name read as a town of just that name
-                for connection in connections:
+                for connection, source in connections:
                     # Rows the city check drops must not use up the limit, so read on until enough pass it.
                     kept = 0
                     try:
@@ -379,7 +389,7 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                             stored = row[2] or ''
                             if city and not (match(normalize(stored), city) or match(stored.lower(), plain_city)):
                                 continue
-                            rows.append(row)
+                            rows.append((*row, source))
                             kept += 1
                             if kept == limit * 3:
                                 break
@@ -387,7 +397,7 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                         continue
             if rows:
                 results, seen = [], set()
-                for num, name, city_name, state_code, zip_code, lat, lon, normalized in sorted(rows, key=_rank(near)):
+                for num, name, city_name, state_code, zip_code, lat, lon, normalized, source in sorted(rows, key=_rank(near)):
                     key = (num, normalized, lat, lon)
                     if key in seen:
                         continue
@@ -395,12 +405,12 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                     results.append({
                         'name': f'{num} {name}', 'kind': 'Street address',
                         'detail': ', '.join(part for part in (city_name, state_code, zip_code) if part),
-                        'lat': lat, 'lon': lon, 'source': 'Overture Maps', 'onMap': True,
+                        'lat': lat, 'lon': lon, 'source': source, 'onMap': True,
                     })
                     if len(results) == limit:
                         break
                 return results
         return []
     finally:
-        for connection in connections:
+        for connection, _ in connections:
             connection.close()

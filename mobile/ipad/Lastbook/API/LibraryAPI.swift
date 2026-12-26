@@ -697,7 +697,8 @@ func readText(_ u: URL) -> String? {
 /// html.unescape for what captions carry: named basics and numeric references.
 func htmlUnescape(_ s: String) -> String {
     guard s.contains("&") else { return s }
-    let named = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{A0}", "#39": "'"]
+    let named = ["amp": "&", "lt": "<", "gt": ">", "quot": "\"", "apos": "'", "nbsp": "\u{A0}",
+                 "lrm": "\u{200E}", "rlm": "\u{200F}", "#39": "'"]
     let rx = Rx.re(#"&(#[0-9]+|#[xX][0-9a-fA-F]+|[A-Za-z]+);"#)
     var out = "", last = s.startIndex
     for m in rx.matches(in: s, range: NSRange(s.startIndex..., in: s)) {

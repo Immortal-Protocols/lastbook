@@ -659,7 +659,43 @@ BANDAGE_STAYS_PUT = {
     'trapped': ['comms', 'signal'], 'sling': ['hurt', 'bone'], 'twisted ankle': ['hurt', 'bone'],
     'signal for help': ['comms', 'signal'], 'lost in the woods': ['comms', 'signal'],
 }
-TOPS = sorted({*TOPS, *GUIDE_ONLY_FIXED, *BREATHING_STILL_FIRST, *BANDAGE_STAYS_PUT})
+# #592 group: the rehydration drink. "rehydration" reached the hurt guide and stopped there, so a person looking
+# for the drink was shown seventeen choices and had to guess. Worse, the two ways people actually ask for it went
+# somewhere else entirely: "home rehydration drink" opened the WILDFIRE choice and "make a rehydration drink"
+# opened the energy guide, both on 1.1.27.
+#
+# The word comes from this choice's own cited readings, not from me: Hesperian "Make a home rehydration drink"
+# (med-8bd4770a63b99cc6 p22) and "Diarrhea in children: drinks, food, no plug medicines" (med-d9ac20e4a9829e89
+# p8), whose note is about "how much rehydration drink to give small children".
+#
+# NOT added: "ORS". No cited reading on this choice uses it -- the Hesperian recipe is salt and sugar -- so it is
+# left reaching the guide alone, and pinned below saying so. "oral rehydration salts" works anyway, through the
+# phrase plus "oral" in the context list.
+#
+# Phrases with an "unless" list, never hint words, so naming any breathing word switches them off.
+REHYDRATION = {
+    'rehydration': ['hurt', 'diarrhea'], 'rehydrate': ['hurt', 'diarrhea'],
+    'rehydrating': ['hurt', 'diarrhea'], 'rehydration drink': ['hurt', 'diarrhea'],
+    'rehydration salts': ['hurt', 'diarrhea'], 'oral rehydration salts': ['hurt', 'diarrhea'],
+    'home rehydration drink': ['hurt', 'diarrhea'], 'make a rehydration drink': ['hurt', 'diarrhea'],
+}
+REHYDRATION_UNDISTURBED = {
+    # No cited reading uses it, so it stays where 1.1.27 leaves it: the guide, and no choice.
+    'ors': ['hurt', None],
+    # The urgent controls, in both wordings. "not breathing" scores 2.5 on the breathing choice and "unable to
+    # breathe" only 1.5, so the weak one is what a new word can tie and beat. These are phrases with an "unless"
+    # list, so neither moves.
+    'rehydration and not breathing': ['hurt', 'breathing'],
+    'rehydration and unable to breathe': ['hurt', 'breathing'],
+    # Unrelated queries, including the words I put in the context list. Measured on 1.1.27, not assumed: my first
+    # draft of this table guessed at them and the test caught every guess, which is the point of pinning them.
+    'diarrhea': ['hurt', 'diarrhea'], 'vomiting': ['hurt', 'shock'], 'dehydrated': ['hurt', 'diarrhea'],
+    'drink': ['water', None], 'salt': ['water', None], 'sugar': ['health', None], 'baby': ['hurt', 'diarrhea'],
+}
+# "oral" and "recipe" find nothing at all on 1.1.27 and must keep finding nothing: a context word is not a way
+# in, it only lets a phrase keep its neighbours.
+REHYDRATION_STILL_NOTHING = ['oral', 'recipe']
+TOPS = sorted({*TOPS, *GUIDE_ONLY_FIXED, *BREATHING_STILL_FIRST, *BANDAGE_STAYS_PUT, *REHYDRATION, *REHYDRATION_UNDISTURBED, *REHYDRATION_STILL_NOTHING})
 
 # A poisoning is usually told as drinking something, not swallowing it, and the question that follows is whether to
 # make the person vomit. The poison choice's own readings answer both ("Do not induce vomiting or give milk, water
@@ -1079,6 +1115,16 @@ class TopicSearch(unittest.TestCase):
             for q in CHARCOAL_LEFT_ALONE:
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertNotIn(['shelter', 'co'], top[q])
+
+    def test_the_rehydration_drink_says_which_choice(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**REHYDRATION, **REHYDRATION_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in REHYDRATION_STILL_NOTHING:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], [])
 
     def test_the_whistle_and_the_splint_say_which_choice(self):
         for r in self.modes:

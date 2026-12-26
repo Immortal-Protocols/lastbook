@@ -42,6 +42,14 @@ class VideoTranscripts(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertEqual(text, expected)
 
+    def test_escaped_characters_read_as_themselves(self):
+        data = b'WEBVTT\n\n00:01.000 --> 00:05.000\n&gt;&gt; PROFESSOR: Salt &amp; water, 1 &lt; 2.\n'
+        texts = self.texts(data)
+        self.assertEqual(texts['reader'], '>> PROFESSOR: Salt & water, 1 < 2.')
+        self.assertEqual(texts['saved page'], texts['reader'])
+        page = saved_pages.rewrite(b'<html><head></head><body><video><track src="a.vtt"></video></body></html>', lambda src: data)
+        self.assertIn(b'<p>&gt;&gt; PROFESSOR: Salt &amp; water, 1 &lt; 2.</p>', page)   # escaped once, so the page shows >> and &
+
     def test_named_identifiers_do_not_become_spoken_text(self):
         first = 'Keep this first instruction with its own timestamp and wording.'
         second = 'Keep this next instruction with its own timestamp and wording.'

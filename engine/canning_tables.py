@@ -1,0 +1,273 @@
+"""Processing-time tables for home canning, each kept with the food its caption names.
+
+A canning recipe and its table can be on different pages, and a page can hold tables for several foods. USDA Guide 6 has
+the pickled beets recipe on p15 and its table on p16, while p15 carries the three-bean salad's shorter times, so a model
+given p15 gave those for beets (#698). Some pages also print garbled copies of a table over the recipe's text.
+
+For a question that names a food, `page` gives a page without its tables, with the ones whose caption names that food
+written out first, one line per row, with whole altitude ranges. A table is used only if every heading and time in it can
+be read; anything else is left out, not guessed. For a plain food, a page of pickled recipes is only named: its short
+water-bath times depend on the vinegar. Questions that name no food get every page as it is.
+"""
+import re
+
+_GAP = '\ufffd'   # what the PDF text has for a space in these tables; one character, so columns keep their place
+
+FOODS = set('''apple apricot asparagus bean beef beet berry blackberry blueberry broccoli cabbage carrot cauliflower celery
+cherry chicken chile chili clam corn crab cranberry cucumber duck fig fish garlic gherkin grape green jicama kale ketchup
+lamb meat mushroom okra onion oyster pea peach pear pepper pickle pineapple plum pork potato poultry pumpkin rabbit
+raspberry relish rhubarb rutabaga salmon salsa sauerkraut soup spinach sprout squash stock strawberry succotash tomatillo
+tomato tuna turkey turnip vegetable veggie venison zucchini broth'''.split()) - {'green'}
+# words that make it another product, with its own table: asked for, they must be in the caption
+_KIND = set('''lima kidney dry dried black pinto navy garbanzo sweet white hot bell jalapeno yellow cream ground smoked dill
+bread butter relish salad slaw chutney salsa sauce juice ketchup soup stock broth jam jelly puree sugar sodium'''.split())
+_SNAP = {'snap', 'italian', 'string', 'wax', 'green'}   # one table covers these beans
+_FILLER = {'pickled', 'dilled', 'fresh', 'and', 'or', 'a', 'the'}   # say nothing about which food it is
+_PICKLED = re.compile(r'\b(?:pickl\w*|dill\w*|vinegar|brined?|marinat\w*|relish\w*|ferment\w*|sauerkraut|kraut|slaw|'
+                      r'chutney|piccalilli|gherkins?|cucumbers?)\b', re.I)
+_WITHOUT = re.compile(r"\b(?:without|not|no|non|un)[\s-]*(?:any\s+|using\s+|adding\s+)?(?:pickl\w*|vinegar|brine)\b", re.I)
+
+_CAPTION = re.compile(r'recommended process(?:ing)? times? for (?P<food>.+?) in an?\b(?P<rest>.*)', re.I)
+_METHOD = re.compile(r'\b(boiling-water|dial-gauge|weighted-gauge)(?: pressure)? canner\b', re.I)
+_OVER = re.compile(r'(?:process(?:ing)? times?|canner pressure \(psi\)) at altitudes? of', re.I)
+_CELL = re.compile(r'\S+(?: \S+)*')
+_LOW = re.compile(r'(?:\d[\d,]*–|above)$', re.I)
+_HIGH = re.compile(r'\d[\d,]* ft$', re.I)
+_JAR = r'(?:half-pints?|pints?|quarts?|\d+-ounce)'
+
+
+def _plain_spaces(text):
+    return (text or '').replace(_GAP, ' ').replace('\xa0', ' ')
+
+
+def _one(w):
+    if w in ('radishes', 'peaches', 'tomatoes', 'potatoes', 'squashes', 'relishes'):
+        return w[:-2]
+    if w.endswith('ies') and len(w) > 4:
+        return w[:-3] + 'y'
+    return w[:-1] if w.endswith('s') and not w.endswith(('ss', 'us')) and len(w) > 3 else w
+
+
+def _words(s):
+    return [_one(w) for w in re.findall(r'[a-z]+', s.lower().replace('ñ', 'n'))]
+
+
+def pickled(question):
+    """True when the question is about something pickled, not merely "without vinegar"."""
+    return bool(_PICKLED.search(_WITHOUT.sub(' ', question)))
+
+
+class Ask:
+    """What a canning question is about: the food it names, and whether it is pickled."""
+
+    def __init__(self, question):
+        self.words = set(_words(question))
+        self.foods = self.words & FOODS
+        self.plain = not pickled(question)
+        names, before = [], ''
+        for w in re.findall(r'[a-z]+', question.lower()):
+            if _one(w) in FOODS:
+                name = f'{before} {w}' if before in _KIND | _SNAP else w
+                if name not in names:
+                    names.append(name)
+            before = w
+        names = [n for n in names if _one(n) != 'pickle']
+        self.label = ('' if self.plain else 'pickled ') + ' and '.join(names) if names else 'pickles'
+
+    def related(self, caption):
+        """The same food, prepared the same way (pickled or not); maybe not the same product."""
+        return bool(set(_words(caption)) & self.foods) and bool(_PICKLED.search(caption)) != self.plain
+
+    def matches(self, caption):
+        """True when the caption names what was asked for and nothing else."""
+        if not self.related(caption):
+            return False
+        names = set(_words(caption)) - _FILLER
+        snap = 'bean' in self.foods and bool(self.words & _SNAP)
+        if snap and self.plain and not names & _SNAP:
+            return False   # green beans, and a table for shelled or dried ones
+        return names <= self.words | (_SNAP if snap else set()) and self.words & _KIND <= names
+
+
+def asked(question):
+    """The Ask for a canning question, or None when it names no food."""
+    ask = Ask(question or '')
+    return ask if ask.foods else None
+
+
+def _cells(line):
+    return [(m.start(), m.group()) for m in _CELL.finditer(line)]
+
+
+def _headings(top, bottom):
+    """(a pressure table?, where the jar column begins, the last column's start, altitude ranges)
+    from the two heading lines, or None unless every heading is whole."""
+    a, b = _cells(top), _cells(bottom)
+    timed = len(a) > 2 and a[2][1].lower() == 'process'   # a pressure table: one time, and a pressure per altitude
+    n = 3 if timed else 2
+    if ([c.lower() for _, c in a[:n]] != ['style', 'jar', 'process'][:n]
+            or [c.lower() for _, c in b[:n]] != ['of pack', 'size', 'time'][:n]):
+        return None
+    lows, highs = [c for _, c in a[n:]], [c for _, c in b[n:]]
+    if not lows or len(lows) != len(highs) or not all(map(_LOW.match, lows)) or not all(map(_HIGH.match, highs)):
+        return None
+    ranges = [f'{lo} {hi}' if lo.lower() == 'above' else lo + hi for lo, hi in zip(lows, highs)]
+    return timed, (a[0][0] + a[1][0]) // 2, a[-1][0], ranges
+
+
+def _rows(lines, head):
+    """[(style, jar, [numbers])], or None when a line does not fit the headings. The table ends at two blank lines, or at
+    one with other text after it."""
+    timed, jar_x, last_x, ranges = head
+    want = len(ranges) + timed
+    rows, styles, blank = [], [], 0
+    for line in lines:
+        cells = [c for c in _cells(line) if c[0] <= last_x + 12]   # past it: the page's edge tab
+        if not cells:
+            blank += 1
+            if rows and blank > 1:
+                break
+            continue
+        ended, blank = bool(rows and blank), 0
+        style = ' '.join(c for x, c in cells if x < jar_x).lower()
+        rest = [c for x, c in cells if x >= jar_x]
+        jar = rest.pop(0) if rest and re.fullmatch(rf'(?:or )?{_JAR}(?: or)?|or', rest[0], re.I) else ''
+        nums = [re.fullmatch(r'(\d{1,3})(?: (?:min|lb))?', c, re.I) for c in rest]
+        fits = (re.fullmatch(r'(?:hot|raw|and|hot and|and raw|hot and raw)?', style) and all(nums)
+                and (len(nums) == want and jar or not nums and (rows or not jar)))
+        if not fits:
+            if ended:
+                break
+            if rest or jar:
+                return None
+            continue   # a photo's label between two rows
+        styles.append(style)
+        if nums:
+            rows.append([len(styles) - 1, jar, [int(m.group(1)) for m in nums]])
+        elif jar:
+            rows[-1][1] += ' ' + jar
+    if not rows:
+        return None
+    both = 'and' in ' '.join(styles).split()   # "Hot / and / Raw" down the side covers every row
+    out = []
+    for i, jar, nums in rows:
+        style = 'hot and raw' if both else next((s for s in reversed(styles[:i + 1]) if s), '')
+        jar = re.sub(r'\bor or\b', 'or', jar)
+        levels = nums[1:] if timed else nums
+        if not style or jar.endswith(' or') or levels != sorted(levels):   # never less time or pressure higher up
+            return None
+        out.append((style.capitalize().replace('raw', 'Raw'), jar, nums))
+    return out
+
+
+def read(text):
+    """The tables on a page that can be read whole: [{'food', 'method', 'lines'}]. A copy printed over other text, or
+    without its own caption, is not one; two copies that disagree are both dropped."""
+    lines = _plain_spaces(text).split('\n')
+    found, bad = {}, set()
+    for i, line in enumerate(lines):
+        m = _CAPTION.match(line.strip())
+        if not m:
+            continue
+        how = _METHOD.search(m['rest']) or (_METHOD.match(lines[i + 1].strip()) if i + 1 < len(lines) else None)
+        j = next((j for j in range(i + 1, min(i + 7, len(lines) - 1)) if re.match(r'\s*style\b', lines[j], re.I)), None)
+        head = _headings(lines[j], lines[j + 1]) if how and j else None
+        rows = _rows(lines[j + 2:j + 22], head) if head else None
+        if not rows:
+            continue
+        ranges, out = head[3], []
+        for style, jar, nums in rows:
+            if head[0]:
+                out.append(f'{style} pack, {jar}: {nums[0]} min at ' + '; '.join(f'{r}: {n} lb' for r, n in zip(ranges, nums[1:])))
+            else:
+                out.append(f'{style} pack, {jar}: ' + '; '.join(f'{r}: {n} min' for r, n in zip(ranges, nums)))
+        key = (re.sub(r'\s+', ' ', m['food']), how.group().lower())
+        if found.setdefault(key, out) != out:
+            bad.add(key)
+    return [{'food': f, 'method': h, 'lines': out} for (f, h), out in found.items() if (f, h) not in bad]
+
+
+def captions(text):
+    """The food in every table caption on a page, whether or not its table can be read."""
+    found = (_CAPTION.search(line) for line in _plain_spaces(text).split('\n'))
+    return list(dict.fromkeys(re.sub(r'\s+', ' ', m['food']) for m in found if m))
+
+
+_TABLE_CELL = re.compile(
+    rf'(?:style|jar|process|time|of pack|size|above|hot|raw|and|or|hot and raw|(?:or )?{_JAR}(?: or)?|\d[\d,]*–|\d[\d,]* ft|'
+    r'\d{1,3}\*?(?: {1,2}(?:min|lb))?|(?:boiling-water|dial-gauge|weighted-gauge)(?: pressure)? canner)', re.I)
+
+
+def _is_row(line):
+    """A heading or row of a table standing on its own: three or more cells, and nothing but table cells."""
+    cells = [c for _, c in _cells(line)]
+    return len(cells) > 2 and sum(bool(_TABLE_CELL.fullmatch(c)) for c in cells) >= max(3, len(cells) - 1)
+
+
+def without_tables(text):
+    """The page's other text, spacing kept, with every processing-time table taken out, garbled copies included."""
+    raw, lines = (text or '').split('\n'), _plain_spaces(text).split('\n')
+    table = {i for i, line in enumerate(lines) if _is_row(line)}
+    for i, line in enumerate(lines):
+        if not (_CAPTION.search(line) or _OVER.search(line)):
+            continue
+        blank, rows = 0, False
+        for j in range(i, min(i + 25, len(lines))):
+            blank = 0 if lines[j].strip() else blank + 1
+            rows = rows or bool(re.search(r'\d\*? {1,2}min(?!ute)', lines[j]))
+            if blank > 2 and rows:
+                break
+            table.add(j)
+    out = []
+    for i, line in enumerate(lines):
+        if i not in table:
+            out.append(raw[i])
+            continue
+        was = line
+        line = re.sub(r'recommended process(?:ing)? times? for .*', '', line, flags=re.I)
+        line = _OVER.sub('', line)
+        # a row printed over a sentence: its numbers go, the sentence stays. "1 lb onions" is an ingredient, not a row.
+        row = re.search(rf'(?<!\d)\d{{1,3}}\*? {{1,2}}min(?!ute)|(?:^|\s\s){_JAR}(?=\s\s)|\d lb\b(?=.*\d lb)', line, re.I)
+        if row:
+            line = line[:row.start()] + ' ' + re.sub(r'\d{1,3}\*?(?: {1,2}(?:min(?!ute)|lb(?!s)))?', ' ', line[row.start():])
+        line = re.sub(r'\d,\d{3}(?:–| ft\b(?! above))', ' ', line)
+        line = _CELL.sub(lambda m: '' if _TABLE_CELL.fullmatch(m.group()) else m.group(), line)
+        if line.strip() or not was.strip():
+            out.append(line.rstrip())
+    return '\n'.join(out)
+
+
+def _recipes(text):
+    """The pickled recipes a page holds, from its captions and headings; [] when it also has a table for a plain food."""
+    names = captions(text)
+    if any(not _PICKLED.search(n) for n in names):
+        return []
+    for line in _plain_spaces(text).split('\n'):
+        s = line.strip()
+        if s.isupper() and len(s) < 70 and re.search(r'\bPICKLED\b', s):
+            names.append(s.title())
+    return list({n.lower().replace('-', ' '): n for n in reversed(names)}.values())[::-1]
+
+
+def matching(ask, text):
+    """The page's tables for the food asked about."""
+    return [t for t in read(text) if ask.matches(t['food'])]
+
+
+def written(tables):
+    return '\n\n'.join(f"Processing times for {t['food']}, {t['method']}:\n" + '\n'.join(t['lines']) for t in tables)
+
+
+def page(ask, text):
+    """A page's text for a question about ask's food; the same text when it has no canning table and no pickled recipe."""
+    if ask.plain:
+        names = _recipes(text)
+        if names:
+            return (f"This page has only pickled recipes ({', '.join(names)}). They are a different product from plain "
+                    f"{ask.label}, and their steps and times do not apply to it, so they are left out here.")
+    if not (captions(text) or _OVER.search(_plain_spaces(text))):
+        return text
+    own = written(matching(ask, text))
+    rest = without_tables(text).strip('\n')
+    left_out = '(Processing-time tables for other foods on this page are left out.)'
+    return '\n\n'.join(p for p in (own, rest, '' if own and all(map(ask.matches, captions(text))) else left_out) if p)

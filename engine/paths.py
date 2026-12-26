@@ -17,9 +17,7 @@ if not FROZEN and sys.platform == 'darwin':  # pypdfium2 for running from source
     sys.path.append(str(APP / 'engine' / 'vendor-macos'))
 
 
-def ro_uri(path):
-    """Read-only SQLite URI. A plain f'file:{path}' breaks on '#', '%' and '?' in a folder name."""
-    return Path(path).resolve().as_uri() + '?mode=ro'
+from engine.safe_paths import ro_uri  # noqa: E402,F401  (there, so engine/library.py can use it without this module's setup)
 
 
 def try_lock(f):

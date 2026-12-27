@@ -625,10 +625,12 @@ class Setup:
                 self.on_model_server(base, model)
 
     def ai_settings(self, change=None):
-        """The AI's own settings (ai_settings.py), after saving only the ones in `change`."""
+        """The open library's AI settings (ai_settings.py), after saving only the ones in `change`."""
+        if self.mode != 'manage' or not self.current:
+            return {'error': 'There is no library to keep these settings in yet.', 'code': 'nothing'}
         from . import ai_settings     # not at the top: it finds the library as it is imported, and the app names the library after importing this
         try:
-            out = ai_settings.state() if change is None else ai_settings.save(change)
+            out = ai_settings.state(self.current) if change is None else ai_settings.save(self.current, change)
         except ValueError as e:
             return {'error': str(e), 'code': 'bad_request'}
         except OSError as e:

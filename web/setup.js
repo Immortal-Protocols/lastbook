@@ -557,7 +557,8 @@
       const change = {};
       for (const key in cfg.typed) {
         const v = cfg.typed[key].trim();
-        if (v !== cfgSaved(key)) change[key] = !v ? null : key === 'idle_s' && /^\d+$/.test(v) ? Number(v) : v;
+        // A number too long for JavaScript goes as typed, to be refused: it would become Infinity, which JSON sends as null, the default.
+        if (v !== cfgSaved(key)) change[key] = !v ? null : key === 'idle_s' && /^\d+$/.test(v) && isFinite(v) ? Number(v) : v;
       }
       if (!Object.keys(change).length) { close(); say('Nothing was changed.', true); renderCfg('#cfgNote'); return }
       $('#cfgSave').disabled = true;

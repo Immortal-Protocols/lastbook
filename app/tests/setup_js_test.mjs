@@ -177,6 +177,7 @@ for (const [name, edits, want] of [
   ['choosing Default does the same for the thinking', [['#cfgEffort', '']], [{ reasoning_effort: null }]],
   ['a box typed back to what it was is not a change', [['#cfgIdle', '120'], ['#cfgIdle', ' 60 '], ['#cfgEffort', 'none']], [{ reasoning_effort: 'none' }]],
   ['words in the seconds box are sent as typed, to be refused, never as a default', [['#cfgIdle', 'ten']], [{ idle_s: 'ten' }]],
+  ['so is a number too long for JavaScript', [['#cfgIdle', '9'.repeat(400)]], [{ idle_s: '9'.repeat(400) }]],
   ['nothing changed sends nothing', [], []],
 ]) {
   const p = page({ state: manage, 'ai-settings': inFile });

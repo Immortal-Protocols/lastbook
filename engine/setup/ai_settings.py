@@ -11,7 +11,6 @@ import threading
 from .. import paths
 from .install import _write_json
 
-FILE = paths.DATA / 'derived' / 'llm' / 'config.json'     # beside the local AI's state.json; install.carry_over takes both to an upgraded library
 KEYS = ('reasoning_effort', 'model_dir', 'idle_s')
 _lock = threading.Lock()     # two saves at once must not lose each other's change
 
@@ -36,20 +35,24 @@ def _valid(key, value):
     return value.strip()
 
 
-def _read():
+def _file(library):
+    return library / 'derived' / 'llm' / 'config.json'     # beside the local AI's state.json; install.carry_over takes both to an upgraded library
+
+
+def _read(library):
     """The file as it is. A missing or damaged one holds nothing. One that cannot be opened raises OSError, so that a save
     never replaces settings nobody could see."""
     try:
-        d = json.loads(FILE.read_text(encoding='utf-8'))
+        d = json.loads(_file(library).read_text(encoding='utf-8'))
     except (FileNotFoundError, ValueError):
         return {}
     return d if isinstance(d, dict) else {}
 
 
-def _saved():
+def _saved(library):
     """What the person changed. A value edited by hand into something that does not work counts as not changed."""
     out = {}
-    for key, value in _read().items():
+    for key, value in _read(library).items():
         try:
             out[key] = _valid(key, value)
         except ValueError:
@@ -58,23 +61,23 @@ def _saved():
 
 
 def get(key):
-    """The setting in use now. A file that cannot be opened never stops an answer: the default applies."""
+    """The setting in use now, in the library this server has open. A file that cannot be opened never stops an answer: the default applies."""
     try:
-        return _saved().get(key, defaults()[key])
+        return _saved(paths.DATA).get(key, defaults()[key])
     except OSError:
         return defaults()[key]
 
 
-def state():
+def state(library):
     """For the page: what the person changed, and what applies to the rest."""
-    return {'saved': _saved(), 'default': defaults()}
+    return {'saved': _saved(library), 'default': defaults()}
 
 
-def save(change):
+def save(library, change):
     """Save the settings named in `change` and leave the others alone. None takes one out of the file: its default applies again."""
     change = {key: None if value is None and key in KEYS else _valid(key, value) for key, value in change.items()}
     with _lock:
-        d = {**_read(), **change}
-        FILE.parent.mkdir(parents=True, exist_ok=True)
-        _write_json(FILE, {key: value for key, value in d.items() if value is not None})
-    return state()
+        file, d = _file(library), {**_read(library), **change}
+        file.parent.mkdir(parents=True, exist_ok=True)
+        _write_json(file, {key: value for key, value in d.items() if value is not None})
+    return state(library)

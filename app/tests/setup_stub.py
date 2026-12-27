@@ -136,6 +136,7 @@ class Stub:
         self.busy_until = None
         self.found = s.get('found', [])
         self.notify = s.get('notify', False)     # as engine/update.py: off unless turned on
+        self.ai_saved = {}     # as engine/setup/ai_settings.py: only what was changed
         self.folder = (self.current or {}).get('folder') or (WIN if s['hardware']['os'] == 'windows' else MAC)
         if 'job' in s:
             j = s['job']
@@ -334,6 +335,9 @@ class Stub:
             self.phase_t = 0
         return self.public()
 
+    def ai_settings(self):
+        return {'saved': self.ai_saved, 'default': {'reasoning_effort': 'low', 'model_dir': None, 'idle_s': 900}}
+
     def public(self):
         if not self.job:
             return None
@@ -378,6 +382,8 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, STUB.public())
         if p == '/api/setup/updates':
             return self.send(200, {'supported': True, 'notify': STUB.notify, 'available': None, 'checking': False})
+        if p == '/api/setup/ai-settings':
+            return self.send(200, STUB.ai_settings())
         if p in ('/', ''):
             return self.send(200, b'<!doctype html><title>Library</title><h1>The library would open here.</h1><p><a href="/ui/setup.html#manage">Library and local AI</a>', 'text/html')
         if p.startswith('/ui/'):
@@ -422,6 +428,9 @@ class H(BaseHTTPRequestHandler):
             STUB.notify = body.get('notify') is True
             print('stub: notify =', STUB.notify, flush=True)     # what a reviewer can watch: only a click on the box writes it
             return self.send(200, {'supported': True, 'notify': STUB.notify, 'available': None, 'checking': False})
+        if a == 'ai-settings':
+            STUB.ai_saved = {k: v for k, v in {**STUB.ai_saved, **body}.items() if v is not None}
+            return self.send(200, STUB.ai_settings())
         if a == 'remove-ai':
             if STUB.current:
                 STUB.current['model'] = None

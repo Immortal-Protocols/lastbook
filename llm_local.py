@@ -2,8 +2,9 @@
 
 Nothing here opens a socket or reaches past this computer. The model is a file the person downloads from the website, outside the
 app. Lastbook finds it inside the selected library or an explicitly configured model folder, checks the published file, asks llama.cpp
-whether it fits this computer's memory, and starts it when someone asks a question. It stops after IDLE_STOP seconds unused,
-when turned off, and when the app quits (the program leaves when its standard input closes).
+whether it fits this computer's memory, and starts it when someone asks a question. It stops after a time unused (15 minutes
+unless changed: engine/setup/ai_settings.py), when turned off, and when the app quits (the program leaves when its standard
+input closes).
 
 assistant.py calls round() for each model turn, with OpenAI-shaped messages. This file turns them into Gemma 4's own prompt
 format, sends that as segments (template markup, where special tokens count, or plain text, where they never do: a document
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 
 from engine import paths
+from engine.setup import ai_settings
 
 FILE = 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf'
 SIZE = 16_947_541_728
@@ -29,7 +31,6 @@ NAME = 'Gemma 4 26B A4B (Unsloth 4-bit, UD-Q4_K_M)'
 SOURCE = 'unsloth/gemma-4-26B-A4B-it-GGUF, revision c099eb48e663fd284577b04978a94ffccb261841'
 CTX = 16384               # tokens the model holds: the system prompt, sources, the conversation and the answer
 RESERVE = 2.5 * 2**30     # memory left for the system and the rest of Lastbook beyond what llama.cpp measures for the model
-IDLE_STOP = int(os.environ.get('LASTBOOK_AI_IDLE_S') or 15 * 60)   # seconds without a question before the model is stopped, to give its memory back
 START_WAIT = 600          # longest a question waits for a load that has stopped getting further; each step forward starts the wait again
 
 STATE_FILE = paths.DATA / 'derived' / 'llm' / 'state.json'   # where the file was found, its check, the on/off setting
@@ -46,8 +47,9 @@ def runner_path():
 def places():
     """The selected library and an explicitly configured model folder only."""
     out = [paths.DATA / 'models', paths.DATA]
-    if os.environ.get('LASTBOOK_MODEL_DIR'):
-        out.insert(0, Path(os.environ['LASTBOOK_MODEL_DIR']))
+    chosen = ai_settings.get('model_dir')
+    if chosen:
+        out.insert(0, Path(os.path.expanduser(chosen)))
     seen, res = set(), []
     for p in out:
         k = str(p)
@@ -395,11 +397,12 @@ class Local:
 
     def _idle_watch(self):
         while True:
-            time.sleep(min(30, IDLE_STOP / 4))
+            time.sleep(min(30, ai_settings.get('idle_s') / 4))
+            limit = ai_settings.get('idle_s')      # seconds without a question before the model is stopped, to give its memory back
             with self.lock:
-                idle = self.state == 'ready' and not self.gen_lock.locked() and time.time() - self.last_used > IDLE_STOP
+                idle = self.state == 'ready' and not self.gen_lock.locked() and time.time() - self.last_used > limit
             if idle:
-                self.stop(f'not used for {IDLE_STOP} s')
+                self.stop(f'not used for {limit} s')
 
     # -- one model turn ---------------------------------------------------------------------------------------------------
     def generate(self, segments, max_tokens, cancelled, on_text):

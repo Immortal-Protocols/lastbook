@@ -22,6 +22,9 @@ The previous interface on port 8879 is untouched and keeps running separately.
   `SURVIVAL_MODEL_BASE`, which must be a loopback address). The 19442 gateway is not used.
 - A model server chosen in *Library and local AI* (Ollama, llama.cpp; loopback only, no key yet) is saved in `setup.json` and
   used instead, by the desktop app and the server version alike (`docs/SETUP-API.md`, `server-models`).
+- *AI settings*, in the same place, holds the model server's thinking effort, the local AI's model folder, and how long the
+  local AI waits without a question before it stops. A saved setting wins over its environment variable
+  (`docs/SETUP-API.md`, `ai-settings`).
 - Every question is first searched with the shared retriever; the model then gets five read-only tools:
   `search_library`, `read_pages`, `view_page` (sends the page image — verified the model reads it),
   `get_timed_transcript`, `lookup_place`. Tools accept catalog ids only: no paths, URLs or shell input.

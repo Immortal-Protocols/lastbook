@@ -624,6 +624,21 @@ class Setup:
             if self.on_model_server:
                 self.on_model_server(base, model)
 
+    def ai_settings(self, change=None):
+        """The AI's own settings (ai_settings.py), after saving only the ones in `change`."""
+        from . import ai_settings     # not at the top: it finds the library as it is imported, and the app names the library after importing this
+        try:
+            out = ai_settings.state() if change is None else ai_settings.save(change)
+        except ValueError as e:
+            return {'error': str(e), 'code': 'bad_request'}
+        except OSError as e:
+            print('setup: the AI settings:', type(e).__name__, e, flush=True)
+            return {'error': 'Lastbook could not open the file that holds these settings. Nothing was changed.', 'code': 'settings'}
+        local = getattr(self.llm(), 'LOCAL', None)
+        if change and 'model_dir' in change and getattr(local, '_started', False):
+            threading.Thread(target=local.discover, daemon=True).start()     # look there now, as Look again does
+        return out
+
     def public_job(self):
         with self.lock:
             if not self.job:
@@ -2053,6 +2068,8 @@ ROUTES = {
     ('POST', 'server-models'): lambda s, b: s.server_models(b.get('address')),
     ('POST', 'use-server'): lambda s, b: s.use_server(b.get('address'), b.get('model')),
     ('POST', 'stop-server'): lambda s, b: s.stop_server(),
+    ('GET', 'ai-settings'): lambda s, b: s.ai_settings(),
+    ('POST', 'ai-settings'): lambda s, b: s.ai_settings(b),
     ('GET', 'updates'): lambda s, b: _updates(),
     ('POST', 'updates'): lambda s, b: _set_update_notice(b.get('notify')),
 }

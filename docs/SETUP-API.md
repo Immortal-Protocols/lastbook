@@ -103,8 +103,9 @@ fails as `checksum`, and a 200 to a Range goes on over one connection from the h
   - an existing LastbookData at the remembered place or the default one (`app/main.py` `places`).
 
   Downloads, Documents and Desktop are not searched. A file is used only after its size and SHA-256 match the manifest.
-- Chat's local AI looks for the model only in the open library's `models/` and the library folder itself, and in
-  `LASTBOOK_MODEL_DIR` when that is set (`llm_local.py` `places`). *Look again* searches those again.
+- Chat's local AI looks for the model only in the open library's `models/` and the library folder itself, and first in the
+  model folder saved in *AI settings*, or `LASTBOOK_MODEL_DIR` when none is saved (`llm_local.py` `places`). *Look again*
+  searches those again.
 - If the local AI download stops as `unreachable` (also after an earlier try got part of it), or with a network error before
   gaining any bytes, the Stopped card also
   offers **Choose AI model file**. Choosing the published model file resumes that same job, keeping any finished library or
@@ -132,6 +133,8 @@ are served by `engine/setup/api.py` alone. In normal mode `server.py` hands `/ap
 | `POST /api/setup/server-models` `{address}` | the models of a model server on this computer (#78): `{base, address, models}` from its `/v1/models`, or `{error, code}`: `not_here` (not a loopback address; nothing is asked), `no_answer`, `needs_key` (401 or 403: no key is sent yet), `no_list`, `no_models`. The one request made before a choice, and only when the person presses *List models* |
 | `POST /api/setup/use-server` `{address, model}` | lists the models again and saves the choice in `setup.json` (`model_server: {base, model}`): `{model_server: {address, model}}`, or `not_listed`. While a server is chosen, Chat uses it instead of the local AI (text only, no `view_page`); the local AI file stays. In manage mode the open library switches at once; a choice made in first-run setup counts when the library opens. `SURVIVAL_MODEL_BASE` set at start wins over the saved choice until the person chooses again |
 | `POST /api/setup/stop-server` | forgets the choice: `{model_server: null}`; Chat goes back to the local AI |
+| `GET /api/setup/ai-settings` | manage mode: the AI's own settings (`engine/setup/ai_settings.py`): `{saved, default}`. `saved` holds only what the person changed. `default` is what applies to the rest: `reasoning_effort` (`SURVIVAL_REASONING_EFFORT`, else `low`), `model_dir` (`LASTBOOK_MODEL_DIR`, else null) and `idle_s` (`LASTBOOK_AI_IDLE_S`, else 900) |
+| `POST /api/setup/ai-settings` `{reasoning_effort?, model_dir?, idle_s?}` | saves only the settings named, in `LastbookData/derived/llm/config.json`, and answers like the `GET`. `null` takes a setting out of the file, so its default applies again. No restart is needed, and a new `model_dir` is searched at once, as *Look again* does. Error `code`: `bad_request` (a value that does not work) or `settings` (the file could not be opened); nothing is changed then |
 | `GET /api/setup/updates` | "Notify me about app updates" (engine/update.py `Notices`): `{supported, notify, available, checking}`. `supported: false` outside the desktop app |
 | `POST /api/setup/updates` `{notify: true\|false}` | sets it, from the person's own checkbox only (Setup's choose screen, Settings). Off clears any saved notice at once. Starts no check. Error `code`: `save`, `unsupported`, `bad_request` |
 | `POST /api/setup/start` `{repair: true, ai}` | manage mode: re-checks every file against the library's `pack-manifest.tsv` and the model's SHA-256 (items `verifying`); fetches again only what is wrong (the pack: downloaded and switched to like an upgrade; the model: replaced in place). All well: `done`, nothing downloaded |

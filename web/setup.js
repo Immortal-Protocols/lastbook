@@ -512,6 +512,63 @@
     const f = focus && $(focus); if (f) { if (focus === '#srvNote') f.tabIndex = -1; f.focus() }
   }
 
+  /* ---- the AI's own settings. Read when the person presses Change, so Save is there only once they are known. Only what the
+     person changed is sent; an empty box goes as null, which puts that setting back to its default. */
+  const cfg = { now: null, typed: {}, note: '', ok: false };   // now: {saved, default} while the form is open. typed: what was changed in it
+  const CFG = { cfgEffort: 'reasoning_effort', cfgDir: 'model_dir', cfgIdle: 'idle_s' };
+  const cfgSaved = key => String(cfg.now.saved[key] ?? '');
+  function cfgBox() {
+    const note = cfg.note ? `<p class="s-note${cfg.ok ? ' ok' : ''}" id="cfgNote" role="status">${esc(cfg.note)}</p>` : '';
+    const head = small => `<div class="s-row">${ico('chip', 's-ri')}<span><b>AI settings</b><small>${small}</small></span>`;
+    if (!cfg.now) return `<div class="s-have">${head('Thinking, the model folder, and when the local AI stops.')}
+          <button class="btn plain" id="cfgOpen"${i18n('setup.change')}>Change…</button></div></div>${note}`;
+    const value = key => cfg.typed[key] ?? cfgSaved(key), effort = value('reasoning_effort'), def = cfg.now.default;
+    const efforts = [...new Set(['none', 'low', 'medium', 'high', effort])].filter(Boolean);   // effort: a server may know other words
+    return `<div class="s-have s-srv">${head('Leave a box empty to use the default.')}</div>
+        <div class="s-srv-in">
+          <label class="s-maplabel" for="cfgEffort">Thinking</label>
+          <select id="cfgEffort" class="s-select" aria-describedby="cfgEffortHint"><option value="">Default (${esc(def.reasoning_effort)})</option>${efforts.map(v => `<option value="${esc(v)}"${v === effort ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select>
+          <p class="s-hint" id="cfgEffortHint">For a model server only. Less thinking answers sooner.</p>
+          <label class="s-maplabel" for="cfgDir">Model folder</label>
+          <input id="cfgDir" class="s-select" autocomplete="off" spellcheck="false" placeholder="${esc(def.model_dir || 'Default: the library')}" value="${esc(value('model_dir'))}" aria-describedby="cfgDirHint">
+          <p class="s-hint" id="cfgDirHint">Lastbook looks here first for the local AI’s file.</p>
+          <label class="s-maplabel" for="cfgIdle">Stop the local AI after</label>
+          <input id="cfgIdle" class="s-select" inputmode="numeric" autocomplete="off" placeholder="Default: ${esc(def.idle_s)}" value="${esc(value('idle_s'))}" aria-describedby="cfgIdleHint">
+          <p class="s-hint" id="cfgIdleHint">Seconds without a question. It starts again when you ask one.</p>
+          <div class="s-go left"><button class="btn" id="cfgSave">Save</button><button class="s-link" id="cfgCancel">Cancel</button></div>
+        </div></div>${note}`;
+  }
+  function renderCfg(focus) {
+    const slot = $('#cfgSlot'); if (!slot) return;
+    slot.innerHTML = cfgBox();
+    tr(slot);
+    const say = (text, ok) => { cfg.note = text; cfg.ok = !!ok };
+    const close = () => { cfg.now = null; cfg.typed = {} };
+    if ($('#cfgOpen')) $('#cfgOpen').onclick = async () => {
+      $('#cfgOpen').disabled = true;
+      const r = await call('ai-settings').catch(e => ({ error: e.message }));
+      cfg.now = r && r.saved ? r : null;
+      say(cfg.now ? '' : (r && r.error) || 'Lastbook could not read these settings. Try again.');
+      renderCfg(cfg.now ? '#cfgEffort' : '#cfgNote');
+    };
+    for (const id in CFG) if ($('#' + id)) $('#' + id).oninput = e => { cfg.typed[CFG[id]] = e.target.value };   // kept here, so a redraw does not lose it
+    if ($('#cfgCancel')) $('#cfgCancel').onclick = () => { close(); say(''); renderCfg('#cfgOpen') };
+    if ($('#cfgSave')) $('#cfgSave').onclick = async () => {
+      const change = {};
+      for (const key in cfg.typed) {
+        const v = cfg.typed[key].trim();
+        if (v !== cfgSaved(key)) change[key] = !v ? null : key === 'idle_s' && /^\d+$/.test(v) ? Number(v) : v;
+      }
+      if (!Object.keys(change).length) { close(); say('Nothing was changed.', true); renderCfg('#cfgNote'); return }
+      $('#cfgSave').disabled = true;
+      const r = await call('ai-settings', change).catch(e => ({ error: e.message }));
+      if (r && r.saved) { close(); say('Saved.', true) }
+      else say((r && r.error) || 'Lastbook could not save these settings. Try again.');   // the form stays, with what was typed
+      renderCfg('#cfgNote');
+    };
+    const f = focus && $(focus); if (f) { if (focus === '#cfgNote') f.tabIndex = -1; f.focus() }
+  }
+
   /* ---- manage */
   // #362: files of this library whose contents are only in iCloud do not open offline. The engine counts them from metadata alone.
   function cloudNote(c) {
@@ -558,6 +615,7 @@
       </div>
       ${cloudNote(c)}
       <div id="srvSlot"></div>
+      <div id="cfgSlot"></div>
       ${old ? `<div class="s-row s-old">${ico('folder', 's-ri')}<span><b${i18n('setup.oldLibrary')}>The old library is still here</b><small>${esc(home(old.path))}${old.bytes ? ' · ' + size(old.bytes) : ''}</small></span>${confirmOld ? `<span class="s-confirm"><span${i18n('setup.deleteForGood')}>Delete it for good?</span><button class="btn danger" id="oldYes"${i18n('setup.delete')}>Delete</button><button class="btn plain" id="oldNo"${i18n('setup.keep')}>Keep</button></span>` : `<button class="btn plain" id="rmOld">${ico('trash')}<span${i18n('setup.deleteOld')}>Delete it</span></button>`}</div>` : ''}
       ${computer()}
       ${CAN.repair ? `<div class="s-have"><div class="s-row">${ico('ok', 's-ri')}<span><b${i18n('setup.libraryCheck')}>Library check</b><small id="lastCheck"${c.checked && c.checked.at ? '' : i18n('setup.notChecked')}>${checkLine(c.checked)}</small></span><button class="btn plain" id="checkNow"${i18n('setup.checkNow')}>Check now</button></div></div>` : ''}
@@ -595,6 +653,7 @@
       repair = { fixed: false, sure: true }; S.job = r; go('job'); poll();
     };
     renderServer();
+    renderCfg();
     tr(main);
   }
   /* ---- copy for someone else (#114): what goes onto the drive, and what does not */

@@ -149,4 +149,48 @@ const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else
   check('and says a library zip does not', note.includes('A library zip') && !note.includes('will be used.'));
 }
 
+// wonderdawg on #277: AI settings that did not load cannot be saved, and a save sends only what the person changed
+const manage = state({ mode: 'manage', current: { folder: '/x/LastbookData', pack: 'small', model: null } });
+const inFile = { saved: { reasoning_effort: 'high', model_dir: '/models', idle_s: 60 }, default: { reasoning_effort: 'low', model_dir: null, idle_s: 900 } };
+const form = p => p.el('#cfgSlot').innerHTML, type = (p, box, value) => p.el(box).oninput({ target: { value } });
+const press = async (p, button) => { p.el(button).onclick(); await flush() };
+const sent = p => JSON.stringify(p.calls.filter(c => c[0] === 'ai-settings' && c[1]).map(c => c[1]));
+
+{
+  let asked = 0;
+  const p = page({ state: manage, 'ai-settings': () => (++asked === 1 ? { error: 'The file could not be opened.' } : asked === 2 ? null : inFile) });
+  await flush();
+  check('AI settings are not read before Change is pressed', asked === 0 && form(p).includes('cfgOpen'));
+  await press(p, '#cfgOpen');
+  check('AI settings that did not load: the reason, no boxes and no Save', form(p).includes('could not be opened') && !form(p).includes('cfgDir') && !form(p).includes('cfgSave'));
+  await press(p, '#cfgOpen');
+  check('an answer without them counts as not loaded', !form(p).includes('cfgSave') && form(p).includes('cfgOpen'));
+  await press(p, '#cfgOpen');
+  check('Change asks again, and the form shows what is saved', ['value="high" selected', 'value="/models"', 'value="60"', 'cfgSave'].every(x => form(p).includes(x)));
+  check('and what each default is', form(p).includes('Default (low)') && form(p).includes('Default: 900'));
+  check('with nothing sent so far', sent(p) === '[]');
+}
+
+for (const [name, edits, want] of [
+  ['one changed box sends that setting alone', [['#cfgIdle', '120']], [{ idle_s: 120 }]],
+  ['an emptied box puts that setting alone back to its default', [['#cfgDir', '']], [{ model_dir: null }]],
+  ['choosing Default does the same for the thinking', [['#cfgEffort', '']], [{ reasoning_effort: null }]],
+  ['a box typed back to what it was is not a change', [['#cfgIdle', '120'], ['#cfgIdle', ' 60 '], ['#cfgEffort', 'none']], [{ reasoning_effort: 'none' }]],
+  ['words in the seconds box are sent as typed, to be refused, never as a default', [['#cfgIdle', 'ten']], [{ idle_s: 'ten' }]],
+  ['nothing changed sends nothing', [], []],
+]) {
+  const p = page({ state: manage, 'ai-settings': inFile });
+  await flush(); await press(p, '#cfgOpen');
+  for (const [box, value] of edits) type(p, box, value);
+  await press(p, '#cfgSave');
+  check(name, sent(p) === JSON.stringify(want) && form(p).includes('cfgOpen'));
+}
+
+{
+  const p = page({ state: manage, 'ai-settings': body => (body ? { error: 'A whole number of seconds, please.', code: 'bad_request' } : inFile) });
+  await flush(); await press(p, '#cfgOpen');
+  type(p, '#cfgIdle', '5'); await press(p, '#cfgSave');
+  check('a refused save says why and keeps the form with what was typed', form(p).includes('whole number') && form(p).includes('value="5"') && form(p).includes('cfgSave'));
+}
+
 process.exit(bad ? 1 : 0);

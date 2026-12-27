@@ -31,28 +31,6 @@ Two kinds of table carry the things a person can tap:
 - `resource(id, source_id, kind, name, lat, lon, detail, source, origin)` with its `spatial` index: a record with a kind,
   a line of detail and the name of its source.
 
-## Several maps in one library
-
-A library shows one map set at a time, but it can hold several installed. The one it shows is the **active** map; the
-others stay on disk, and you switch between them from the running app's Map screen.
-
-- **Legacy (flat) layout.** One map set per library: `map-set.json` at the library's top and its files under
-  `derived/geo/`. A library with no `derived/geo/maps.json` still reads this way, so a library made before multi-map
-  support keeps working unchanged.
-- **Namespaced layout.** Each installed map has its own folder, `derived/geo/maps/<name>/`, holding that map's
-  `map-set.json` and `derived/geo/` files. A registry, `derived/geo/maps.json`, names the active map and lists the rest
-  (`engine/setup/install.py`: `active_map`, `map_unit`, `map_dirs`, `add_map`, `set_active`, `migrate_flat`).
-- **The shared atlas.** `library-data/geography/resources/atlas.sqlite` stays at the library's root, shared by every
-  map; it is never copied into a map's folder.
-- **Adding never replaces.** `add_map` installs a map into its own folder and makes it the active one; the maps already
-  there stay put. Re-adding a name upgrades that map in place. The first map added to a still-flat library moves the
-  old flat set into its own folder first (`migrate_flat`), so the two then live side by side.
-- **The server serves the active map.** `server.py` resolves every map file through the active map's folder (`geo_dir`),
-  and its tile and content caches key off the active map, so switching maps redraws cleanly.
-- **Add a map from a file.** The Map screen takes the path to a `.zip` you built and adds it with the same guards a
-  downloaded map gets (a `map-set.json`, no path tricks, store-or-deflate only); it then becomes the active map. Build
-  one for a place outside the US with `tools/build_region.py` (see the `REGIONS-*.md` notes).
-
 ## Opening a locally built map on Windows
 
 The setup picker lists published maps. To preview a map you built, keep it in its own writable folder with
@@ -166,8 +144,12 @@ issue before any code.
 [REGIONS-PK.md](REGIONS-PK.md) does the same for Pakistan's provinces and territories, with Islamabad and Rawalpindi
 as one map.
 [REGIONS-MB.md](REGIONS-MB.md) does the same for the Canadian province of Manitoba.
+[REGIONS-AB.md](REGIONS-AB.md) does the same for the Canadian province of Alberta.
+[RECEIPT-AB-ADDRESSES.md](RECEIPT-AB-ADDRESSES.md) records a small Alberta address sample from Overture and keeps the three Canadian source records separate.
 [REGIONS-DK.md](REGIONS-DK.md) does the same for Denmark's 5 regions.
 [REGIONS-AT.md](REGIONS-AT.md) does the same for Austria's nine states.
+[REGIONS-NL.md](REGIONS-NL.md) does the same for the Netherlands' 12 provinces, with figures from a trial build of all
+twelve.
 
 [REGIONS-MX.md](REGIONS-MX.md) does the same for Mexico's 32 states (entidades federativas).
 
@@ -175,6 +157,18 @@ as one map.
 
 [REGIONS-BO.md](REGIONS-BO.md) does the same for Bolivia as one country-wide region, with its nine departments as an
 alternative.
+[MAP-BO-L.md](MAP-BO-L.md) describes a first build from the Bolivia proposal: a detailed map of La Paz department,
+cut by its COD-AB box from Geofabrik's Bolivia extract. It depends on the prototype region map builder from the
+still-open pull request #80, at commit `a453274`; that builder is not in the main branch.
+
+[MAP-DE-BE.md](MAP-DE-BE.md) builds one of the German states, Berlin, as an offline map set with an address index
+(`tools/build_region_de_be.py`); searching that index the German way is runtime work in #79.
+
+[REGIONS-PT.md](REGIONS-PT.md) does the same for Portugal's ten regions, with the INE address data measured.
+[MAP-PT-30.md](MAP-PT-30.md) builds the first one: Madeira (PT-30), from the official CAOP box, INE addresses and
+OpenStreetMap.
+
+[REGIONS-CR.md](REGIONS-CR.md) does the same for Costa Rica as one country-wide region, with Isla del Coco and the Gran Área Metropolitana noted.
 
 ### To do: maps for every place on Earth
 

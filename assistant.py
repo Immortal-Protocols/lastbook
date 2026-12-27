@@ -229,8 +229,12 @@ LOW_ACID_NOTE = (
     'Any other food (fruits, jams, jellies, pickles) is safe to can only by a tested recipe for that exact food and variety. '
     'Tomatoes and figs also need added lemon juice or citric acid. Mixtures such as salsa need a tested recipe with enough '
     'added acid, followed exactly; otherwise they are low-acid. {tested} Cite [{key}] for this rule.')
-UNTESTED = ('No tested recipe for {label} was matched in these sources, so do not say that canning it is safe, by any '
-            'method, and do not reason that it is safe from the group it belongs to: say that a tested recipe is needed.')
+UNTESTED = ('No tested recipe for {label} was matched in these sources, so do not give steps, times or pressures for it, '
+            'and do not say that canning it is safe by any method, a pressure canner included, or reason that it is safe '
+            'from the group it belongs to: say that a tested procedure for this exact food is needed.')
+CHANGED = ('The question changes the tested recipe ({what}). Its times and steps are for the recipe exactly as written, so '
+           'do not give them for the changed one and do not say the change is safe: say that only the tested recipe as '
+           'written can be relied on.')
 _WATER_BATH = re.compile(r'\b(?:water[- ]bath|boiling[- ]water)', re.I)
 
 # A question that carries on from a canning question, or from an open canning page, without saying "canning" itself.
@@ -243,6 +247,8 @@ _CARRIES_ON = re.compile(
 _ANOTHER_SUBJECT = re.compile(
     r'\b(?:fridge|refrigerat\w*|freez\w*|frozen|bak(?:e|ed|ing)|\w*cakes?|custard|stor(?:e|ed|age|ing)|dehydrat\w*|smok(?:e|ing)|'
     r'grow\w*|plant(?:s|ed|ing)?|rais(?:e|ing)|roast\w*|grill\w*|hunt\w*)\b', re.I)
+_BACK = re.compile(r'\b(?:them|they|it|those|these|that|ones|add\w*|mix\w*|combin\w*)\b', re.I)   # the food so far, and more
+_ADDS = re.compile(r'\b(?:add\w*|mix\w*|combin\w*)\b', re.I)
 _THIS_PAGE = re.compile(r'\b(?:this|these|here|page)\b', re.I)
 
 
@@ -256,6 +262,8 @@ class CanningTurn:
         if page and _THIS_PAGE.search(question):
             before = None   # "this" is the open page, not the last question's food
         was = None if full else before.pickled if before and before.ask else page_pickled
+        if before and before.ask and own and _BACK.search(question):
+            own = None   # "What if I add corn to them?": carrots and corn, not corn
         if own or not (before and before.ask):
             self.ask, self.text = canning_tables.asked(question, was=was), question
         else:
@@ -276,15 +284,24 @@ def canning_turn(questions, page=None):
     for q in questions:
         on = bool(CANNING.search(q))
         if not on and not _ANOTHER_SUBJECT.search(q):
-            on = bool((turn or page) and _CANNING_WORDS.search(q) or turn and _CARRIES_ON.search(q))
+            # after a canning question, one that names nothing new ("Is that safe?", "Is 10 minutes enough?") carries on
+            # a food and a canning word ("half the vinegar in pickled beets"), or a follow-up
+            on = bool((turn or page or canning_tables.asked(q)) and _CANNING_WORDS.search(q)
+                      or turn and (_CARRIES_ON.search(q) or not canning_tables.new_words(q)
+                                   or _ADDS.search(q) and canning_tables.new_words(q) <= canning_tables.FOODS))
         turn = CanningTurn(q, turn, page) if on else None
     return turn
 
 
 def low_acid_note(water_bath, key, label=None, tested=False):
     """LOW_ACID_NOTE for this question: "No" answers one about a water bath, and not "How do I can chicken?"."""
-    start = ('start the answer with "No" and say it needs a pressure canner' if water_bath
-             else 'start by saying it needs a pressure canner')
+    if tested:
+        start = ('start the answer with "No" and say it needs a pressure canner' if water_bath
+                 else 'start by saying it needs a pressure canner')
+    else:   # a pressure canner is needed, and is not enough without a tested procedure
+        start = (('start the answer with "No": a boiling-water bath is not safe for it. Say' if water_bath else 'start by saying')
+                 + ' that it needs a pressure canner and a tested pressure-canning procedure for this exact food, and that '
+                 'none was found here')
     return LOW_ACID_NOTE.format(key=key, start=start, tested='The tested recipe matched for this food is in the sources above: '
                                 'follow only that one.' if tested else UNTESTED.format(label=label or 'this food'))
 
@@ -487,19 +504,24 @@ def canning_tables_for(ask, hits):
                 if not any(x['doc_id'] == h['doc_id'] and x['page'] == p for x in hits):
                     at = max(i for i, x in enumerate(hits) if x['doc_id'] == h['doc_id'])
                     hits.insert(at + 1, dict(h, page=p, excerpt=re.sub(r'\s+', ' ', canning_tables.written(tables))[:900]))
+            read = canning_tables.readable(text)
             for c in canning_tables.captions(text):
-                if ask.related(c):
-                    (unread if ask.matches(c) else related).append(f"{c} ({h['title']}, page {p})")
+                if ask.related(c):   # a table that matches but cannot be read is pointed to; one in other jars is related
+                    (unread if ask.matches(c) and c not in read else related).append(f"{c} ({h['title']}, page {p})")
     if found:
         note = (f"Processing times for {', '.join(dict.fromkeys(found))} are in the sources above. Give only those times, "
                 'with their altitudes, and cite the source they are in.')
     else:
-        note = (f'No processing-time table for {ask.label} was found in these sources. Say so under "Not found in the '
+        label = f'{ask.label} as changed in the question' if ask.changes or ask.jars else ask.label
+        note = (f'No processing-time table for {label} was found in these sources. Say so under "Not found in the '
                 'library:". Do not give a processing time or pressure for it, and do not use one from another food or recipe. '
-                + UNTESTED.format(label=ask.label))
+                + UNTESTED.format(label=label))
         if unread:
             note += (' The library has one whose text cannot be read reliably; tell the person to open that page: '
                      + '; '.join(dict.fromkeys(unread)) + '.')
+        if ask.changes or ask.jars:
+            what = ', '.join(dict.fromkeys(ask.changes + [f'{j} jars' for j in sorted(ask.jars)]))
+            note += ' ' + CHANGED.format(what=f'"{what}"')
         if related:
             note += ' There are tables for these, which may not cover what was asked: ' + '; '.join(list(dict.fromkeys(related))[:6]) + '.'
     if ask.plain:

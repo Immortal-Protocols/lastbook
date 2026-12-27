@@ -378,7 +378,8 @@ class InChat(unittest.TestCase):
             with self.subTest(q=q):
                 got = self.ask(q)
                 self.assertEqual('start the answer with "No"' in got, no)
-                self.assertEqual('start by saying it needs a pressure canner' in got, not no)
+                self.assertEqual('start by saying' in got, not no)
+                self.assertIn('needs a pressure canner', got)
 
     def test_the_rule_allows_mixtures_with_enough_acid(self):
         got = self.ask('Can I water-bath can salsa?')

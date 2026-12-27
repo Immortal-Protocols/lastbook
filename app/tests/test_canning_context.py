@@ -67,6 +67,26 @@ class Match(unittest.TestCase):
                 self.assertFalse(ct.asked(q).matches(caption))
         self.assertEqual(ct.asked('How do I can pickled jalapeño rings?').label, 'pickled jalapeno')
 
+    def test_a_changed_recipe_does_not_match_the_tested_one(self):
+        for q in ('How do I can pickled beets with water instead of vinegar?', 'Can I use half the vinegar in pickled beets?',
+                  'How do I can pickled beets without vinegar?', 'Can I make pickled beets with less sugar?',
+                  'Can I substitute apple cider vinegar in pickled beets?', 'Can I can pickled beets in half-gallon jars?',
+                  'Can I can pickled beets in bigger jars?', 'Can I process pickled beets in the oven?',
+                  'Can I add onions to pickled beets?',
+                  'Can I double the spices in pickled beets?', 'Can I skip the salt in pickled beets?'):
+            with self.subTest(q=q):
+                self.assertFalse(ct.asked(q).matches('Pickled Beets'))
+        for q in ('How do I can pickled beets?', 'How do I can pickled beets in quarts?',
+                  'How long do I process pint jars of pickled beets at 3,000 feet?', 'How much vinegar goes in pickled beets?'):
+            with self.subTest(q=q):
+                self.assertTrue(ct.asked(q).matches('Pickled Beets'))
+
+    def test_a_jar_size_the_table_does_not_list_gets_no_table(self):
+        for q, n in (('Can I can pickled beets in half-pint jars?', 0), ('How do I can pickled beets in quarts?', 1),
+                     ('How do I can pickled beets in pints or quarts?', 1)):
+            with self.subTest(q=q):
+                self.assertEqual(len(ct.matching(ct.asked(q), GUIDE6[15])), n)
+
     def test_a_food_no_list_names_is_still_a_food(self):
         for q, label in (('Can I water-bath can parsnips?', 'parsnips'), ('How do I can pickled radishes?', 'pickled radishes'),
                          ('Canning fiddlehead ferns', 'fiddlehead ferns'), ('How do I can Asian pears?', 'asian pears')):
@@ -160,8 +180,65 @@ class Context(unittest.TestCase):
         self.assertNotIn('Processing times for Pickled Beets', got)
         self.assertIn('Processing times for Pickled Beets', self.ask('How do I can pickled beets?', 'What about a water bath?'))
 
+    def test_a_short_follow_up_keeps_the_safeguards(self):
+        for q in ('Is that safe?', 'Is 10 minutes enough?', 'Are you sure?', 'Really?', 'Why not?'):
+            with self.subTest(q=q):
+                got = self.ask('Can I water-bath can white-flesh peaches?', q)
+                self.assertIn(RULE, got)
+                self.assertIn('No tested recipe for white flesh peaches', got)
+
+    def test_an_added_ingredient_keeps_the_first_food(self):
+        self.hits = [hit(1, 'guide04')]
+        got = self.ask('How do I can carrots?', 'What if I add corn to them?')
+        self.assertNotIn('Processing times for Carrots', got)
+        self.assertIn('No processing-time table for carrots and corn', got)
+        self.assertIn('No processing-time table for carrots and corn', self.ask('How do I can carrots?', 'Can I add corn?'))
+        self.assertIn('Processing times for Carrots', self.ask('How do I can corn?', 'What about carrots?'))
+
+    def test_a_changed_recipe_is_not_given_the_tested_ones_times(self):
+        for qs in (['How do I can pickled beets without vinegar?'], ['How do I can pickled beets?', 'Can I use half the vinegar?'],
+                   ['How do I can pickled beets?', 'Can I use half the vinegar?', 'How long do I process them?'],
+                   ['How do I can pickled beets?', 'What if I use water instead of vinegar?'],
+                   ['How do I can pickled beets?', 'Can I put them in half-gallon jars?']):
+            with self.subTest(qs=qs):
+                got = self.ask(*qs)
+                self.assertNotIn('Processing times for Pickled Beets', got)
+                self.assertNotIn('0–1,000 ft: 30 min', got)
+                self.assertIn('changes the tested recipe', got)
+                self.assertIn('No processing-time table for pickled beets as changed in the question', got)
+                self.assertIn('Pickled Beets (guide06, page 16)', got)   # named, as the recipe it was changed from
+
+    def test_a_change_asked_without_saying_canning_is_still_a_canning_question(self):
+        for q in ('Can I use half the vinegar in pickled beets?', 'Is it OK to put less vinegar in pickled beets?'):
+            with self.subTest(q=q):
+                got = self.ask(q)
+                self.assertIn('changes the tested recipe', got)
+                self.assertNotRegex(got, TIMES)
+        for q in ('How do I clean jars with vinegar?', 'How long do pickled beets last in the fridge?'):
+            with self.subTest(q=q):
+                self.assertNotIn('processing-time table', self.ask(q).lower())
+
+    def test_a_third_turn_does_not_undo_a_change(self):
+        got = self.ask('How do I can pickled beets?', 'What about a water bath without vinegar?', 'How long do I process them?')
+        self.assertNotIn('Processing times for Pickled Beets', got)
+        self.assertIn('plain beets', got)
+
+    def test_no_tested_procedure_means_no_method_is_called_safe(self):
+        for q in ('Can I water-bath can carrots?', 'How do I can carrots?', 'How do I can pork?'):
+            with self.subTest(q=q):
+                got = self.ask(q)
+                self.assertIn('a tested pressure-canning procedure for this exact food, and that none was found here', got)
+                self.assertIn('a pressure canner included', got)
+        self.hits = [hit(1, 'guide04')]
+        got = self.ask('How do I can carrots?')
+        self.assertIn('start by saying it needs a pressure canner', got)
+        self.assertNotIn('none was found here', got)
+        self.assertNotIn('a pressure canner included', got)
+
     def test_a_new_subject_drops_it(self):
         for q in ('How do I store dried beans long term?', 'How long can chicken stay in the fridge?', 'How do I purify water?',
+                  'How do I treat a burn?', 'What is the best way to start a fire?', 'How do I mix concrete?',
+                  'Is it safe to drink pond water?',
                   'How do I bake a cheesecake in a water bath?', 'Is it safe to run a generator in the garage?'):
             with self.subTest(q=q):
                 got = self.ask('How do I can plain green beans?', q)

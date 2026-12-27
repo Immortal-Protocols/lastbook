@@ -48,12 +48,22 @@ simply since six size slice sliced small so some someone something soon spice st
 stop store stored storing stove sure table take ten tell temperature tender than thank thanks that the their them then there
 these they thing think this those three through time to together too top toward trying try two under until up us use used using
 usual vinegar want was wash washed water way we weight weighted well were what when where whether which while who whole why will
-winter with without work would wrong year yes yet you your seven eight nine diced chopped cube cubed chunk ripe dilled pickling
+winter with without work would wrong year yes yet you your goe seven eight nine diced chopped cube cubed chunk ripe dilled pickling
 pickle pickled brine brined unpickled fermented ferment marinated marinate bacteria spore poison poisoning level meter mile
 fridge refrigerate later today tomorrow tonight week month morning friend mom dad grandmother mother neighbor husband wife ve re
 ll s t d m won wouldn shouldn couldn aren wasn haven hot'''.split())
 _VERB = re.compile(r'\b(?:can|canning|canner for|preserv(?:e|ing)|pickl(?:e|ed|ing)|jar(?:ring)?|(?:what|how) about)\s+(?=[a-z])', re.I)
 _STOP = {'in', 'at', 'on', 'for', 'with', 'without', 'from', 'to', 'if', 'when', 'and', 'or', 'by', 'using', 'after', 'is'}
+# A change to a tested recipe: its ingredients, their amounts, the jars or how it is processed. Its times are for the recipe
+# as written, so a changed one matches no table. Words the caption itself has ("No Sugar Added") are not a change.
+_CHANGE = re.compile(
+    r"\b(?:instead|substitut\w*|replac\w*|swap\w*|half(?![- ]pints?)|less|fewer|reduc\w*|extra|double\w*|tripl\w*|"
+    r"cut(?:ting)?\s+(?:back|down)|weaker|dilut\w*|homemade\s+vinegar|different|bigger|larger|smaller|(?:half[- ])?gallons?|"
+    r"oven|microwave\w*|dishwasher|steam\s+canner|instant\s+pot|slow\s+cooker|open[- ]kettle|invert\w*|upside[- ]down)\b", re.I)
+# Leaving an ingredient out: for a pickled food, a change; for "green beans without vinegar", what makes them plain.
+_DROP = re.compile(r"\b(?:no|without|skip\w*|omit\w*|leav(?:e|ing)\s+out)\s+(?:the\s+|any\s+)?(?:vinegar|sugar|salt|"
+                   r"lemon(?:\s+juice)?|citric\s+acid|acid|brine|spices?|garlic|dill)\b", re.I)
+_JARS = re.compile(r'\b(half[- ]pint|pint|quart)s?\b', re.I)
 _WITHOUT = re.compile(r"\b(?:without|not|no|non|un)[\s-]*(?:any\s+|using\s+|adding\s+)?(?:pickl\w*|vinegar|brine)\b", re.I)
 
 _CAPTION = re.compile(r'recommended process(?:ing)? times? for (?P<food>.+?) in an?\b(?P<rest>.*)', re.I)
@@ -95,6 +105,12 @@ def _unknown(words):
     return {w for w in words if len(w) > 1} - FOODS - _KIND - _SNAP - _FILLER - _COMMON
 
 
+def new_words(question):
+    """The words of a question that might name something: a food, or another subject."""
+    words = set(_words(question))
+    return words & FOODS | _unknown(words)
+
+
 def _unlisted(question):
     """What a question asks to can when FOODS does not have it ("parsnips"), or ''."""
     q = question.lower()
@@ -122,7 +138,7 @@ class Ask:
         self.words = set(_words(text))
         self.foods = self.words & FOODS
         self.unknown = _unknown(self.words)
-        said = [p for p in (prepared(question), prepared(earlier), was) if p is not None]
+        said = [p for p in (prepared(question), was, prepared(earlier)) if p is not None]   # the latest that says
         self.plain = not (said and said[0])
         names, before = [], []
         for w in re.findall(r'[a-z]+', text.lower()):
@@ -139,6 +155,8 @@ class Ask:
             names = [_unlisted(earlier) or _unlisted(question)]
         self.named = bool(self.foods or names[0])
         self.label = ('' if self.plain else 'pickled ') + ' and '.join(names) if names else 'pickles'
+        self.changes = [m.group() for m in _CHANGE.finditer(text)] + ([] if self.plain else [m.group() for m in _DROP.finditer(text)])
+        self.jars = {j.lower().replace(' ', '-') for j in _JARS.findall(text)}
 
     def related(self, caption):
         """The same food, prepared the same way (pickled or not); maybe not the same product. A food no list names
@@ -152,6 +170,8 @@ class Ask:
         if not self.related(caption):
             return False
         names = set(_words(caption)) - _FILLER
+        if any(set(_words(c)) - set(_words(caption)) for c in self.changes):
+            return False   # the tested recipe, changed
         if (self.unknown | self.foods - {'pickle'}) - set(_words(caption)):
             return False   # a variety, or part of a mixture, that this table does not name
         snap = 'bean' in self.foods and bool(self.words & _SNAP)
@@ -330,9 +350,19 @@ def about_canning(text):
     return bool(captions(text) or re.search(r'\b(?:pressure|boiling[- ]water)[- ]cann(?:er|ing)', _plain_spaces(text), re.I))
 
 
+def _jars_of(table):
+    text = ' '.join(table['lines']).lower()
+    return {j.replace(' ', '-') for j in _JARS.findall(text)}
+
+
 def matching(ask, text):
-    """The page's tables for the food asked about."""
-    return [t for t in read(text) if ask.matches(t['food'])]
+    """The page's tables for the food asked about, in every jar size asked about."""
+    return [t for t in read(text) if ask.matches(t['food']) and ask.jars <= _jars_of(t)]
+
+
+def readable(text):
+    """The foods whose tables on the page can be read."""
+    return [t['food'] for t in read(text)]
 
 
 def written(tables):

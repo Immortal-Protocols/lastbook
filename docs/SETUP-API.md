@@ -87,8 +87,8 @@ fails as `checksum`, and a 200 to a Range goes on over one connection from the h
   `settings.json` remembers it as before (`app/main.py`).
 - Work in progress: `<parent>/LastbookData.setup/`, holding `downloads/` (partial files with a `.part` suffix and a
   `.json` beside each: url, size, sha256, bytes done, ETag, and `"parallel": true` while pieces may lie past bytes done; a resume then keeps only the hashed run, so at most `AHEAD` pieces are fetched again) and `unpack/` (the new LastbookData being built).
-  A switch that fails leaves `kept-<time>/LastbookData/` there: the person's files (`models/`, `derived/geo/addresses/`)
-  carried into the staged library before it failed, and named in the error. Setup never deletes it: not a later job, its
+  A switch that fails leaves `kept-<time>/LastbookData/` there: the person's files (`models/`, `derived/geo/addresses/`,
+  `derived/geo/maps/`) carried into the staged library before it failed, and named in the error. Setup never deletes it: not a later job, its
   cancel, nor a later successful setup. The person can delete it once the library in use has its AI and address search
   again (or they no longer want them); the work folder itself goes once no `kept-*` is left.
 - The model goes to `LastbookData/models/<file>`. After its SHA-256 matches, setup calls `llm_local.mark_checked(path)`, so
@@ -128,6 +128,8 @@ are served by `engine/setup/api.py` alone. In normal mode `server.py` hands `/ap
 | `POST /api/setup/pick` | `{path}` from the system's folder picker, or `{path: null}`: a place to install (`start {folder}`) or something to `use` (a LastbookData, a folder holding one, or a folder holding a pack zip) |
 | `POST /api/setup/start` `{copy_to}` | manage mode: copies the open library to `<copy_to>/LastbookData` for someone with no internet (#114): the files in `pack-manifest.tsv` (or a state map's `map-set.json`) and the manifest, each written as `.partial`, read back from the drive, and renamed only when what the drive gives back has the right SHA-256; then `START-HERE.txt` beside it (`START-HERE (Lastbook).txt` if the drive already has someone else's). Refused with `code: "fat"` on a FAT drive when a file is 4 GB or more; room is counted in the drive's clusters; a file whose real path leads outside the library refuses the copy. Nothing is downloaded and nothing of the person's own is copied. Item `kind: "copy"`, state `copying`; `result: {files, bytes, folder, start_here}`; cancel keeps what is copied, and copying to the same place again carries on |
 | `POST /api/setup/delete-old` `{path}` | deletes a `LastbookData.old-*` setup moved aside itself (listed in `current.old`): `{ok, deleting}` |
+| `GET /api/setup/maps` | manage mode: the maps the person added to the open library ([MAPS.md](MAPS.md#several-maps-in-one-library)): `{shown, added: [{folder, name}]}`. `shown` is the `folder` of the added map being shown, or null for the library's own |
+| `POST /api/setup/maps` `{show}` or `{file}` | shows the added map in that `folder`, or the library's own (`{show: null}`); or adds the map in the `.zip` at that path on this computer and shows it. Answers like the `GET`, or `{error, code}` with the maps as they were: `missing` (no such map or file), `unpack` (not a whole map), `folder` (the choice could not be saved), `no_space`, `bad_request`, `nothing` (no library open) |
 | `POST /api/setup/remove-ai` | manage mode: deletes `LastbookData/models/<file>` (the library stays): `{ok, freed_bytes}` |
 | `POST /api/setup/server-models` `{address}` | the models of a model server on this computer (#78): `{base, address, models}` from its `/v1/models`, or `{error, code}`: `not_here` (not a loopback address; nothing is asked), `no_answer`, `needs_key` (401 or 403: no key is sent yet), `no_list`, `no_models`. The one request made before a choice, and only when the person presses *List models* |
 | `POST /api/setup/use-server` `{address, model}` | lists the models again and saves the choice in `setup.json` (`model_server: {base, model}`): `{model_server: {address, model}}`, or `not_listed`. While a server is chosen, Chat uses it instead of the local AI (text only, no `view_page`); the local AI file stays. In manage mode the open library switches at once; a choice made in first-run setup counts when the library opens. `SURVIVAL_MODEL_BASE` set at start wins over the saved choice until the person chooses again |
@@ -175,7 +177,8 @@ The owner wants setup to offer one US state's detailed map with any library: loc
 crops and the resource layers (water points, help points, atlas), built by `packaging/build_packs.py map <ST>`
 (rules in `derived/packs/pack-spec.json` → `map_sets.state`). A state map set is self-contained: it is the base map
 plus every row inside the state's box, so it **replaces** the library's map set and never merges with it.
-One state per library for now; choosing another state replaces the first.
+Setup installs one state per library; choosing another state replaces the first. Maps a person built are added beside it on
+the Map screen ([MAPS.md](MAPS.md#several-maps-in-one-library)).
 
 Who owns what: **map-packages** builds, zips, uploads and lists the state maps; **setup-backend** downloads and
 installs them; **setup-ui** shows the choice. The app's Map, Ask and Videos screens are unchanged, and read the new

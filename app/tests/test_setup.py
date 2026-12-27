@@ -4225,6 +4225,34 @@ class Maps(Base):
         self.assertEqual(install.map_name(new), 'CA')
         self.assertEqual((new / 'derived/geo/terrain.sqlite').read_bytes(), map_files['derived/geo/terrain.sqlite'])
 
+    def test_a_repair_keeps_an_added_map_and_shows_it(self):
+        """docs/MAPS.md, Several maps in one library: an added map is the person's, not the pack's."""
+        lib, mf, _ = self.library_with_state_map()
+        make_map(self.tmp / 'RJ.zip', 'RJ')
+        install.add_map(lib, self.tmp / 'RJ.zip')
+        added, shown = install.added_maps(lib), install.shown_map(lib)
+        (lib / 'derived/geo/terrain.sqlite').unlink()
+        s = self.setup('manage', current=lib, manifest=mf)
+        s.start(repair=True)
+        self.assertEqual(self.wait(s)['state'], 'done')
+        new, note = api.startup(self.settings)
+        self.assertIsNone(note.get('error'))
+        self.assertTrue((new / 'derived/geo/terrain.sqlite').is_file())
+        self.assertEqual((install.map_name(new), install.added_maps(new), install.shown_map(new)), ('CA', added, shown))
+
+    def test_a_map_setup_installs_is_shown_rather_than_an_added_one(self):
+        mf, _ = self.map_manifest()
+        lib = install.unpack(self.tmp / 'Lastbook-Small.zip', self.parent, self.installed, Control(), lambda d, t: None)
+        make_map(self.tmp / 'RJ.zip', 'RJ')
+        install.add_map(lib, self.tmp / 'RJ.zip')
+        added = install.added_maps(lib)
+        s = self.setup('manage', current=lib, manifest=mf)
+        s.start(None, False, map_id='CA')
+        self.assertEqual(self.wait(s)['state'], 'done')
+        lib, note = api.startup(self.settings)
+        self.assertIsNone(note.get('error'))
+        self.assertEqual((install.map_name(lib), install.added_maps(lib), install.shown_map(lib)), ('CA', added, None))
+
     def test_check_now_reports_a_damaged_state_map_and_downloads_nothing(self):
         """Check now never downloads, even where Repair would fetch the state map again (#88): it reports the map as damaged."""
         lib, mf, map_files = self.library_with_state_map()

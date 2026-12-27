@@ -9,6 +9,7 @@ renamed when whole, so an unpack that stops (a crash, power) carries on where it
 An upgrade first moves the old library aside to LastbookData.old-<date>; when the app restarts it opens the new one, and only if
 that fails to open is the old one put back (apply_pending, called by app/main.py before the engine starts).
 """
+import contextlib
 import io
 import json
 import os
@@ -16,11 +17,14 @@ import re
 import shutil
 import stat
 import sys
+import threading
 import time
 import zipfile
+import zlib
 from bisect import bisect_right
 from itertools import accumulate
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 
 DATA_NAME = 'LastbookData'
 CATALOG = Path('library-data') / 'catalog.json'
@@ -109,6 +113,10 @@ def _member_parts(info, top_optional=False):
 MAP_FIXED = {'map-set.json', 'derived/geo/national-status.json', 'derived/geo/socal-cells.json', 'library-data/geography/resources/atlas.sqlite'}
 MAP_DIRS = {'', 'derived', 'derived/geo', 'library-data', 'library-data/geography', 'library-data/geography/resources'}
 MAP_SQLITE = re.compile(r'derived/geo/[A-Za-z0-9._-]+\.sqlite')
+MAPS = Path('derived', 'geo', 'maps')            # maps the person added, each in a folder of its own (docs/MAPS.md, Several maps in one library)
+SHOWN = Path('derived', 'geo', 'maps.json')     # {"active": folder}, there only while an added map is the one shown
+MAP_FOLDER = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+ADDED_FOLDER = re.compile(r'.+-\d{9,}')        # as add_map names them: the map's name and the moment it was added
 SQLITE_SIDES = ('-wal', '-shm', '-journal')     # SQLite's own files beside a database: they move with it, or the new one could be damaged
 
 
@@ -463,6 +471,11 @@ def carry_over(old, new, moved=None):
             if f.is_file() and not dest.exists():
                 os.replace(f, dest)
                 moved.append(dest)
+    for part in (MAPS, SHOWN) if map_name(old) == map_name(new) else (MAPS,):     # the maps they added; a library with another map of its own shows that first
+        if (old / part).exists() and not (new / part).exists():
+            (new / part).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(old / part, new / part)
+            moved.append(new / part)
     addresses = old / 'derived' / 'geo' / 'addresses'
     if addresses.is_dir():
         dest_dir = new / 'derived' / 'geo' / 'addresses'
@@ -506,7 +519,7 @@ def switch(new_lib, target, old=None):
             try:
                 _rename(old, target)
             except OSError:
-                still = [str(moved) for moved in carried if moved.is_file()]
+                still = [str(moved) for moved in carried if moved.exists()]
                 raise Refused('activate', f'Lastbook could not put the new library in place ({type(e).__name__}), nor the old one back. '
                                           f'The old library is in {old}.'
                                           + (' These files of yours are still in the new library: ' + ', '.join(still) if still else ''))
@@ -521,7 +534,7 @@ def _refuse_carried_back(carried, new_lib, target, message):
     for moved in carried:
         back = target / moved.relative_to(new_lib)
         try:
-            if moved.is_file() and not back.exists():
+            if moved.exists() and not back.exists():
                 os.replace(moved, back)
         except OSError:
             stuck.append(str(moved))
@@ -560,6 +573,78 @@ def map_name(lib):
         return str(json.loads((Path(lib) / 'pack.json').read_text(encoding='utf-8')).get('map') or 'base')
     except (OSError, ValueError, AttributeError):
         return 'base'
+
+
+def added_maps(lib):
+    """{folder: map name} of the maps the person added, each in MAPS and laid out as a library's own map is."""
+    try:
+        sets = {p.name: map_set(p) for p in sorted((Path(lib) / MAPS).iterdir())}
+    except OSError:
+        return {}
+    return {folder: str(d.get('name') or folder) for folder, d in sets.items() if d}
+
+
+def added_map(lib, folder):
+    """`folder` when it is an added map of this library, else None."""
+    there = isinstance(folder, str) and MAP_FOLDER.fullmatch(folder) and (Path(lib) / MAPS / folder / 'map-set.json').is_file()
+    return folder if there else None
+
+
+def shown_map(lib):
+    """The folder of the added map being shown, or None for the library's own map. A choice that cannot be read, or whose map is gone,
+    means the library's own, which never moves."""
+    try:
+        return added_map(lib, json.loads((Path(lib) / SHOWN).read_text(encoding='utf-8'))['active'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def show_map(lib, folder):
+    """Shows an added map, or the library's own when folder is None. Refused, with nothing changed, when it cannot."""
+    if folder is not None and not added_map(lib, folder):
+        raise Refused('missing', 'That map is not in this library any more.')
+    try:
+        if folder is None:
+            (Path(lib) / SHOWN).unlink(missing_ok=True)
+        else:
+            _write_json(Path(lib) / SHOWN, {'active': folder})
+    except OSError as e:
+        raise Refused('folder', f'Lastbook could not save which map to show ({type(e).__name__}). The map is the same as before.')
+
+
+_adding = threading.Lock()     # one add at a time: they share a folder to unpack in
+
+
+def add_map(lib, zip_path):
+    """Adds the map in zip_path in a folder of its own and shows it. A copy of the same map added earlier goes once the new one is
+    shown; the library's own map and the other added ones are not touched. Raises Refused, or OSError from the disk, with nothing changed."""
+    maps = Path(lib) / MAPS
+    staged = maps / '.adding'
+    with _adding:
+        shutil.rmtree(staged, ignore_errors=True)     # what a stopped add left
+        for p in maps.iterdir() if maps.is_dir() else ():
+            if ADDED_FOLDER.fullmatch(p.name) and not (p / 'map-set.json').is_file():     # an earlier copy that Windows held open when it was replaced
+                shutil.rmtree(p, ignore_errors=True)
+        try:
+            unit = unpack(zip_path, staged, None, SimpleNamespace(check=lambda: None), lambda done, total: None, allowed=map_member)
+            name = str(map_set(unit).get('name') or '')
+            earlier = [folder for folder, other in added_maps(lib).items() if other == name]
+            safe = re.sub(r'[^A-Za-z0-9._-]+', '-', name)[:60].lstrip('.-') or 'map'     # the name comes from the file
+            new = maps / f'{safe}-{time.time_ns()}'     # a new name each time: nothing kept from an earlier copy is taken for this one
+            _rename(unit, new)
+            try:
+                show_map(lib, new.name)
+            except Refused:
+                shutil.rmtree(new, ignore_errors=True)
+                raise
+        except (EOFError, zipfile.BadZipFile, zlib.error) as e:
+            raise Refused('unpack', f'The map file is damaged ({type(e).__name__}).')
+        finally:
+            shutil.rmtree(staged, ignore_errors=True)
+        for folder in earlier:
+            with contextlib.suppress(OSError):
+                (maps / folder / 'map-set.json').unlink()     # first: without it the copy is not listed, even if Windows keeps a file
+            shutil.rmtree(maps / folder, ignore_errors=True)
 
 
 def has_separate_map(lib, *, pack_lists_map=None):
@@ -691,6 +776,9 @@ def _apply_map(work, pend, d, target, note):
         ok = is_library(target)
     except Refused:
         ok = False
+    if ok and map_name(old_dir) != map_name(target):     # not after a repair of the same map
+        with contextlib.suppress(Refused):
+            show_map(target, None)     # the map just installed, rather than an added one
     if not ok and old_dir.is_dir():
         broken = Path(work) / 'map-failed'
         shutil.rmtree(broken, ignore_errors=True)

@@ -94,7 +94,7 @@ const MapView = (() => {
     return HOME;
   }
   const wholeMap = () => st.bounds || US;
-  async function page(main, q, current = () => true) {   // current(): false once the router has moved on
+  async function page(main, q, current = () => true, whole = false) {   // current(): false once the router has moved on. whole: open on the whole of the map
     await localHome();
     if (!current()) return;   // left while the home area loaded: build nothing
     const home = load('mapHome', HOME);
@@ -125,6 +125,7 @@ const MapView = (() => {
     <div class="maptools">
       <section class="panel"><h2>Nearest to the map center</h2><p class="small muted" style="margin:0 0 4px">For the layers you have on. Straight-line distance, not by road.</p><div class="nearres" id="near" aria-live="polite"></div></section>
       <section class="panel"><h2>Your area</h2><p class="small muted" style="margin:0 0 8px">The home button returns here. Saved on this device only.</p><button class="btn plain" id="sethome">Make the map center my area</button>${navigator.geolocation && isSecureContext ? ' <button class="btn plain" id="gps">Use my location</button>' : ''}</section>
+      <section class="panel" id="maps" hidden><h2>Maps</h2><ul class="list" id="maplist"></ul><p class="small muted" style="margin:0 0 8px">Add a map you built yourself, from its .zip file.</p><form class="field" id="mapadd"><label class="sr" for="mapfile">Where the map’s .zip file is on this computer</label><input id="mapfile" type="text" placeholder="Path to a .zip file" autocomplete="off" spellcheck="false"><button class="btn plain">Add</button></form><p class="small" id="mapsay" role="status" style="margin:8px 0 0"></p></section>
       <section class="panel"><h2>What this map covers</h2><ul class="list small" id="mdata"><li class="muted">Loading…</li></ul></section>
     </div></div>`;
     // The map fills the window. With the tools beside it, the page ends where the window does, at the page's own bottom margin (so the
@@ -141,7 +142,7 @@ const MapView = (() => {
     const toolsEdge = () => { const more = tools.scrollHeight - tools.clientHeight; tools.classList.toggle('more-b', more > 1 && tools.scrollTop < more - 1); tools.classList.toggle('more-t', more > 1 && tools.scrollTop > 1) };
     tools.addEventListener('scroll', toolsEdge, { passive: true });
     const toolsSeen = new ResizeObserver(toolsEdge); toolsSeen.observe(tools); [...tools.children].forEach(c => toolsSeen.observe(c));
-    const place = isFinite(lat) && isFinite(lon) ? null : load('mapView', null) || home;   // a bare #/map: where the map was left, then the home area
+    const place = whole || isFinite(lat) && isFinite(lon) ? null : load('mapView', null) || home;   // a bare #/map: where the map was left, then the home area
     const openWhole = !place && !(isFinite(lat) && isFinite(lon));   // nothing says where to open: the whole of this map, once its bounds have come
     st = { lat: isFinite(lat) ? lat : place ? place.lat : 39, lon: isFinite(lon) ? lon : place ? place.lon : -98, z: isFinite(z) ? Math.max(MINZ, Math.min(MAXZ, z)) : place ? place.z : 4,
       on: new Set(on), tiles: new Map(), pending: new Set(), gen: 0, mark: null, sel: null, raf: 0, alive: true, pins: [], pinBox: null, hits: [], serial: { pins: 0, near: 0, members: 0, place: 0 }, hover: null,
@@ -177,6 +178,9 @@ const MapView = (() => {
     st.onKey = e => { if (e.key === 'Escape' && st) { if (!$('layers').hidden) { if ($('layers').contains(document.activeElement)) $('layers-btn').focus(); $('layers').hidden = true; $('layers-btn').setAttribute('aria-expanded', 'false') } else if (!$('pres').hidden) $('pres').hidden = true; else if (!$('card').hidden) closeCard(); else if ($('mapwrap').classList.contains('max')) toggleFull() } };
     document.addEventListener('keydown', st.onKey);
     layerCount();
+    const reopen = (q, whole) => { stop(); page(main, new URLSearchParams(q), current, whole) };
+    maps(() => reopen('', true));
+    if (whole) cv.focus();   // another map was just chosen: what had the focus is gone
     const view = st;   // this view's own answer: a request of a view that has been left or reopened changes nothing
     // Tiles wait for the details to name the map, but not for long: if they stall, the map draws without the version,
     // and asks again with it once the details come
@@ -192,11 +196,37 @@ const MapView = (() => {
     // When map data changes (national build, water import), quietly refresh visible tiles; old tiles stay up until new ones arrive.
     st.nationalTimer = setInterval(async () => {
       if (!st) return;
-      try { const info = await get('/api/map/info').then(r => r.json()); if (!st) return; st.national = info.national; coverage();
+      try { const info = await get('/api/map/info').then(r => r.json()); if (!st) return;
+        if (info.version && mapOf(info.version) !== mapOf(st.ver)) return reopen(location.hash.split('?')[1]);   // another window has chosen another map
+        st.national = info.national; coverage();
         if (info.aerial_rev !== st.aerialRev) { st.aerialRev = info.aerial_rev; st.aerialDetail = info.aerial_detail; for (const v of st.aerial?.values() || []) v.close?.(); st.aerial = new Map(); draw() }  // new sharp photos: new URLs
         if ((info.version || '') !== st.ver) { renew(info.version || ''); st.pinBox = null; draw(); loadPins() } } catch { }
     }, 60000);
     if (!openWhole) { draw(); settle() }
+  }
+  const mapOf = version => /.*~/.exec(version)?.[0];   // the added map a version is of (data_version in server.py); none for the library's own
+  // The maps in this library (docs/MAPS.md, Several maps in one library). Only the computer that holds them may list or change them, so
+  // elsewhere the panel stays hidden. Nothing here says a map is shown until the engine has: reopen() then draws the page from that map.
+  async function maps(reopen) {
+    const view = st, say = $('mapsay'), form = $('mapadd');
+    const ask = change => fetch('/api/setup/maps', change && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) })
+      .then(r => r.json()).catch(() => ({ error: 'Lastbook did not answer. Try again.' }));
+    let busy = false;
+    const change = async (what, button, doing) => {
+      if (busy) return;
+      const from = document.activeElement;   // a button loses the focus when it is disabled
+      busy = button.disabled = true; say.textContent = doing;
+      const { error } = await ask(what);
+      if (st !== view) return;
+      if (!error) return reopen();
+      busy = button.disabled = false; from.focus(); say.textContent = error;
+    };
+    const { error, shown, added } = await ask();
+    if (error || st !== view) return;
+    if (added.length) $('maplist').innerHTML = [{ folder: null, name: 'This library’s map' }, ...added].map(m => `<li class="row"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${escH(m.name)}</span>${m.folder === shown ? '<span class="small muted">Shown</span>' : `<button class="btn plain" data-folder="${escH(m.folder)}" aria-label="Show ${escH(m.name)}">Show</button>`}</li>`).join('');
+    $('maplist').querySelectorAll('button').forEach(b => b.onclick = () => change({ show: b.dataset.folder || null }, b, 'Changing the map…'));
+    form.onsubmit = e => { e.preventDefault(); change({ file: $('mapfile').value }, form.querySelector('button'), 'Adding the map…') };
+    $('maps').hidden = false;
   }
   // What this map really holds, when the server says (an older one sends none of this, and everything stays offered).
   function describe(info) {

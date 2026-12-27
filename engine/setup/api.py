@@ -420,6 +420,33 @@ class Setup:
                 'checked': self._settings().get('checks', {}).get(str(self.current)),   # the last full check of this library (Check now, Repair)
                 **self._cloud_only()}
 
+    def maps(self, change=None):
+        """The open library's maps and the one shown (docs/MAPS.md, Several maps in one library), after `change`: {show: an added map's
+        folder, or null for the library's own} or {file: the path of a map's .zip to add}."""
+        lib = self.current
+        if not lib:
+            return {'error': 'There is no library open yet.', 'code': 'nothing'}
+        try:
+            if change is None:
+                pass
+            elif isinstance(change.get('file'), str):
+                file = Path(change['file'].strip().strip('"')).expanduser()     # Windows' "Copy as path" puts quotes around it
+                if not file.is_file():
+                    return {'error': 'Lastbook cannot find that file.', 'code': 'missing'}
+                install.add_map(lib, file)
+            elif 'show' in change and isinstance(change['show'], (str, type(None))):
+                install.show_map(lib, change['show'])
+            else:
+                return {'error': 'Choose a map to show, or a file to add.', 'code': 'bad_request'}
+        except install.Refused as e:
+            return {'error': e.message, 'code': e.code}
+        except OSError as e:
+            if download.disk_full(e):
+                return {'error': 'The disk filled up. Free some space, then try again.', 'code': 'no_space'}
+            traceback.print_exc()
+            return {'error': f'Lastbook could not add the map ({type(e).__name__}: {e.strerror or e}).', 'code': 'unpack'}
+        return {'shown': install.shown_map(lib), 'added': [{'folder': folder, 'name': name} for folder, name in install.added_maps(lib).items()]}
+
     def _cloud_only(self):
         """What of the open library is only in iCloud (#362): {'cloud_only': the count or None, 'cloud_counting': True while a first
         count runs}. A large library takes a moment, so the count runs in the background and is kept for CLOUD_RECHECK_S; the page
@@ -1897,7 +1924,7 @@ def _keep_unpacked(work, note):
     note['error'] = str(note['error']) + f' What was unpacked is kept in {kept}.'
 
 
-_PERSONS_FILES = (Path('models'), Path('derived', 'geo', 'addresses'))     # what install.carry_over moves into a new library
+_PERSONS_FILES = (Path('models'), Path('derived', 'geo', 'addresses'), install.MAPS)     # what install.carry_over moves into a new library
 
 
 def _kept_name(work):
@@ -2049,6 +2076,8 @@ ROUTES = {
     ('POST', 'finish'): lambda s, b: s.finish(),
     ('POST', 'pick'): lambda s, b: s.pick(files=b.get('files') is True),
     ('POST', 'delete-old'): lambda s, b: s.delete_old(b.get('path')),
+    ('GET', 'maps'): lambda s, b: s.maps(),
+    ('POST', 'maps'): lambda s, b: s.maps(b),
     ('POST', 'remove-ai'): lambda s, b: s.remove_ai(),
     ('POST', 'server-models'): lambda s, b: s.server_models(b.get('address')),
     ('POST', 'use-server'): lambda s, b: s.use_server(b.get('address'), b.get('model')),

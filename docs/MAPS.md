@@ -268,8 +268,11 @@ a local file, and the only step that needs more is the optional coastline (pyosm
 - The data folder must also hold `library-data/` (the base world map and the search library): clone it from an installed
   LastbookData.
 - What it writes: `derived/geo/national.sqlite` (the detailed map), `derived/geo/places.sqlite`, an empty
-  `derived/geo/map.sqlite` placeholder, `national-status.json`, `socal-cells.json` (`[]`) and `map-set.json`.
-  Re-running rebuilds the set in place.
+  `derived/geo/map.sqlite` placeholder, `national-status.json`, `socal-cells.json` (`[]`) and `map-set.json`, which lists
+  only those files. Other files in the folder are left alone.
+- A data folder that already holds a map is refused. `--replace` moves that map's files to a `map-old-…` folder in the data
+  folder, then puts the new map in. The new map is built and checked in a folder of its own first, so a build that fails
+  changes nothing. To go back, move the files in `map-old-…` back to the same places.
 
 ### The coastline gotcha
 

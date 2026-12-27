@@ -10,7 +10,11 @@ step, which runs tools/build_coast.py and needs pyosmium.
 
   python3 tools/build_region.py <extract.gpkg | extract.zip> --name BR-RJ --label "Rio de Janeiro" \
       [--box west,south,east,north] [--coast <coastline.osm.pbf> --coast-close <lon>] \
-      [--data /path/to/LastbookData]
+      [--data /path/to/LastbookData] [--replace]
+
+A data folder that already holds a map is refused. --replace moves that map's files to a map-old-... folder in the data
+folder, then puts the new map in. Either way the new map is built and checked in a folder of its own first, so a build that
+fails changes nothing.
 
 Steps:
   1. tools/build_map.py converts the extract to derived/geo/national.sqlite (the detailed map).
@@ -19,6 +23,7 @@ Steps:
      the full .osm.pbf has them), so without it the sea edge stays the ragged base world map.
   4. Assembles the rest of the set the app reads: places.sqlite, an empty map.sqlite
      placeholder, national-status.json, socal-cells.json ([]) and map-set.json.
+  5. Checks the set as setup does (install.check_map) and moves it into place.
 
 The data folder (--data, else $LASTBOOK_DATA, else the repo root) must also hold library-data/,
 which provides the base world map and the search library: clone it from an installed
@@ -40,6 +45,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+from engine.setup import install  # noqa: E402
+
+# The map layers this build makes: the only files it lists in map-set.json.
+LAYERS = ('national.sqlite', 'map.sqlite', 'places.sqlite', 'national-status.json', 'socal-cells.json')
+ATLAS = 'library-data/geography/resources/atlas.sqlite'     # the base world map: setup counts it as a map file, but it is the library's
 
 # The feature tables tools/build_map.py reads, with the columns it selects. A small extract may
 # lack some of them (a city has no railways), so any missing ones are stubbed in a copy.
@@ -182,6 +193,32 @@ def write_map_placeholder(data):
     db.close()
 
 
+def installed_map(data):
+    """The files of the map the data folder already holds, side files included. Anything else there is not ours to touch."""
+    return [rel for rel in install.map_files(data) if rel != ATLAS]
+
+
+def swap_in(data, staged, old):
+    """Move the old map's files to a new map-old-... folder, then the staged map into data. Renames only; if one fails, all are
+    undone. Returns that folder, or None when there was no map. Not install.swap_map: that also takes out the base world map,
+    which this build does not replace."""
+    backup = Path(tempfile.mkdtemp(prefix=time.strftime('map-old-%Y%m%d-%H%M%S-'), dir=data)) if old else None
+    moves = [(data / rel, backup / rel) for rel in old] + [(staged / rel, data / rel) for rel in install.map_files(staged)]
+    done = []
+    try:
+        for src, dst in moves:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(src, dst)
+            done.append((src, dst))
+    except OSError:
+        for src, dst in reversed(done):
+            os.replace(dst, src)
+        if backup:
+            shutil.rmtree(backup)       # reached only once every file is back, so these are empty folders
+        raise
+    return backup
+
+
 def main():
     ap = argparse.ArgumentParser(description='Build a Lastbook map set for a place from a Geofabrik free GeoPackage')
     ap.add_argument('extract', help='the .gpkg, or a .zip containing one (Geofabrik -free-gpkg-latest.zip)')
@@ -191,6 +228,7 @@ def main():
     ap.add_argument('--coast', help='an .osm.pbf holding natural=coastline ways, for a real sea edge (needs pyosmium)')
     ap.add_argument('--coast-close', type=float, help='longitude well out to sea from the open coast, e.g. 10 for Brazil')
     ap.add_argument('--data', help='LastbookData folder (else $LASTBOOK_DATA, else the repo root)')
+    ap.add_argument('--replace', action='store_true', help='move a map the data folder already holds to a map-old-... folder there first')
     # argparse would read a dash-leading value such as --box -46.7,-24.9,-40.1,-19.9 as an option; merge it.
     argv, i = [], 0
     while i < len(sys.argv[1:]):
@@ -231,16 +269,23 @@ def main():
     data = Path(a.data or os.environ.get('LASTBOOK_DATA') or HERE)
     if not data.is_dir():
         die(f'--data {data}: no such folder')
-    geo = data / 'derived' / 'geo'
-    geo.mkdir(parents=True, exist_ok=True)
-    nat = geo / 'national.sqlite'
+    old = installed_map(data)
+    if old and not a.replace:
+        die(f'{data} already holds a map ({install.map_name(data)}). Build into another --data folder, '
+            'or add --replace to move that map aside and use the new one')
 
-    tempdirs = []
+    # Built inside the data folder, so putting it in place is renames on one disk.
+    work = tempfile.TemporaryDirectory(prefix='map-new-', dir=data)
+    tempdirs = [work]
+    staged = Path(work.name)
+    geo = staged / 'derived' / 'geo'
+    geo.mkdir(parents=True)
+    nat = geo / 'national.sqlite'
     gpkg = open_extract(a.extract, tempdirs)
     gpkg = ensure_tables(gpkg, tempdirs)
     t0 = time.time()
 
-    # build_map.py runs main() on import, so launch it as a subprocess; -I keeps it stdlib-only.
+    # -I keeps it stdlib-only.
     run([sys.executable, '-I', '-B', HERE / 'tools' / 'build_map.py', gpkg, nat])
 
     if box:
@@ -274,22 +319,27 @@ def main():
     db.close()
     (geo / 'national-status.json').write_text(status, encoding='utf-8')
 
-    nplaces = rebuild_places(data, a.label)
-    write_map_placeholder(data)
+    nplaces = rebuild_places(staged, a.label)
+    write_map_placeholder(staged)
     (geo / 'socal-cells.json').write_text('[]', encoding='utf-8')
 
-    files = {}
-    for f in sorted(geo.iterdir()):
-        if f.is_file():
-            files[f.relative_to(data).as_posix()] = f.stat().st_size
-    (data / 'map-set.json').write_text(json.dumps({
+    files = {f'derived/geo/{name}': (geo / name).stat().st_size for name in LAYERS}
+    (staged / 'map-set.json').write_text(json.dumps({
         'name': a.name,
         'files': files,
         'bytes': sum(files.values()),
         'seconds': round(time.time() - t0),
     }, indent=1) + '\n', encoding='utf-8')
 
+    try:
+        install.check_map(staged)
+        backup = swap_in(data, staged, old)
+    except (install.Refused, OSError) as e:
+        die(f'the new map was not put in place: {e}')
+
     print(f'done: {a.name} "{a.label}" — {nfeat} map features, {nplaces} places, {sum(files.values()) / 1e6:.0f} MB in {len(files)} files')
+    if backup:
+        print(f'the map that was there is in {backup}')
     for td in tempdirs:
         td.cleanup()
 

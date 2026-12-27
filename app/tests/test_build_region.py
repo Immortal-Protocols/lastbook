@@ -3,10 +3,11 @@
 Run tools/build_region.py on a small made-up Geofabrik free GeoPackage — three of the twelve feature
 tables, a few points and lines, some inside a clip box and some outside — as its own process, with no
 network and no pyosmium (no --coast), and check the map set the app reads: the five files, the
-map-set.json contract, the app's own queries against the output, the clip, the places schema and
-idempotence.
+map-set.json contract as setup checks it, the app's own queries against the output, the clip, the
+places schema, idempotence, and that a map already in the folder is never lost.
 """
 import json
+import os
 import sqlite3
 import struct
 import subprocess
@@ -14,8 +15,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(HERE / 'tools'))
+import build_region  # noqa: E402
+from engine.setup import install  # noqa: E402
+
 TOOL = HERE / 'tools' / 'build_region.py'
 BOX = '-50,-30,-40,-20'
 
@@ -58,7 +64,8 @@ def make_extract(path):
 
 
 def run_tool(*args):
-    return subprocess.run([sys.executable, '-B', str(TOOL), *map(str, args)], capture_output=True, text=True)
+    return subprocess.run([sys.executable, '-B', str(TOOL), *map(str, args)], capture_output=True, text=True,
+                          encoding='utf-8', env={**os.environ, 'PYTHONIOENCODING': 'utf-8'})
 
 
 class TestBuildRegion(unittest.TestCase):
@@ -83,7 +90,7 @@ class TestBuildRegion(unittest.TestCase):
         geo = self.data / 'derived' / 'geo'
         for f in ('national.sqlite', 'map.sqlite', 'places.sqlite', 'national-status.json', 'socal-cells.json'):
             self.assertTrue((geo / f).is_file(), f)
-        ms = json.loads((self.data / 'map-set.json').read_text())
+        ms = install.check_map(self.data)       # setup's own check of a map set
         self.assertEqual(ms['name'], 'BR-TEST')
         self.assertEqual(set(ms['files']), {f'derived/geo/{f}' for f in
                                             ('national.sqlite', 'map.sqlite', 'places.sqlite', 'national-status.json', 'socal-cells.json')})
@@ -108,9 +115,9 @@ class TestBuildRegion(unittest.TestCase):
         self.assertIsNotNone(meta.get('built'))
         w, s, e, n = map(float, meta['bounds'].split(','))
         self.assertTrue(-50 <= w < e <= -40 and -30 <= s < n <= -20, meta['bounds'])
-        status = json.loads((self.data / 'derived' / 'geo' / 'national-status.json').read_text())
+        status = json.loads((self.data / 'derived' / 'geo' / 'national-status.json').read_text(encoding='utf-8'))
         self.assertEqual(status, {'state': 'complete', 'stage': 'ready', 'features': 2})
-        self.assertEqual(json.loads((self.data / 'derived' / 'geo' / 'socal-cells.json').read_text()), [])
+        self.assertEqual(json.loads((self.data / 'derived' / 'geo' / 'socal-cells.json').read_text(encoding='utf-8')), [])
 
     def test_places_match_the_app_query(self):
         self.build()
@@ -134,9 +141,86 @@ class TestBuildRegion(unittest.TestCase):
         cols = [r[1] for r in db.execute('PRAGMA table_info(feat)')]
         self.assertEqual(cols, ['id', 'layer', 'cls', 'name', 'minz', 'geom'])
 
+    def files(self, root=None):
+        """Every file under a folder with its bytes, to tell whether anything changed."""
+        root = root or self.data
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob('*')) if p.is_file()}
+
+    def install_old_map(self):
+        """A map set from elsewhere, with a layer this build does not make, beside the library's base world map."""
+        old = {'derived/geo/national.sqlite': b'old national', 'derived/geo/water.sqlite': b'old water'}
+        for rel, content in old.items():
+            (self.data / rel).parent.mkdir(parents=True, exist_ok=True)
+            (self.data / rel).write_bytes(content)
+        (self.data / 'map-set.json').write_text(json.dumps({'name': 'OLD', 'files': {r: len(c) for r, c in old.items()}}), encoding='utf-8')
+        atlas = self.data / build_region.ATLAS
+        atlas.parent.mkdir(parents=True)
+        atlas.write_bytes(b'base world map')
+        install.check_map(self.data)
+
+    def test_other_files_are_left_alone_and_not_listed(self):
+        note = self.data / 'derived' / 'geo' / 'README.txt'
+        note.parent.mkdir(parents=True)
+        note.write_text('mine', encoding='utf-8')
+        self.build()
+        self.assertNotIn('derived/geo/README.txt', install.check_map(self.data)['files'])
+        self.assertEqual(note.read_text(encoding='utf-8'), 'mine')
+
+    def test_refuses_a_folder_that_holds_a_map(self):
+        self.install_old_map()
+        before = self.files()
+        r = run_tool(self.extract, '--name', 'BR-TEST', '--label', 'Test Region', '--data', self.data)
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('already holds a map (OLD)', r.stderr)
+        self.assertIn('--replace', r.stderr)
+        self.assertEqual(self.files(), before)
+
+    def test_replace_moves_the_old_map_aside(self):
+        self.install_old_map()
+        self.build('--replace')
+        self.assertEqual(install.check_map(self.data)['name'], 'BR-TEST')
+        self.assertFalse((self.data / 'derived' / 'geo' / 'water.sqlite').exists())     # the old place's layer went with it
+        self.assertEqual((self.data / build_region.ATLAS).read_bytes(), b'base world map')
+        backup, = self.data.glob('map-old-*')
+        self.assertEqual(install.check_map(backup)['name'], 'OLD')      # whole, so it can be put back
+        self.assertEqual(list(self.data.glob('map-new-*')), [])
+
+    def test_a_failed_build_changes_nothing(self):
+        self.install_old_map()
+        before = self.files()
+        r = run_tool(self.extract, '--name', 'BR-TEST', '--label', 'Test Region', '--box', '100,50,101,51', '--data', self.data, '--replace')
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn('no map features', r.stderr)
+        self.assertEqual(self.files(), before)
+
+    def test_a_failed_swap_puts_the_old_map_back(self):
+        self.install_old_map()
+        before = self.files()
+        staged = Path(self.td.name) / 'staged'
+        (staged / 'derived' / 'geo').mkdir(parents=True)
+        for rel in ('derived/geo/national.sqlite', 'derived/geo/places.sqlite', 'map-set.json'):
+            (staged / rel).write_bytes(b'new')
+        new = self.files(staged)
+        moves = len(build_region.installed_map(self.data)) + len(new)
+        replace = os.replace
+        for fails_at in range(1, moves + 1):
+            calls = []
+
+            def flaky(src, dst):
+                calls.append(src)
+                if len(calls) == fails_at:
+                    raise PermissionError(13, 'in use', str(src))
+                return replace(src, dst)
+            with self.subTest(move=fails_at), mock.patch.object(build_region.os, 'replace', flaky):
+                with self.assertRaises(PermissionError):
+                    build_region.swap_in(self.data, staged, build_region.installed_map(self.data))
+                self.assertEqual(self.files(), before)
+                self.assertEqual(self.files(staged), new)
+                self.assertEqual(list(self.data.glob('map-old-*')), [])
+
     def test_idempotent(self):
         self.build()
-        self.build()
+        self.build('--replace')
         self.assertEqual(self.open('national.sqlite').execute('SELECT count(*) FROM feat').fetchone()[0], 2)
         self.assertEqual(self.open('places.sqlite').execute('SELECT count(*) FROM place').fetchone()[0], 2)
 

@@ -6,6 +6,7 @@ being labels of buttons hidden on purpose. A convenience, not a defense: the Con
 Not done: MathJax pages keep their raw TeX, because typesetting it here needs a new third-party package. An accepted limit: 511 pages in the packs, 490 of them in the statistics handbook.
 """
 import html
+import itertools
 import re
 
 MAX_PAGE = 16 * 1024 * 1024   # a larger page is served as it is, unless taking out its blank spreadsheet rows brings it under this
@@ -330,17 +331,78 @@ def _drawers(data):
     return b''.join(out)
 
 
-def transcript_text(vtt):
-    out, last = [], None
-    for line in vtt.decode('utf-8', 'replace').splitlines():
-        s = line.strip()
-        if not s or s.startswith(('WEBVTT', 'NOTE', 'Kind:', 'Language:')) or '-->' in s or s.isdigit():
+_CUE_TIME = re.compile(r'(?:(\d+):)?(\d\d):(\d\d)[.,]\d+[ \t]+-->')
+_CUE_END = re.compile(r'[ \t]+((?:\d+:)?\d\d:\d\d[.,]\d+)(?:[ \t]|$)')
+_VTT_HEADER = re.compile(r'^WEBVTT(?:[ \t]|$)')
+_VTT_NOTE = re.compile(r'^NOTE(?:[ \t]|$)')
+
+
+def _caption_blocks(vtt):
+    """Yield (timing match, payload lines) from timed captions. Identifiers and metadata are not spoken text.
+
+    An empty line ends a block; its timing line follows at most one identifier. Keep numbers inside the payload,
+    including a line containing only digits. Comma timestamps remain accepted for existing subtitle files."""
+    lines = vtt.decode('utf-8-sig', 'replace').splitlines()
+    for number, (nonempty, block) in enumerate(itertools.groupby(lines, key=bool)):
+        if not nonempty:
             continue
-        end = s.rfind('>') + 1      # past the last '>' nothing can match, and a line of nothing but '<' would take quadratic time to find that out
-        s = _TAG.sub('', s[:end]) + s[end:]
-        if s != last:
-            out.append(s)
-        last = s
+        block = list(block)
+        if (number == 0 and _VTT_HEADER.match(block[0])) or _VTT_NOTE.match(block[0]):
+            continue
+        timing = 0
+        match = _CUE_TIME.match(block[0])
+        if not match and len(block) > 1 and '-->' not in block[0]:
+            timing = 1
+            match = _CUE_TIME.match(block[1])
+        if match:
+            yield match, block[timing + 1:]
+
+
+def caption_blocks(vtt):
+    """Yield (start seconds, payload lines), keeping the integer timestamps the readers use."""
+    for match, lines in _caption_blocks(vtt):
+        hours, minutes, seconds = match.groups()
+        yield int(hours or 0) * 3600 + int(minutes) * 60 + int(seconds), lines
+
+
+def _caption_milliseconds(stamp):
+    whole, fraction = stamp.replace(',', '.').split('.')
+    seconds = sum(int(part) * 60 ** place for place, part in enumerate(reversed(whole.split(':'))))
+    return seconds * 1000 + int(fraction.ljust(3, '0')[:3])
+
+
+def transcript_text(vtt):
+    out, previous, last, last_line = [], '', '', ''
+    last_end = None
+    for timing, lines in _caption_blocks(vtt):
+        start = _caption_milliseconds(timing.group(0).split()[0])
+        end = _CUE_END.match(timing.string, timing.end())
+        # Keep timing gaps up to 50 ms continuous; longer pauses mean the words are spoken again.
+        if last_end is None or start > last_end + 50 or not end:
+            previous = last = last_line = ''
+            last_end = None
+        # A shorter overlapping cue does not end the still-active longer cue.
+        last_end = max(last_end or 0, _caption_milliseconds(end.group(1))) if end else None
+        parts = []
+        for line in lines:
+            s = line.strip()
+            if not s:
+                continue
+            end = s.rfind('>') + 1      # past the last '>' nothing can match, and a line of nothing but '<' would take quadratic time to find that out
+            s = _TAG.sub('', s[:end]) + s[end:]
+            if s and (not parts or s != parts[-1]):
+                parts.append(s)
+        full = text = ' '.join(parts)
+        # Growing cues repeat the previous cue; sliding captions repeat its new words or last line.
+        for repeat in (previous, last, last_line):
+            if repeat and text.startswith(repeat) and not text[len(repeat):len(repeat) + 1].strip():
+                text = text[len(repeat):].strip()
+                break
+        previous, last = full or previous, text or last
+        if parts:
+            last_line = parts[-1]
+        if text:
+            out.append(text)
     return ' '.join(out)
 
 

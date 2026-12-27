@@ -125,7 +125,7 @@ const MapView = (() => {
     <div class="maptools">
       <section class="panel"><h2>Nearest to the map center</h2><p class="small muted" style="margin:0 0 4px">For the layers you have on. Straight-line distance, not by road.</p><div class="nearres" id="near" aria-live="polite"></div></section>
       <section class="panel"><h2>Your area</h2><p class="small muted" style="margin:0 0 8px">The home button returns here. Saved on this device only.</p><button class="btn plain" id="sethome">Make the map center my area</button>${navigator.geolocation && isSecureContext ? ' <button class="btn plain" id="gps">Use my location</button>' : ''}</section>
-      <section class="panel" id="maps" hidden><h2>Maps</h2><ul class="list" id="maplist"></ul><p class="small muted" style="margin:0 0 8px">Add a map you built yourself, from its .zip file.</p><form class="field" id="mapadd"><label class="sr" for="mapfile">Where the map’s .zip file is on this computer</label><input id="mapfile" type="text" placeholder="Path to a .zip file" autocomplete="off" spellcheck="false"><button class="btn plain">Add</button></form><p class="small" id="mapsay" role="status" style="margin:8px 0 0"></p></section>
+      <section class="panel" id="maps" hidden><h2>Maps</h2><ul class="list" id="maplist"></ul><p class="small" id="mapsay" role="status" style="margin:8px 0 0"></p></section>
       <section class="panel"><h2>What this map covers</h2><ul class="list small" id="mdata"><li class="muted">Loading…</li></ul></section>
     </div></div>`;
     // The map fills the window. With the tools beside it, the page ends where the window does, at the page's own bottom margin (so the
@@ -205,27 +205,26 @@ const MapView = (() => {
     if (!openWhole) { draw(); settle() }
   }
   const mapOf = version => /.*~/.exec(version)?.[0];   // the added map a version is of (data_version in server.py); none for the library's own
-  // The maps in this library (docs/MAPS.md, Several maps in one library). Only the computer that holds them may list or change them, so
-  // elsewhere the panel stays hidden. Nothing here says a map is shown until the engine has: reopen() then draws the page from that map.
+  // The maps in this library, to choose the one shown (docs/MAPS.md, Several maps in one library). Hidden until a map has been added, in
+  // Library and local AI, and on other devices: only the computer that holds the maps may list or change them. Nothing here says a map is
+  // shown until the engine has: reopen() then draws the page from that map.
   async function maps(reopen) {
-    const view = st, say = $('mapsay'), form = $('mapadd');
+    const view = st, say = $('mapsay');
     const ask = change => fetch('/api/setup/maps', change && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) })
       .then(r => r.json()).catch(() => ({ error: 'Lastbook did not answer. Try again.' }));
     let busy = false;
-    const change = async (what, button, doing) => {
+    const show = async button => {
       if (busy) return;
-      const from = document.activeElement;   // a button loses the focus when it is disabled
-      busy = button.disabled = true; say.textContent = doing;
-      const { error } = await ask(what);
+      busy = button.disabled = true; say.textContent = 'Changing the map…';
+      const { error } = await ask({ show: button.dataset.folder || null });
       if (st !== view) return;
       if (!error) return reopen();
-      busy = button.disabled = false; from.focus(); say.textContent = error;
+      busy = button.disabled = false; button.focus(); say.textContent = error;   // it lost the focus when it was disabled
     };
-    const { error, shown, added } = await ask();
-    if (error || st !== view) return;
-    if (added.length) $('maplist').innerHTML = [{ folder: null, name: 'This library’s map' }, ...added].map(m => `<li class="row"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${escH(m.name)}</span>${m.folder === shown ? '<span class="small muted">Shown</span>' : `<button class="btn plain" data-folder="${escH(m.folder)}" aria-label="Show ${escH(m.name)}">Show</button>`}</li>`).join('');
-    $('maplist').querySelectorAll('button').forEach(b => b.onclick = () => change({ show: b.dataset.folder || null }, b, 'Changing the map…'));
-    form.onsubmit = e => { e.preventDefault(); change({ file: $('mapfile').value }, form.querySelector('button'), 'Adding the map…') };
+    const { shown, added } = await ask();
+    if (st !== view || !added?.length) return;
+    $('maplist').innerHTML = [{ folder: null, name: 'This library’s map' }, ...added].map(m => `<li class="row"><span style="flex:1;min-width:0;overflow-wrap:anywhere">${escH(m.name)}</span>${m.folder === shown ? '<span class="small muted">Shown</span>' : `<button class="btn plain" data-folder="${escH(m.folder)}" aria-label="Show ${escH(m.name)}">Show</button>`}</li>`).join('');
+    $('maplist').querySelectorAll('button').forEach(b => b.onclick = () => show(b));
     $('maps').hidden = false;
   }
   // What this map really holds, when the server says (an older one sends none of this, and everything stays offered).

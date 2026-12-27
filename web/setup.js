@@ -448,6 +448,38 @@
     S.job = r; go('job'); poll();
   }
 
+  /* ---- a map the person built (docs/MAPS.md, Several maps in one library): added here, chosen on the Map screen */
+  const own = { typing: false, path: '', busy: false, note: '', ok: false };   // typing: no picker opened (a browser has none), so the path is typed
+  function renderOwn(focus) {
+    const slot = $('#ownSlot'); if (!slot) return;
+    const off = own.busy ? ' disabled' : '';
+    slot.innerHTML = `<div class="s-have"><div class="s-row">${ico('map', 's-ri')}<span><b>A map you built</b><small>Add it from its .zip file. The Map screen then shows it, and you can switch maps there.</small></span>
+          ${own.typing ? '' : `<button class="btn plain" id="ownPick"${off}>Choose file…</button>`}</div>
+        ${own.typing ? `<div class="s-srv-in">
+          <label class="s-maplabel" for="ownPath">Where the .zip file is on this computer</label>
+          <input id="ownPath" class="s-select" autocomplete="off" spellcheck="false" value="${esc(own.path)}">
+          <div class="s-go left"><button class="btn" id="ownAdd"${off}${i18n('setup.add')}>Add</button><button class="s-link" id="ownCancel">Cancel</button></div>
+        </div>` : ''}</div>${own.note ? `<p class="s-note${own.ok ? ' ok' : ''}" id="ownNote" role="status">${esc(own.note)}</p>` : ''}`;
+    tr(slot);
+    const show = (what, focus) => { Object.assign(own, what); renderOwn(focus) };
+    const add = async path => {
+      show({ path, busy: true, note: 'Adding the map…', ok: true });
+      const r = await call('maps', { file: path }).catch(e => ({ error: e.message }));
+      if (r && r.error) show({ busy: false, note: r.error, ok: false }, own.typing ? '#ownPath' : '#ownNote');
+      else show({ busy: false, typing: false, path: '', note: 'The map was added. The Map screen shows it now.' }, '#ownNote');
+    };
+    if ($('#ownPick')) $('#ownPick').onclick = async () => {
+      const r = await call('pick', { files: true }).catch(() => null);
+      if (r && r.path) return add(r.path);
+      if (!r || !r.cancelled) show({ typing: true, note: '' }, '#ownPath');
+    };
+    if ($('#ownPath')) $('#ownPath').oninput = e => { own.path = e.target.value };   // kept here, so a redraw does not lose it
+    if ($('#ownPath')) $('#ownPath').onkeydown = e => { if (e.key === 'Enter') $('#ownAdd').click() };
+    if ($('#ownAdd')) $('#ownAdd').onclick = () => add(own.path);
+    if ($('#ownCancel')) $('#ownCancel').onclick = () => show({ typing: false, path: '', note: '' }, '#ownPick');
+    const f = focus && $(focus); if (f) { if (focus === '#ownNote') f.tabIndex = -1; f.focus() }
+  }
+
   /* ---- a model server on this computer (#78): Ollama, llama.cpp. Asked only when the person presses List models. */
   const srv = { open: false, address: '', models: null, note: '', ok: false, heading: false };
   function serverBox() {
@@ -556,6 +588,7 @@
           return `<div class="s-row">${ico('map', 's-ri')}<span><b${mNow ? i18n('setup.detailedMapOf', { map: mapName(mNow) }) : i18n('setup.detailedMap')}>${mNow ? 'Detailed map: ' + esc(mapName(mNow)) : 'Detailed map'}</b><small${i18n(mNow ? (mNow === 'us' ? 'setup.mapEverywhere' : 'setup.mapLocal') : 'setup.mapNone')}>${mNow ? (mNow === 'us' ? 'Local streets and terrain everywhere' : 'Local streets, buildings and terrain') : 'None yet. Add one for your state.'}</small></span>
           <button class="btn plain" id="mapCh"${i18n((c.address_indexes || []).length ? 'setup.chooseRegionButton' : 'setup.addAddresses')}>${(c.address_indexes || []).length ? 'Choose state' : 'Add address search'}</button></div>` })() : ''}
       </div>
+      <div id="ownSlot"></div>
       ${cloudNote(c)}
       <div id="srvSlot"></div>
       ${old ? `<div class="s-row s-old">${ico('folder', 's-ri')}<span><b${i18n('setup.oldLibrary')}>The old library is still here</b><small>${esc(home(old.path))}${old.bytes ? ' · ' + size(old.bytes) : ''}</small></span>${confirmOld ? `<span class="s-confirm"><span${i18n('setup.deleteForGood')}>Delete it for good?</span><button class="btn danger" id="oldYes"${i18n('setup.delete')}>Delete</button><button class="btn plain" id="oldNo"${i18n('setup.keep')}>Keep</button></span>` : `<button class="btn plain" id="rmOld">${ico('trash')}<span${i18n('setup.deleteOld')}>Delete it</span></button>`}</div>` : ''}
@@ -567,6 +600,7 @@
       <p class="s-note${noteOk ? ' ok' : ''}" id="haveNote"${note ? '' : ' hidden'}>${esc(note)}</p>
       ${U && U.supported ? `<h2${i18n('setup.appUpdates')}>App updates</h2>${updatesBox()}` : ''}`;
     wireUpdates();
+    renderOwn();
     cloudPoll(c);
     $('#otherLib').onclick = () => haveLibrary(false, $('#otherLib'), { library: true });   // only another LastbookData, on a USB stick or another drive (#266)
     if ($('#libraryUpdate')) $('#libraryUpdate').onclick = () => { setPack(c.pack); choice.ai = !!c.model; go('choose') };

@@ -202,7 +202,7 @@ def pick_folder(files=False):
 
         def ask():
             try:
-                out.append(shell_windows.pick_folder('Choose a library zip or model file' if files else 'Choose a folder', app_folders()[1], files=files))
+                out.append(shell_windows.pick_folder('Choose a library zip, map zip or model file' if files else 'Choose a folder', app_folders()[1], files=files))
             except Exception:
                 traceback.print_exc()
             finally:

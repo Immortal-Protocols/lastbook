@@ -159,6 +159,7 @@ def _same_disk(a, b):
 
 
 STOPPING = {'error': 'Lastbook is still stopping the previous download. Try again in a moment.', 'code': 'busy'}     # a cancelled worker outlived the join
+CHANGING_MAPS = {'error': 'Lastbook is adding a map or changing the one shown. Try again in a moment.', 'code': 'busy'}
 FINISHING = 'Cancelled. Lastbook is finishing the cancellation: the files of this download are cleared when the step it is on ends.'
 
 
@@ -218,6 +219,7 @@ class Setup:
         self.sources = {}          # file name -> a file already on this computer the person chose with `use`
         self.ai_measure, self.measuring = None, False
         self.deleting = set()
+        self.changing_maps = False     # a map is being added, or another one shown: set and cleared by maps()
         self.rejected = {}         # path -> (size, mtime) of a file already here that failed its SHA-256: not offered or used again
         self.cloud, self.cloud_thread = None, None   # (folder, time, hardware.cloud_only) of the open library, counted in the background
         self.job = self._load_job()
@@ -422,14 +424,30 @@ class Setup:
 
     def maps(self, change=None):
         """The open library's maps and the one shown (docs/MAPS.md, Several maps in one library), after `change`: {show: an added map's
-        folder, or null for the library's own} or {file: the path of a map's .zip to add}."""
+        folder, or null for the library's own} or {file: the path of a map's .zip to add}. A change and a job never run together: both
+        work on the library's files, and an upgrade moves its maps."""
         lib = self.current
-        if not lib:
+        if self.mode != 'manage' or not lib:
             return {'error': 'There is no library open yet.', 'code': 'nothing'}
+        if change is not None:
+            with self.lock:
+                if self.job and self.job['state'] in ACTIVE:
+                    return {'error': 'Something is under way in Library and local AI. Pause it, cancel it or let it finish first.', 'code': 'busy'}
+                if busy := self._busy():
+                    return busy
+                self.changing_maps = True
+            try:
+                refused = self._change_maps(lib, change)
+            finally:
+                self.changing_maps = False
+            if refused:
+                return refused
+        return {'shown': install.shown_map(lib), 'added': [{'folder': folder, 'name': name} for folder, name in install.added_maps(lib).items()]}
+
+    def _change_maps(self, lib, change):
+        """Makes one change for maps(). Refused, with the maps as they were, it is the answer that says why."""
         try:
-            if change is None:
-                pass
-            elif isinstance(change.get('file'), str):
+            if isinstance(change.get('file'), str):
                 file = Path(change['file'].strip().strip('"')).expanduser()     # Windows' "Copy as path" puts quotes around it
                 if not file.is_file():
                     return {'error': 'Lastbook cannot find that file.', 'code': 'missing'}
@@ -445,7 +463,6 @@ class Setup:
                 return {'error': 'The disk filled up. Free some space, then try again.', 'code': 'no_space'}
             traceback.print_exc()
             return {'error': f'Lastbook could not add the map ({type(e).__name__}: {e.strerror or e}).', 'code': 'unpack'}
-        return {'shown': install.shown_map(lib), 'added': [{'folder': folder, 'name': name} for folder, name in install.added_maps(lib).items()]}
 
     def _cloud_only(self):
         """What of the open library is only in iCloud (#362): {'cloud_only': the count or None, 'cloud_counting': True while a first
@@ -681,8 +698,8 @@ class Setup:
         with self.lock:
             if self.job and self.job['state'] in ACTIVE + ('paused',):
                 return {'error': 'A download is already under way. Pause or cancel it first.', 'code': 'busy'}
-            if self._running():
-                return dict(STOPPING)
+            if busy := self._busy():
+                return busy
             pack = self.manifest.pack(pack_id) if pack_id else None
             if pack_id and (not pack or not pack['available']):
                 return {'error': 'That library is not available yet.', 'code': 'unavailable'}
@@ -803,8 +820,8 @@ class Setup:
         with self.lock:
             if self.job and self.job['state'] in ACTIVE + ('paused',):
                 return {'error': 'A download is already under way. Pause or cancel it first.', 'code': 'busy'}
-            if self._running():
-                return dict(STOPPING)
+            if busy := self._busy():
+                return busy
             cur = self.current_info()
             if self.mode != 'manage' or not cur:
                 return {'error': 'There is no library to check yet.' if check_only else 'There is no library to repair yet.', 'code': 'nothing'}
@@ -880,8 +897,8 @@ class Setup:
         with self.lock:
             if self.job and self.job['state'] in ACTIVE + ('paused',):
                 return {'error': 'Something else is under way. Let it finish, or cancel it, first.', 'code': 'busy'}
-            if self._running():
-                return dict(STOPPING)
+            if busy := self._busy():
+                return busy
             cur = self.current_info()
             if self.mode != 'manage' or not cur:
                 return {'error': 'There is no library to copy yet.', 'code': 'nothing'}
@@ -1048,6 +1065,10 @@ class Setup:
         t = self.thread
         return bool(t and t.is_alive() and t is not threading.current_thread())
 
+    def _busy(self):
+        """Why no new work on the library's files may begin yet, as the answer to give, or None. Called with self.lock held."""
+        return dict(CHANGING_MAPS) if self.changing_maps else dict(STOPPING) if self._running() else None
+
     def _run(self):
         if self._stages(self.job):
             self._drop_deferred_switch()
@@ -1086,8 +1107,8 @@ class Setup:
 
     def resume(self):
         with self.lock:
-            if self._running() and not (self.job and self.job['state'] in ACTIVE):   # already running (another window): show it
-                return dict(STOPPING)
+            if (busy := self._busy()) and not (self.job and self.job['state'] in ACTIVE):   # already running (another window): show it
+                return busy
             if self.job and self.job['state'] == 'paused':
                 self.job['state'] = 'waiting'
                 for it in self.job['items']:
@@ -1098,8 +1119,8 @@ class Setup:
 
     def retry(self):
         with self.lock:
-            if self._running() and not (self.job and self.job['state'] in ACTIVE):   # already running (another window): show it
-                return dict(STOPPING)
+            if (busy := self._busy()) and not (self.job and self.job['state'] in ACTIVE):   # already running (another window): show it
+                return busy
             if self.job and self.job['state'] == 'failed':
                 self.job['state'], self.job['error'] = 'waiting', None
                 self.job['plan']['retried'] = {}
@@ -1272,6 +1293,8 @@ class Setup:
                 return {'error': 'A check changes nothing, so there is nothing to open.', 'code': 'nothing'}
             if job.get('copy'):       # a copy went to a drive: there is no library here to switch to
                 return {'error': 'A copy has no library to open here. It is on the drive.', 'code': 'nothing'}
+            if self.changing_maps:    # the restart would cut it short
+                return dict(CHANGING_MAPS)
             plan = job['plan']
             folder = plan.get('use_library') or plan['target']
         if not self.on_finish:
@@ -1280,15 +1303,16 @@ class Setup:
         return {'ok': True, 'folder': folder}
 
     def pick(self, files=False):
-        """{path, free_bytes, disk}, or {path: null, cancelled: true}."""
-        path = None
+        """{path, free_bytes, disk}, or {path: null, cancelled}. cancelled is false when no picker opened: there is none in a browser."""
+        path, opened = None, False
         if self.pick_folder:
             try:
                 path = (self.pick_folder(files=True) if files else self.pick_folder()) or None
+                opened = True
             except Exception:
                 traceback.print_exc()
         if not path:
-            return {'path': None, 'cancelled': True}
+            return {'path': None, 'cancelled': opened}
         try:
             free, _ = hardware.disk_of(path)
         except OSError:

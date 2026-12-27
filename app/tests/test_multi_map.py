@@ -150,11 +150,32 @@ class Library(SeveralMaps):
                 (self.lib / install.SHOWN).write_text(text, encoding='utf-8')
                 self.assertIsNone(install.shown_map(self.lib))
 
+    def test_only_a_map_that_is_listed_can_be_shown(self):
+        folder = self.add()
+        maps = self.lib / install.MAPS
+        make_map(maps / '_mine', 'XX', 'Mine', 0, 0)     # whole, in a folder whose name is not one add_map gives
+        for damage in ('', '{', '[]', '{}', '{"name": "RJ"}', None):
+            shutil.copytree(maps / folder, maps / 'broken')
+            (maps / 'broken' / 'map-set.json').unlink()
+            if damage is not None:
+                (maps / 'broken' / 'map-set.json').write_text(damage, encoding='utf-8')
+            self.assertEqual(install.added_maps(self.lib), {folder: 'RJ'}, damage)
+            for other in ('_mine', 'broken'):
+                with self.subTest(other, damage=damage):
+                    with self.assertRaises(install.Refused) as e:
+                        install.show_map(self.lib, other)
+                    self.assertEqual((e.exception.code, install.shown_map(self.lib)), ('missing', folder))
+                    (self.lib / install.SHOWN).write_text(json.dumps({'active': other}), encoding='utf-8')
+                    self.assertIsNone(install.shown_map(self.lib))
+                    install.show_map(self.lib, folder)
+            shutil.rmtree(maps / 'broken')
+
     def test_a_maps_own_name_cannot_choose_where_it_goes(self):
-        for name in ('../../evil', '..', '.adding', '-', 'São Paulo / 1:50', 'x' * 300, 'con\\..\\x'):
+        for name in ('../../evil', '..', '.adding', '-', '_rio', '__', '._-x', 'São Paulo / 1:50', 'x' * 300, 'con\\..\\x', 'CON.x'):
             with self.subTest(name=name):
                 folder = self.add(name)
                 self.assertRegex(folder, install.MAP_FOLDER.pattern + r'\Z')
+                self.assertNotIn('.', folder)     # Windows keeps CON.x and the like for itself
                 self.assertEqual(install.added_maps(self.lib)[folder], name)
         self.assertEqual({rel for rel in contents(self.lib) if not rel.startswith('derived/geo/maps')}, set(self.before))
 
@@ -298,6 +319,39 @@ class Served(SeveralMaps):
         self.add_over_http()     # a newer copy takes the earlier one's place
         self.assertEqual(self.seen(added)['tiles'], ['Addedtown'])
 
+    def test_a_shown_map_that_is_damaged_gives_way_to_the_librarys_own(self):
+        folder = self.add_over_http()
+        added = self.ask('/api/map/info')[1]['version']
+        (self.lib / install.MAPS / folder / 'map-set.json').write_text('{', encoding='utf-8')
+        self.assertEqual(self.ask('/api/setup/maps')[1], {'shown': None, 'added': []})
+        self.assertEqual(self.seen(), dict.fromkeys(('tiles', 'pins', 'mines', 'search'), ['Owntown']))
+        self.assertEqual(self.seen(added)['tiles'], ['Owntown'])
+        self.assertEqual(self.ask('/api/setup/maps', {'show': folder})[1]['code'], 'missing')
+
+    def test_the_maps_change_one_at_a_time(self):
+        rio = self.add()
+        paris = str(self.zip('FR', 'Paris', 2.35, 48.85))
+        entered, release, real, first = threading.Event(), threading.Event(), install.unpack, []
+        def held(*a, **k):
+            entered.set()
+            release.wait(10)
+            return real(*a, **k)
+        with mock.patch.object(install, 'unpack', held):
+            adding = threading.Thread(target=lambda: first.append(self.ask('/api/setup/maps', {'file': paris})))
+            adding.start()
+            self.assertTrue(entered.wait(10))
+            before = contents(self.lib)
+            for change in ({'file': paris}, {'show': None}, {'show': rio}):
+                with self.subTest(change=change):
+                    status, answer = self.ask('/api/setup/maps', change)
+                    self.assertEqual((status, answer['code']), (409, 'busy'))
+            self.assertEqual(contents(self.lib), before)
+            self.assertEqual(self.ask('/api/setup/maps')[1], {'shown': rio, 'added': [{'folder': rio, 'name': 'RJ'}]})     # still answered
+            release.set()
+            adding.join(10)
+        self.assertEqual((first[0][0], sorted(install.added_maps(self.lib).values())), (200, ['FR', 'RJ']))
+        self.assertEqual(self.ask('/api/setup/maps', {'show': rio})[1]['shown'], rio)
+
     def test_a_request_keeps_the_map_it_began_with(self):
         folder = self.add()
         @server.one_map
@@ -310,9 +364,11 @@ class Served(SeveralMaps):
 
     def test_street_addresses_are_the_librarys_whichever_map_is_shown(self):
         self.add()
-        with mock.patch.object(server.address_search, 'find_addresses', return_value=[{'name': 'found'}]) as find:
-            self.assertEqual(self.ask('/api/places?q=Hauptstr.+5,+10117+Berlin')[1], [{'name': 'found'}])
-        self.assertEqual(find.call_args.args[1], self.lib / GEO)
+        for q in ('Hauptstr.+5,+10117+Berlin', '12+Main+St'):
+            with self.subTest(q), mock.patch.object(server.address_search, 'find_addresses', return_value=[]) as find, \
+                    mock.patch.object(server.address_search, 'is_german_postcode_query', return_value=False) as postcode:
+                self.ask(f'/api/places?q={q}')
+                self.assertEqual({c.args[1] for c in (*find.call_args_list, *postcode.call_args_list)}, {self.lib / GEO})
 
     def test_what_cannot_be_done_says_why_and_changes_nothing(self):
         text = self.tmp / 'notes.zip'

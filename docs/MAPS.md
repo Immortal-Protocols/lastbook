@@ -33,16 +33,22 @@ Two kinds of table carry the things a person can tap:
 
 ## Several maps in one library
 
-The map described above is the library's own: the one its pack brought, or the state map Setup put in its place. Under
-**Maps** on the Map screen a person can add maps they built, and choose which one is shown. One is shown at a time.
+The map described above is the library's own: the one its pack brought, or the state map Setup put in its place. A person
+can add maps they built in *Library and local AI* (**A map you built**), and then choose which one is shown under **Maps**
+on the Map screen. One is shown at a time.
 
-- **Adding one.** It takes the path of the map's `.zip`: `map-set.json` and the files it lists, as in the table above, at
-  the top or under `LastbookData/`. The zip gets the checks a downloaded map gets (`unpack` in `engine/setup/install.py`),
-  and the map is shown once it has passed.
+- **Adding one.** It takes the map's `.zip`, chosen with the system's file picker (or by typing its path, in a browser):
+  `map-set.json` and the files it lists, as in the table above, at the top or under `LastbookData/`. The zip gets the
+  checks a downloaded map gets (`unpack` in `engine/setup/install.py`), and the map is shown once it has passed.
 - **Where it goes.** Each added map has a folder of its own, `derived/geo/maps/<name>-<number>/`, laid out as a library
   is. The library's own map is never moved or changed. Adding a map with the `name` of one added before replaces that one.
 - **The choice.** `derived/geo/maps.json` holds the folder of the added map being shown: `{"active": "<name>-<number>"}`.
-  When it is missing, cannot be read, or names a map that is not there, the library's own map is shown.
+  When it is missing, cannot be read, or names a map that is not listed, the library's own map is shown. A map is listed
+  when its folder's name is letters, digits, `.`, `_` and `-`, beginning with a letter or a digit, and its `map-set.json`
+  can be read (`added_map` in `engine/setup/install.py`).
+- **One thing at a time.** Maps are not added or switched while a download, check, repair or copy runs, unless it is
+  paused. While a map is being added or switched, none of those can start or resume, no other map can be added or
+  switched, and Lastbook does not restart into another library.
 - **What changes with it.** Everything the Map screen draws, lists and finds comes from the map shown (`map_dir` in
   `server.py`), its own `atlas.sqlite` included. Street addresses are the exception: their indexes belong to the library,
   so they are searched whichever map is shown.
@@ -203,8 +209,8 @@ The goal is a detailed map for any place a person lives.
 - [ ] **No Southern California box.** `server.py` assumes `map.sqlite` covers Southern California (`_poi_sources`,
   `socal_classes`).
 - [ ] **Setup.** First run asks for a US state map (#267). Installing several maps or a locally built map through
-  Setup is #53. The Map screen already adds [locally built ones](#several-maps-in-one-library), and a hand-built library
-  opens with [`--data`](#opening-a-locally-built-map-on-windows).
+  Setup is #53. *Library and local AI* already adds [locally built ones](#several-maps-in-one-library), and a hand-built
+  library opens with [`--data`](#opening-a-locally-built-map-on-windows).
 - [ ] **Address search.** It knows US state names and US street words. Other countries write the number after the
   street, fold accents, or have no postcode.
 - [ ] **Units.** The map shows distances in miles above 1.6 km and contour lines in feet (`web/map.js`).

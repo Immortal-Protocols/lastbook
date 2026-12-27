@@ -146,14 +146,14 @@ class Map(ux_harness.LibraryTest):
         lat, lon, _ = view(page)
         self.assertAlmostEqual(lat, 52.5, delta=0.3)
 
-    def with_maps(self, status=200):
+    def with_maps(self, status=200, added=({'folder': 'RJ-1', 'name': 'Rio <b>'},)):
         """A page on the map of a library with one added map. Changes of map wait in `asked` for the test to answer them."""
         page, asked, now = self.open(), [], {'info': BASE_ONLY, 'shown': None}
         def maps(route):
             if route.request.method == 'POST':
                 return asked.append(route)
             route.fulfill(status=status, content_type='application/json', body=json.dumps(
-                {'shown': now['shown'], 'added': [{'folder': 'RJ-1', 'name': 'Rio <b>'}]} if status == 200 else {'error': 'Setup is only open on this computer.'}))
+                {'shown': now['shown'], 'added': added} if status == 200 else {'error': 'Setup is only open on this computer.'}))
         page.route('**/api/setup/maps', maps)
         page.route('**/api/map/info', lambda r: r.fulfill(content_type='application/json', body=json.dumps(now['info'])))
         page.route('**/api/map/tile/**', lambda r: r.fulfill(content_type='application/json', body='{"z":8,"layers":{}}'))
@@ -163,16 +163,18 @@ class Map(ux_harness.LibraryTest):
         return page, asked, now
 
     def test_a_refused_change_of_map_keeps_the_map_and_says_why(self):
-        page, asked, _ = self.with_maps()
-        own, rio = page.locator('#maplist li').all()
+        page, asked, _ = self.with_maps(added=({'folder': 'RJ-1', 'name': 'Rio <b>'}, {'folder': 'FR-1', 'name': 'Paris'}))
+        own, rio, paris = page.locator('#maplist li').all()
         show = rio.get_by_role('button')
-        for refusal, said in ((dict(status=400, json={'error': 'That map is not in this library any more.', 'code': 'missing'}), 'That map is not in this library any more.'),
+        for refusal, said in ((dict(status=409, json={'error': 'Something is under way.', 'code': 'busy'}), 'Something is under way.'),
                               (dict(status=500, body='no answer'), 'Lastbook did not answer. Try again.')):
             expect(rio).to_contain_text('Rio <b>')
             show.click()
             expect(page.locator('#mapsay')).to_have_text('Changing the map…')
             expect(own).to_contain_text('Shown')     # until the server has accepted
             expect(show).to_be_disabled()
+            paris.get_by_role('button').click()     # one change at a time
+            self.assertEqual([r.request.post_data_json for r in asked], [{'show': 'RJ-1'}])
             asked.pop().fulfill(**refusal)
             expect(page.locator('#mapsay')).to_have_text(said)
             expect(own).to_contain_text('Shown')
@@ -199,18 +201,6 @@ class Map(ux_harness.LibraryTest):
         expect(page.locator('#mapsay')).to_have_text('Changing the map…')
         self.assertEqual(asked.pop().request.post_data_json, {'show': None})
 
-    def test_a_map_is_added_from_the_path_typed(self):
-        page, asked, _ = self.with_maps()
-        page.fill('#mapfile', '/maps/Lastbook-Map-RJ.zip')
-        page.press('#mapfile', 'Enter')
-        expect(page.locator('#mapsay')).to_have_text('Adding the map…')
-        page.locator('#maplist').get_by_role('button').click()     # one change at a time
-        self.assertEqual([r.request.post_data_json for r in asked], [{'file': '/maps/Lastbook-Map-RJ.zip'}])
-        asked.pop().fulfill(status=400, json={'error': 'Lastbook cannot find that file.', 'code': 'missing'})
-        expect(page.locator('#mapsay')).to_have_text('Lastbook cannot find that file.')
-        expect(page.locator('#mapfile')).to_be_focused()
-        self.assertEqual(page.input_value('#mapfile'), '/maps/Lastbook-Map-RJ.zip')
-
     def test_a_map_chosen_in_another_window_is_followed(self):
         page, _, now = self.with_maps()
         page.clock.install()
@@ -225,10 +215,12 @@ class Map(ux_harness.LibraryTest):
         expect(page.locator('#map-us')).to_have_text('All')
         self.assertEqual(view(page), (-22.9, -43.2, 11))     # where the person was
 
-    def test_another_device_is_not_offered_the_maps(self):
-        page, _, _ = self.with_maps(status=403)
-        page.wait_for_load_state('networkidle')
-        expect(page.locator('#maps')).to_be_hidden()
+    def test_there_is_no_switcher_without_added_maps_or_on_another_device(self):
+        for what in ({'added': ()}, {'status': 403}):
+            with self.subTest(what):
+                page, _, _ = self.with_maps(**what)
+                page.wait_for_load_state('networkidle')
+                expect(page.locator('#maps')).to_be_hidden()
 
     def test_a_map_of_somewhere_else_says_it_has_nothing_in_the_us(self):
         page = self.base_only('#/map?lat=39.74&lon=-104.99&z=8', BERLIN)   # Denver, with Berlin's map active

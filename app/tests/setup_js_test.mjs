@@ -50,6 +50,42 @@ for (const status of ['done', 'paused']) {
   check('shows the saved folder on ' + status, html.includes('A &amp; B/&lt;test&gt;/kept-1/LastbookData'));
 }
 
+const saved = '/drive/A & B/<test>/kept-2/LastbookData';
+const savedHTML = 'A &amp; B/&lt;test&gt;/kept-2/LastbookData';
+const library = { pack: 'small', folder: '/old/LastbookData' };
+
+for (const current of [null, library]) {
+  const p = page({ state: state({ current, kept_files: saved }) });
+  await flush();
+  const html = p.el('#main').innerHTML;
+  check('reopening ' + (current ? 'Library and local AI' : 'Setup') + ' shows the recovery path without a job',
+    html.includes(savedHTML) && !html.includes(saved) && html.includes('derived/geo/addresses'));
+}
+
+for (const button of ['#haveLib', '#start']) {
+  const failed = { code: 'pending', error: 'Lastbook kept your files in ' + saved, kept_files: saved };
+  const p = page({ state: state(), pick: { path: '/other/LastbookData' }, use: failed, start: failed });
+  await flush();
+  p.el('#mapSel').onchange({ target: { value: 'none' } });
+  p.el(button).onclick(); await flush();
+  const note = p.el('#haveNote');
+  check(button + ' shows the actual path on failure and permits another attempt',
+    !note.hidden && note.textContent.includes(saved) && !p.el(button).disabled);
+}
+
+{   // after Check now, a failed Repair returns to Library and local AI with the error
+  const checking = { state: 'verifying', check: true, items: [], overall: {} };
+  const checked = { ...checking, state: 'done', result: { damaged: 1 } };
+  const p = page({ state: state({ current: library, job: checking }), job: checked,
+    start: { code: 'pending', error: 'Lastbook kept your files in ' + saved, kept_files: saved } });
+  await flush();
+  p.timers.at(-1)(); await flush();
+  p.el('#doRepair').onclick(); await flush();
+  const html = p.el('#main').innerHTML;
+  check('a blocked Repair keeps the error when returning from Check now',
+    html.includes('Lastbook kept your files in /drive/' + savedHTML));
+}
+
 {   // an empty manifest is asked for again
   let n = 0;
   const p = page({ state: () => (++n === 1 ? state({ manifest: { packs: [], models: [], maps: [] } }) : state()) });
@@ -89,7 +125,7 @@ for (const status of ['done', 'paused']) {
 
 {   // Cancel while the work cannot stop yet: "Finishing cancellation…" stays until the engine says it has stopped (#463 review)
   const running = { state: 'unpacking', items: [{ kind: 'pack', id: 'small', state: 'unpacking' }], overall: {} };
-  const gone = { state: 'failed', error: { code: 'cancelled', message: 'Cancelled.' }, items: [{ kind: 'pack', id: 'small', state: 'failed' }], overall: {} };
+  const gone = { state: 'failed', kept_files: saved, error: { code: 'cancelled', message: 'Cancelled.' }, items: [{ kind: 'pack', id: 'small', state: 'failed' }], overall: {} };
   let release, stopped = false;
   const p = page({ state: () => state({ job: stopped ? gone : running }), job: () => (stopped ? gone : { ...gone, stopping: true }),
     cancel: () => new Promise(r => { release = () => r({ ...gone, stopping: true }) }) });
@@ -106,6 +142,7 @@ for (const status of ['done', 'paused']) {
   stopped = true;
   p.timers[p.timers.length - 1](); await flush();
   check('it clears to Setup once the work has stopped', !finishing() && p.el('#main').innerHTML.includes('Small'));
+  check('the saved folder is still visible after cancellation', p.el('#main').innerHTML.includes(savedHTML));
 }
 
 {   // a Cancel the engine refuses leaves the job screen up: it does not say "cancelled" while the work runs on

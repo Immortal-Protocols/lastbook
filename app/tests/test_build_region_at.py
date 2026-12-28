@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 import zipfile
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -177,3 +177,53 @@ class Austria(unittest.TestCase):
                 self.assertRaisesRegex(PermissionError, 'busy'):
             at.build(self.root)
         self.assert_intact()
+
+    def test_refuses_to_replace_preview_with_unexpected_files(self):
+        note = self.live / 'data' / 'user-note.txt'
+        note.write_text('keep me\n', encoding='utf-8')
+        try:
+            with patch.object(at.build_map, 'build') as convert:
+                with self.assertRaisesRegex(ValueError, 'user-note.txt'):
+                    at.build(self.root)
+                convert.assert_not_called()
+            self.assertEqual(note.read_text(encoding='utf-8'), 'keep me\n')
+        finally:
+            note.unlink(missing_ok=True)
+        self.assert_intact()
+
+    def test_cleanup_failure_publishes_new_build_and_retains_old(self):
+        # Run in an isolated root so shared class fixtures stay untouched.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / 'sources').mkdir()
+            for pin in (at.OSM, at.BEV):
+                (root / 'sources' / pin.name).write_bytes((self.root / 'sources' / pin.name).read_bytes())
+            with redirect_stdout(io.StringIO()):
+                at.build(root)
+            live, old = root / 'build', root / 'build.old'
+            v1 = snapshot(live)
+            osm_path = root / 'sources' / at.OSM.name
+            with zipfile.ZipFile(osm_path, 'a') as z:
+                z.comment = b'v2 snapshot'
+            new_osm = at.OSM._replace(size=osm_path.stat().st_size, sha256=at.es.sha256(osm_path))
+            real_rmtree = at.shutil.rmtree
+
+            def fail_old(path, *args, **kwargs):
+                if Path(path) == old:
+                    raise PermissionError('locked old preview')
+                return real_rmtree(path, *args, **kwargs)
+
+            err = io.StringIO()
+            with patch.object(at, 'OSM', new_osm), patch.object(at.shutil, 'rmtree', fail_old), \
+                    redirect_stdout(io.StringIO()), redirect_stderr(err):
+                counts = at.build(root)
+            self.assertEqual(counts['retained_old'], 'build.old')
+            self.assertIn('locked old preview', counts['cleanup_error'])
+            self.assertIn('published new build', err.getvalue())
+            self.assertTrue(err.getvalue().isascii())
+            v2 = snapshot(live)
+            self.assertNotEqual(v2, v1)
+            self.assertEqual(snapshot(old), v1)
+            with patch.object(at, 'OSM', new_osm), self.assertRaisesRegex(ValueError, 'build.old'):
+                at.build(root)
+            self.assertEqual(snapshot(live), v2)

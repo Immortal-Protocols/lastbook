@@ -30,9 +30,12 @@ build. Move a damaged file aside before fetching again.
 
 The builder stages `data/`, both archives and the local catalog in `build.new/`. It checks SQLite
 integrity, feature and search rows, receipt fields, allowed Setup members, unpacked sizes and
-SHA-256 hashes before moving the old `build/` aside. If the second rename fails it restores the
-previous directory. Keep personal files out of this replaceable tree. After an interrupted process,
-inspect any remaining `build.new/` or `build.old/` before retrying.
+SHA-256 hashes before moving the old `build/` aside. It refuses to replace a preview directory that
+contains unexpected or personal files (or a modified preview library), so move user files out before
+rebuilding. If the second rename fails it restores the previous directory. If the new bundle
+publishes cleanly but deleting `build.old/` fails, the new build stays live and the builder prints a
+warning so you can inspect and remove `build.old/` before the next rebuild. After an interrupted
+process, inspect any remaining `build.new/` or `build.old/` before retrying.
 
 ## Sources and permissions
 

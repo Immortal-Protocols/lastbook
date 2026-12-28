@@ -11,6 +11,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -315,19 +316,67 @@ def package(work, counts):
     check_package(work, counts)
 
 
+def check_replaceable(live):
+    """Refuse to replace a preview bundle that holds unexpected or modified files."""
+    if install.map_name(live / 'data') != CODE:
+        raise ValueError('Refusing to replace an unrelated build directory')
+    try:
+        catalog_data = json.loads((live / 'data/library-data/catalog.json').read_text(encoding='utf-8'))
+        summary_data = json.loads((live / 'data/library-data/summary.json').read_text(encoding='utf-8'))
+        pack_data = json.loads((live / 'data/pack.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        raise ValueError('Refusing to replace a modified or unreadable preview library') from exc
+    if catalog_data != [] or summary_data != {} or pack_data != {'map': CODE, 'name': TITLE}:
+        raise ValueError('Refusing to replace a modified or populated preview library')
+    expected_dirs = {'data', 'data/derived', 'data/derived/geo', 'data/derived/geo/addresses', 'data/library-data'}
+    expected_files = {
+        MAP_ZIP,
+        ADDRESS_ZIP,
+        CATALOG,
+        'data/map-set.json',
+        'data/pack.json',
+        'data/library-data/catalog.json',
+        'data/library-data/summary.json',
+        *(f'data/{rel}' for rel in (*MAP_FILES, ADDRESS)),
+    }
+    unexpected = []
+    for root, dirs, files in os.walk(live, followlinks=False):
+        rel_root = Path(root).relative_to(live)
+        for name in list(dirs):
+            p = Path(root) / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink() or rel not in expected_dirs:
+                unexpected.append(rel)
+                dirs.remove(name)
+        for name in files:
+            p = Path(root) / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink() or rel not in expected_files:
+                unexpected.append(rel)
+    if unexpected:
+        listed = ', '.join(sorted(unexpected)[:5])
+        raise ValueError(f'Refusing to replace preview with unexpected files ({listed}). '
+                         'Move personal files out before rebuilding.')
+
+
 def build(root):
     for pin in (OSM, BEV):
         pin.check(root / 'sources' / pin.name)
     work, live, old = (root / name for name in ('build.new', 'build', 'build.old'))
     # No per-file switchover: demo, both ZIPs and catalog always move as a unit.
-    if old.exists() or (live.exists() and install.map_name(live / 'data') != CODE):
-        raise ValueError('Check existing build.old or unrelated build directory before rebuilding')
+    if old.exists() and not live.exists():
+        old.rename(live)
+    if old.exists():
+        raise ValueError('Both build and build.old exist. Inspect or remove build.old before rebuilding.')
+    if live.exists():
+        check_replaceable(live)
     work.mkdir()
     try:
         build_databases(root / 'sources', work)
         counts = check_databases(work / 'data')
         package(work, counts)
         if live.exists():
+            check_replaceable(live)
             live.rename(old)
         try:
             work.rename(live)
@@ -340,7 +389,13 @@ def build(root):
         shutil.rmtree(work, ignore_errors=True)
         raise
     if old.exists():
-        shutil.rmtree(old)
+        try:
+            shutil.rmtree(old)
+        except OSError as exc:
+            counts['retained_old'] = old.name
+            counts['cleanup_error'] = str(exc)
+            msg = f'WARNING: {CODE}: published new build, but could not remove {old}: {exc}'
+            print(msg.encode('ascii', 'backslashreplace').decode(), file=sys.stderr, flush=True)
     return counts
 
 

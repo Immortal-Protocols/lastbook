@@ -135,8 +135,8 @@ issue before any code.
 [REGIONS-PY.md](REGIONS-PY.md) does the same for Paraguay as one country-wide region.
 [REGIONS-IE.md](REGIONS-IE.md) does the same for the island of Ireland, including Northern Ireland, as one region.
 [REGIONS-GB-LONDON.md](REGIONS-GB-LONDON.md) does the same for Greater London as one region.
-[MAP-GB-LND.md](MAP-GB-LND.md) shows how to build and preview Greater London with
-`tools/build_region_gb_london.py`, including offline street and postcode search with or without the space.
+[MAP-GB.md](MAP-GB.md) shows how to build and preview England, Scotland, Wales or Greater London
+with `tools/build_region_gb.py`, including offline street, bilingual place and postcode search.
 
 [REGIONS-ES.md](REGIONS-ES.md) does the same for Spain's 17 autonomous communities and its two autonomous cities.
 [REGIONS-FR.md](REGIONS-FR.md) does the same for France's 18 regions, with figures from a trial build.

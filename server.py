@@ -2068,6 +2068,11 @@ class Handler(library.Handler):
             if path == '/api/retrieve':
                 return self.send_json({'q': qs.get('q', ''), 'results': assistant.hybrid(qs.get('q', '')[:200], min(20, int(qs.get('k', 8))), qs.get('kind', 'any')),
                                        'semantic': INDEX.status if INDEX else None})
+            if path == '/api/direct':
+                try:
+                    return self.send_json(assistant.direct(qs.get('q', '')[:200], qs.get('about')))
+                except assistant.DirectContextError as e:
+                    return self.send_json({'error': str(e)}, 400)
             if path == '/api/assistant/status':
                 return self.send_json(dict(assistant.model_status(), coverage=coverage()))
             if path == '/api/tools':

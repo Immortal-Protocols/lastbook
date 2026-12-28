@@ -162,17 +162,35 @@ class Chat(ux_harness.LibraryTest):
         self.assert_citations_have_sources(page)
         expect(self.bot(page).locator('.ans-error')).to_have_text('The connection was lost before the answer finished.')
 
-    # 5. A very long question with no model still gets matching pages
+    # 5. Library-only search results when no model is running
     def test_long_question_without_a_model_shows_pages(self):
         page = self.ask('water ' * 20000)
-        expect(self.bot(page).locator(':scope > .srccards a.srccard').first).to_be_visible()
+        expect(self.bot(page).locator('.lib-results .lib-card a.lc-title').first).to_be_visible()
 
     def test_failed_search_without_a_model_says_so(self):
         page = self.open('#/ask', wait='#chatIn')
-        page.route('**/api/retrieve*', lambda route: route.abort())
+        page.route('**/api/direct*', lambda route: route.abort())
         page.fill('#chatIn', QUESTION)
         page.press('#chatIn', 'Enter')
         expect(self.bot(page).locator('.ans-error')).to_contain_text('The library search did not work either.')
+
+    def test_clear_ambiguous_and_no_match_states_without_a_model(self):
+        page = self.ask('The tap water is off. How do I boil water to make it safe?')
+        bot = self.bot(page)
+        expect(bot.locator('.lib-badge')).to_have_text('Library search results')
+        expect(bot.locator('.lib-guide')).to_contain_text('Get safe drinking water')
+        expect(bot.locator('.lib-limits')).to_be_visible()
+        expect(bot.locator('.lib-more-warn summary')).to_be_visible()
+        expect(bot.locator('.lib-card .lc-open').first).to_contain_text('Read complete page')
+
+        page.fill('#chatIn', 'water or power')
+        page.press('#chatIn', 'Enter')
+        expect(self.bot(page).locator('.lib-ambig')).to_be_visible()
+        self.assertGreaterEqual(self.bot(page).locator('.lib-gchip').count(), 2)
+
+        page.fill('#chatIn', 'zzzznonexistentwarpdrive')
+        page.press('#chatIn', 'Enter')
+        expect(self.bot(page).locator('.lib-nomatch')).to_contain_text('No clear match in this library')
 
     # 6. The Chats panel on a narrow window
     def test_chats_panel_takes_focus_and_escape_closes_it(self):

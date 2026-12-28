@@ -5,6 +5,7 @@ MODEL_URL; clients never see it. Tools can read the public survival library (cat
 gazetteer) and nothing else: no file paths, URLs or shell input are accepted from the model.
 """
 import base64, json, re, socket, sqlite3, threading, time, urllib.error, urllib.request
+from pathlib import Path
 import retrieval
 from engine import encyclopedias
 from engine.paths import ro_uri
@@ -738,3 +739,779 @@ def chat(messages, about, emit, cancelled):
     emit({'type': 'done', 'answer': answer, 'sources': [sess.sources[k] for k in valid],
           'consulted': [v for k, v in sess.sources.items() if k not in valid], 'invalid': invalid, 'tools': tool_log,
           'latency': {'first_token_s': round(first_tok, 2) if first_tok else None, 'total_s': round(time.time() - t0, 2)}})
+
+
+# ------------------------------------------- library-only (no-AI) search -----
+class DirectContextError(ValueError):
+    """Raised when the `about` context parameter is malformed or names an unauthorized item."""
+
+
+_SAFE_ID = re.compile(r'^[A-Za-z0-9._-]{1,120}$')
+_SAFE_TOPIC_ID = re.compile(r'^[A-Za-z0-9_-]{1,64}$')
+_POS_INT = re.compile(r'^[1-9]\d{0,4}$')
+_NONNEG_INT = re.compile(r'^\d{1,7}$')
+_BAD_CTRL = re.compile(r'[\x00-\x1f\x7f]')
+
+_ALLOWED_DIRECT_SUFFIXES = {
+    'pdf': ('.pdf',),
+    'html': ('.html', '.htm'),
+    'htm': ('.html', '.htm'),
+    'pptx': ('.pptx',),
+    'text': ('.txt', '.md'),
+    'txt': ('.txt', '.md'),
+    'video': ('.mp4', '.webm', '.mkv'),
+}
+_STEP_LINE = re.compile(r'^(?:(?:\d+|[a-zA-Z])[.)]\s+|[-•*▪▸]\s+|step\s+\d+\b)', re.I)
+_TOC_DOTS = re.compile(r'\.{4,}\s*\d*\s*$')
+_PAGE_NUM = re.compile(r'^\s*(?:page\s+)?\d{1,4}\s*$', re.I)
+_MEASURE = re.compile(
+    r'\b\d+(?:\.\d+)?\s*(?:min|mins|minute|minutes|hr|hour|hours|sec|seconds|drop|drops|'
+    r'liter|liters|litre|litres|gal|gallon|gallons|tsp|tbsp|cup|cups|ml|mg|g|kg|oz|lb|ft|m|cm|mm|%|°[CF]?|degrees?)\b',
+    re.I,
+)
+_QUALIFIER = re.compile(
+    r'\b(?:if|unless|except|only|when|otherwise|instead|however|above|below|altitude|elevation|mountain|'
+    r'cloudy|murky|dirty|child|children|infant|infants|baby|pregnant|warning|caution|danger|note|important|'
+    r'do\s+not|don\'t|never|cannot|can\'t|will\s+not|won\'t|does\s+not|not\s+remove|seek|doctor|hospital|medical|poison)\b',
+    re.I,
+)
+
+
+def _rel_syntax_ok(rel):
+    if not isinstance(rel, str) or not rel or '\0' in rel or '\\' in rel or rel.startswith('/'):
+        return False
+    parts = rel.split('/')
+    if any(p in ('', '.', '..') for p in parts):
+        return False
+    return S.library.segments_ok(rel)
+
+
+def _served_file_path(rel, suffixes=None, lib_root=None):
+    """Return the verified real Path inside an authorized SERVED_FOLDERS location, or None if refused."""
+    if not _rel_syntax_ok(rel):
+        return None
+    if not any(rel.startswith(f + '/') for f in S.library.SERVED_FOLDERS):
+        return None
+    root = Path(lib_root or S.LIB)
+    target = root / rel
+    try:
+        if not os.path.lexists(target):
+            return None
+        lst = os.lstat(target)
+        if lst.st_nlink > 1 or not os.path.isfile(target):
+            return None
+        st = os.stat(target)
+        if st.st_nlink > 1:
+            return None
+        root_abs = os.path.abspath(root)
+        asked = S.library.parts_below(os.path.abspath(target), root_abs)
+        if asked is None or S.library.parts_refused(asked, folders=True):
+            return None
+        real = S.library.real_path(target)
+        matched = False
+        for folder in S.library.SERVED_FOLDERS:
+            f_dir = root / folder
+            if not os.path.isdir(f_dir):
+                continue
+            parts = S.library.parts_below(real, S.library.real_path(f_dir))
+            if parts is not None and parts:
+                if S.library.parts_refused((*folder.split('/'), *parts), folders=True):
+                    return None
+                matched = True
+                break
+        if not matched:
+            return None
+        if suffixes:
+            if Path(rel).suffix.lower() not in suffixes or Path(real).suffix.lower() not in suffixes:
+                return None
+        return Path(real)
+    except (OSError, ValueError):
+        return None
+
+
+def _sidecar_text_path(rel, lib_root=None):
+    """Return the verified real Path of an extracted text/<id>.txt sidecar inside LIB/text, or None."""
+    if not _rel_syntax_ok(rel) or not rel.startswith('text/') or not rel.lower().endswith('.txt'):
+        return None
+    root = Path(lib_root or S.LIB)
+    text_dir = root / 'text'
+    target = root / rel
+    try:
+        if not os.path.isdir(text_dir) or not os.path.lexists(target):
+            return None
+        if os.lstat(target).st_nlink > 1 or not os.path.isfile(target) or os.stat(target).st_nlink > 1:
+            return None
+        asked = S.library.parts_below(os.path.abspath(target), os.path.abspath(root))
+        if asked is None or S.library.parts_refused(asked, folders=False):
+            return None
+        real = S.library.real_path(target)
+        parts = S.library.parts_below(real, S.library.real_path(text_dir))
+        if not parts or S.library.parts_refused(('text', *parts), folders=False) or not real.lower().endswith('.txt'):
+            return None
+        return Path(real)
+    except (OSError, ValueError):
+        return None
+
+
+def _record_authorized(r, lib_root=None):
+    """True only when a catalog record has an allowlisted kind and its primary file passes containment and refusal rules."""
+    if not isinstance(r, dict):
+        return False
+    kind = (r.get('kind') or '').lower()
+    suffixes = _ALLOWED_DIRECT_SUFFIXES.get(kind)
+    if not suffixes:
+        return False
+    rel = r.get('path')
+    if not _rel_syntax_ok(rel) or not any(rel.startswith(f + '/') for f in S.library.SERVED_FOLDERS):
+        return False
+    parts = tuple(rel.split('/'))
+    if S.library.parts_refused(parts, folders=True) or Path(rel).suffix.lower() not in suffixes:
+        return False
+    if kind == 'video' and rel in S.remote_records():
+        return True
+    return _served_file_path(rel, suffixes=suffixes, lib_root=lib_root) is not None
+
+
+def _html_to_plain(doc):
+    cleaned = re.sub(r'(?is)<(script|style|noscript|nav|footer|header|form)\b[^>]*>.*?</\1>', ' ', doc)
+    cleaned = re.sub(r'(?i)<br\s*/?>|</(?:p|div|li|tr|h[1-6]|blockquote|section|article)>', '\n', cleaned)
+    cleaned = re.sub(r'<[^>]+>', ' ', cleaned)
+    import html as _html
+    return _html.unescape(cleaned)
+
+
+def _authorized_page_texts(r, lib_root=None):
+    """Read extracted or plain-text pages only after enforcing the library file-access boundary."""
+    if not _record_authorized(r, lib_root=lib_root):
+        return []
+    sidecar = _sidecar_text_path(r.get('text_path') or f"text/{r['id']}.txt", lib_root=lib_root)
+    if sidecar is not None:
+        try:
+            if sidecar.stat().st_size <= 16 * 1024 * 1024:
+                t = sidecar.read_text(encoding='utf-8', errors='replace')
+                return t.split('\n\f\n') if '\n\f\n' in t else t.split('\f')
+        except OSError:
+            return []
+    kind = (r.get('kind') or '').lower()
+    if kind not in ('text', 'txt', 'html', 'htm'):
+        return []
+    primary = _served_file_path(r.get('path'), suffixes=_ALLOWED_DIRECT_SUFFIXES[kind], lib_root=lib_root)
+    if primary is None:
+        return []
+    try:
+        max_bytes = getattr(S.saved_pages, 'MAX_READ', 2 * 1024 * 1024)
+        if primary.stat().st_size > max_bytes:
+            return []
+        raw = primary.read_text(encoding='utf-8', errors='replace')
+    except OSError:
+        return []
+    if kind in ('html', 'htm'):
+        raw = _html_to_plain(raw)
+    return [raw] if raw.strip() else []
+
+
+def _authorized_video_cues(r, lib_root=None):
+    """Read video captions/transcripts only from verified served files inside the library boundary."""
+    if not _record_authorized(r, lib_root=lib_root) or r.get('kind') != 'video':
+        return []
+    cat = S.catalog()
+    tx = cat['video_tx'].get(r['path'])
+    vtts = []
+    if tx and tx.get('vtt_path'):
+        vtts.append(tx['vtt_path'])
+    vtts += [c for c in (r.get('captions') or []) if isinstance(c, str) and c.lower().endswith('.vtt')]
+    for rel in vtts:
+        vp = _served_file_path(rel, suffixes=('.vtt',), lib_root=lib_root)
+        if vp is not None:
+            try:
+                if vp.stat().st_size <= getattr(S.saved_pages, 'MAX_TRANSCRIPT', 4 * 1024 * 1024):
+                    return S.vtt_cues(rel)
+            except OSError:
+                continue
+    if tx and tx.get('path'):
+        tp = _served_file_path(tx['path'], suffixes=('.txt', '.vtt'), lib_root=lib_root)
+        if tp is not None:
+            try:
+                if tp.stat().st_size <= getattr(S.saved_pages, 'MAX_TRANSCRIPT', 4 * 1024 * 1024):
+                    return [{'t': None, 'text': x.strip()} for x in tp.read_text(encoding='utf-8', errors='replace').split('\n\n') if x.strip()]
+            except OSError:
+                return []
+    return []
+
+
+def _parse_about(about, cat, resolved_topics, lib_root=None):
+    """Validate `about` context strictly; return None or ('topic'|'doc'|'video', id, num_or_None)."""
+    if about is None or about == '':
+        return None
+    if not isinstance(about, str) or len(about) > 200 or _BAD_CTRL.search(about):
+        raise DirectContextError('Invalid context parameter.')
+    kind, sep, rest = about.partition(':')
+    if not sep or not rest:
+        raise DirectContextError('Invalid context parameter.')
+    if kind == 'topic':
+        if not _SAFE_TOPIC_ID.fullmatch(rest) or rest not in resolved_topics:
+            raise DirectContextError('Unknown guide context.')
+        return ('topic', rest, None)
+    if kind == 'doc':
+        parts = rest.split(':')
+        if not 1 <= len(parts) <= 2 or not _SAFE_ID.fullmatch(parts[0]):
+            raise DirectContextError('Invalid document context.')
+        page = 1
+        if len(parts) == 2:
+            if not _POS_INT.fullmatch(parts[1]):
+                raise DirectContextError('Invalid document page in context.')
+            page = int(parts[1])
+        r = cat.get(parts[0])
+        if not r or r.get('kind') == 'video' or not _record_authorized(r, lib_root=lib_root):
+            raise DirectContextError('Document is not available in this library.')
+        max_pages = r.get('pages')
+        if max_pages and page > max_pages:
+            raise DirectContextError('Page number is out of range for this document.')
+        return ('doc', parts[0], page)
+    if kind == 'video':
+        parts = rest.split(':')
+        if not 1 <= len(parts) <= 2 or not _SAFE_ID.fullmatch(parts[0]):
+            raise DirectContextError('Invalid video context.')
+        t_sec = 0
+        if len(parts) == 2:
+            if not _NONNEG_INT.fullmatch(parts[1]):
+                raise DirectContextError('Invalid video time in context.')
+            t_sec = int(parts[1])
+        r = cat.get(parts[0])
+        if not r or r.get('kind') != 'video' or not _record_authorized(r, lib_root=lib_root):
+            raise DirectContextError('Video is not available in this library.')
+        return ('video', parts[0], t_sec)
+    raise DirectContextError('Invalid context parameter.')
+
+
+def _norm_words(text):
+    return [w.lower() for w in re.findall(r"[\w'-]+", (text or '').replace('\u2019', "'")) if w.strip("'")]
+
+
+def _term_hits(words_set, text_lower, terms):
+    hits = 0
+    for t in terms:
+        if ' ' in t:
+            if t in text_lower:
+                hits += 1
+        elif any(w == t or (len(t) >= 4 and w.startswith(t)) for w in words_set):
+            hits += 1
+    return hits
+
+
+def _page_units(raw):
+    """Split a page into ordered, non-overlapping verbatim units while tracking stripped header/footer lines.
+    Original step numbers and prefixes (e.g. '3.', 'a)', 'Step 2') are kept intact."""
+    if not raw:
+        return [], False, False
+    raw_lines = [re.sub(r'[ \t]{2,}', ' ', ln).strip() for ln in raw.replace('\r\n', '\n').replace('\r', '\n').split('\n')]
+    non_empty = [ln for ln in raw_lines if ln]
+    if not non_empty:
+        return [], False, False
+    trimmed_head = False
+    trimmed_tail = False
+    while non_empty and (_PAGE_NUM.match(non_empty[0]) or _TOC_DOTS.search(non_empty[0])):
+        if not _PAGE_NUM.match(non_empty[0]):
+            trimmed_head = True
+        non_empty.pop(0)
+    while non_empty and (_PAGE_NUM.match(non_empty[-1]) or _TOC_DOTS.search(non_empty[-1])):
+        if not _PAGE_NUM.match(non_empty[-1]):
+            trimmed_tail = True
+        non_empty.pop()
+    if not non_empty:
+        return [], trimmed_head, trimmed_tail
+
+    # Build paragraphs / step lines in exact page order without dropping middle lines silently.
+    units = []
+    cur = []
+    for ln in raw_lines:
+        if not ln:
+            if cur:
+                units.extend(_split_long_unit(' '.join(cur)))
+                cur = []
+            continue
+        if _PAGE_NUM.match(ln) and not units and not cur:
+            continue
+        if _TOC_DOTS.search(ln):
+            if cur:
+                units.extend(_split_long_unit(' '.join(cur)))
+                cur = []
+            if units and units[-1] != '…':
+                units.append('…')
+            else:
+                trimmed_head = True
+            continue
+        if _STEP_LINE.match(ln):
+            if cur:
+                units.extend(_split_long_unit(' '.join(cur)))
+                cur = []
+            units.extend(_split_long_unit(ln))
+        else:
+            cur.append(ln)
+    if cur:
+        units.extend(_split_long_unit(' '.join(cur)))
+    while units and units[0] == '…':
+        units.pop(0)
+        trimmed_head = True
+    while units and units[-1] == '…':
+        units.pop()
+        trimmed_tail = True
+    if units and _PAGE_NUM.match(units[-1]):
+        units.pop()
+    return units, trimmed_head, trimmed_tail
+
+
+def _split_long_unit(text, target=320):
+    if len(text) <= target:
+        return [text]
+    sents = [s.strip() for s in re.split(r'(?<=[.!?])\s+(?=[A-Z0-9(“"•-])', text) if s.strip()]
+    if len(sents) <= 1:
+        return [text]
+    out, buf = [], []
+    for sn in sents:
+        if buf and sum(len(x) for x in buf) + len(buf) + len(sn) > target:
+            out.append(' '.join(buf))
+            buf = []
+        buf.append(sn)
+    if buf:
+        out.append(' '.join(buf))
+    return out
+
+
+def _clip_with_marker(text, primary, expanded, max_chars):
+    """Clip an oversized single sentence on word boundaries around the first matched term, always marking omissions with '…'."""
+    s = text.strip()
+    if len(s) <= max_chars:
+        return s, False, False
+    low = s.lower()
+    pos = 0
+    for term in primary + expanded:
+        idx = low.find(term.lower())
+        if idx >= 0:
+            pos = idx
+            break
+    half = max_chars // 2
+    start = max(0, pos - half // 2)
+    if start + max_chars > len(s):
+        start = max(0, len(s) - max_chars)
+    end = min(len(s), start + max_chars)
+    if start > 0:
+        sp = s.find(' ', start)
+        if 0 < sp < start + 40:
+            start = sp + 1
+    if end < len(s):
+        sp = s.rfind(' ', start, end)
+        if sp > start + max_chars // 2:
+            end = sp
+    piece = s[start:end].strip(' ,;:')
+    return piece, start > 0, end < len(s)
+
+
+def _format_omissions(text, omitted_before, omitted_after):
+    t = text.strip()
+    if not t:
+        return ''
+    if omitted_before and not t.startswith(('…', '...')):
+        t = '… ' + t
+    if omitted_after and not t.endswith(('…', '...')):
+        t = t.rstrip(' ,;:') + ' …'
+    return t
+
+
+def _select_excerpt(raw, primary, expanded, fallback='', max_chars=560):
+    """Select one contiguous verbatim excerpt from a page, keeping adjacent qualifying conditions and step numbers intact,
+    and visibly marking any omitted text before or after with '…'."""
+    units, trimmed_head, trimmed_tail = _page_units(raw)
+    if not units:
+        fb = re.sub(r'\s+', ' ', fallback or '').strip()
+        if not fb:
+            return None
+        clipped, ob, oa = _clip_with_marker(fb, primary, expanded, max_chars)
+        # FTS fallback snippets are always partial extracts unless the whole page was empty.
+        text = _format_omissions(clipped, True, True)
+        return {'text': text, 'omitted_before': True, 'omitted_after': True}
+
+    scores = []
+    for i, u in enumerate(units):
+        if u == '…':
+            scores.append(-1.0)
+            continue
+        low = u.lower()
+        wset = set(_norm_words(low))
+        sc = _term_hits(wset, low, primary) * 3.2 + _term_hits(wset, low, expanded) * 1.1
+        if _STEP_LINE.match(u):
+            sc += 0.45
+        if _MEASURE.search(u):
+            sc += 0.4
+        scores.append(sc)
+
+    best_i = max(range(len(units)), key=lambda i: (scores[i], -i))
+    lo = hi = best_i
+
+    # If the single best unit exceeds max_chars, clip cleanly on word boundaries with visible omission markers.
+    if len(units[best_i]) > max_chars:
+        clipped, ob, oa = _clip_with_marker(units[best_i], primary, expanded, max_chars)
+        ob = ob or trimmed_head or lo > 0
+        oa = oa or trimmed_tail or hi < len(units) - 1
+        return {'text': _format_omissions(clipped, ob, oa), 'omitted_before': ob, 'omitted_after': oa}
+
+    cur_len = len(units[best_i])
+
+    # Include an immediately preceding condition/warning lead-in or step 1 lead-in when it fits.
+    while lo > 0 and units[lo - 1] != '…':
+        prev = units[lo - 1]
+        is_lead = (prev.endswith(':') or bool(_QUALIFIER.search(prev)) or
+                   (bool(_STEP_LINE.match(units[lo])) and bool(_STEP_LINE.match(prev))) or
+                   scores[lo - 1] >= max(2.0, scores[best_i] * 0.6))
+        if not is_lead or cur_len + 1 + len(prev) > max_chars:
+            break
+        lo -= 1
+        cur_len += 1 + len(prev)
+
+    # Expand contiguously forward for consecutive steps, matching lines, and qualifying conditions/warnings.
+    qual_cap = max_chars + 240
+    while hi + 1 < len(units):
+        nxt = units[hi + 1]
+        if nxt == '…':
+            if hi + 2 < len(units) and scores[hi + 2] >= 2.0 and cur_len + 3 + len(units[hi + 2]) <= max_chars:
+                hi += 2
+                cur_len += 3 + len(units[hi])
+                continue
+            break
+        is_qual = bool(_QUALIFIER.search(nxt))
+        is_step_cont = bool(_STEP_LINE.match(nxt)) and (bool(_STEP_LINE.match(units[hi])) or scores[hi + 1] > 0)
+        is_match = scores[hi + 1] > 0
+        budget = qual_cap if is_qual else max_chars
+        if (is_qual or is_step_cont or is_match) and cur_len + 1 + len(nxt) <= budget:
+            hi += 1
+            cur_len += 1 + len(nxt)
+        else:
+            break
+
+    # If the anchor still has room and sits right at the start, include one following context unit if short.
+    if lo == hi and hi + 1 < len(units) and units[hi + 1] != '…' and cur_len + 1 + len(units[hi + 1]) <= max_chars:
+        hi += 1
+
+    omitted_before = trimmed_head or lo > 0
+    omitted_after = trimmed_tail or hi < len(units) - 1
+    body = '\n'.join(units[lo:hi + 1])
+    return {
+        'text': _format_omissions(body, omitted_before, omitted_after),
+        'omitted_before': omitted_before,
+        'omitted_after': omitted_after,
+    }
+
+
+def _match_guides(q, primary, expanded, forced_topic_id, resolved_map):
+    """Classify guide matching into 'clear', 'ambiguous', or 'none', keeping all curator warnings reachable."""
+    raw_topics = [t for t in S.topics() if t.get('id') in resolved_map]
+    q_low = q.lower()
+    ranked = []
+    for raw_t in raw_topics:
+        tid = raw_t['id']
+        if forced_topic_id and tid != forced_topic_id:
+            continue
+        title_str = f"{raw_t.get('title', '')} {raw_t.get('short', '')}".lower()
+        title_words = set(_norm_words(title_str))
+        kw_list = [k.lower() for k in (raw_t.get('keywords') or [])]
+        kw_str = ' '.join(kw_list)
+        kw_words = set(_norm_words(kw_str))
+        intro_str = (raw_t.get('intro') or '').lower()
+        intro_words = set(_norm_words(intro_str))
+
+        p_title = _term_hits(title_words, title_str, primary)
+        p_kw = _term_hits(kw_words, kw_str, primary)
+        p_intro = _term_hits(intro_words, intro_str, primary)
+        e_hits = _term_hits(title_words | kw_words | intro_words, f"{title_str} {kw_str} {intro_str}", expanded)
+
+        tsc = p_title * 3.0 + p_kw * 2.0 + p_intro * 0.9 + e_hits * 0.55
+        for kw_l in kw_list:
+            if ' ' in kw_l and kw_l in q_low:
+                tsc += 2.6
+
+        choice_scores = []
+        for c in (raw_t.get('choices') or []):
+            if c.get('goto'):
+                continue
+            ch_head = f"{c.get('label', '')} {c.get('hint', '')}".lower()
+            ch_head_w = set(_norm_words(ch_head))
+            c_reads = ' '.join(f"{r.get('label', '')} {r.get('note', '')}" for r in (c.get('read') or [])).lower()
+            c_words = ch_head_w | set(_norm_words(c_reads))
+            csc = (_term_hits(ch_head_w, ch_head, primary) * 2.0 +
+                   _term_hits(c_words, f"{ch_head} {c_reads}", primary) * 1.2 +
+                   _term_hits(c_words, f"{ch_head} {c_reads}", expanded) * 0.6)
+            if csc > 0:
+                choice_scores.append((csc, c.get('id')))
+        choice_scores.sort(key=lambda x: -x[0])
+        top_csc, top_cid = choice_scores[0] if choice_scores else (0.0, None)
+        second_csc = choice_scores[1][0] if len(choice_scores) > 1 else 0.0
+        choice_clear = top_csc >= 2.2 and top_csc >= second_csc * 1.25
+
+        if raw_t.get('mode') == 'now' and (tsc > 0 or top_csc > 0):
+            tsc += 0.35
+        total = tsc + top_csc * 1.15
+        if forced_topic_id or total >= 2.2:
+            ranked.append({
+                'tid': tid,
+                'score': total if not forced_topic_id else max(total, 12.0),
+                'choice_id': top_cid if (choice_clear or (forced_topic_id and top_csc > 0)) else None,
+                'choice_score': top_csc,
+                'primary_matched': (p_title + p_kw + p_intro) > 0 or top_csc >= 2.0,
+            })
+
+    ranked.sort(key=lambda x: -x['score'])
+    if not ranked:
+        return 'none', None, [], [], []
+
+    top = ranked[0]
+    second = ranked[1] if len(ranked) > 1 else None
+    is_clear = bool(forced_topic_id) or (
+        top['primary_matched'] and top['score'] >= 4.2 and (second is None or top['score'] >= second['score'] * 1.38)
+    )
+
+    def guide_summary(entry):
+        rt = resolved_map[entry['tid']]
+        res_c = next((c for c in (rt.get('choices') or []) if c.get('id') == entry['choice_id'] and not c.get('goto')), None)
+        choice_out = None
+        if res_c:
+            choice_out = {
+                'id': res_c['id'],
+                'label': res_c.get('label', ''),
+                'hint': res_c.get('hint', ''),
+                'read': [r for r in (res_c.get('read') or []) if r.get('doc') or r.get('zim')][:4],
+            }
+        return {
+            'id': rt['id'],
+            'title': rt.get('title', ''),
+            'short': rt.get('short', ''),
+            'mode': rt.get('mode', 'now'),
+            'warnings_count': len([l for l in (rt.get('limits') or []) if l.get('text')]),
+            'choice': choice_out,
+            'href': f"#/t/{rt['id']}" + (f"/{choice_out['id']}" if choice_out else ''),
+        }
+
+    if not is_clear:
+        close = [guide_summary(e) for e in ranked if e['score'] >= top['score'] * 0.55][:3]
+        return 'ambiguous', None, close, [], []
+
+    best_t = resolved_map[top['tid']]
+    g_out = guide_summary(top)
+
+    # Keep EVERY curator warning from the matched guide reachable (ordered with query-relevant warnings first, rest preserved).
+    ranked_lims = []
+    for idx, lim in enumerate(best_t.get('limits') or []):
+        if not lim.get('text'):
+            continue
+        l_low = lim['text'].lower()
+        l_words = set(_norm_words(l_low))
+        lsc = _term_hits(l_words, l_low, primary) * 2.0 + _term_hits(l_words, l_low, expanded) * 0.8
+        src = lim.get('src') or {}
+        doc_id = src.get('id') if src and _record_authorized(S.catalog()['by_id'].get(src.get('id'))) else None
+        ranked_lims.append((-lsc, idx, {
+            'text': lim['text'],
+            'doc_id': doc_id,
+            'page': lim.get('page') if doc_id else None,
+            'publisher': (src.get('publisher') or src.get('title')) if doc_id else None,
+            'zim': lim.get('zim') if lim.get('zim') else None,
+        }))
+    ranked_lims.sort(key=lambda x: (x[0], x[1]))
+    all_limits = [x[2] for x in ranked_lims]
+
+    raw_disagree = ((best_t.get('gaps') or {}).get('disagree') or [])
+    disagree = [d for d in raw_disagree if _term_hits(set(_norm_words(d.lower())), d.lower(), primary + expanded) > 0][:3]
+    return 'clear', g_out, [], all_limits, disagree
+
+
+def direct(q, about=None):
+    """Library-only search results when no AI model is available: verbatim excerpts with explicit omission markers,
+    original step numbering preserved, strict library file-access boundary checks, and reachable curator warnings."""
+    t0 = time.time()
+    q = str(q or '').strip()[:200]
+    cat = S.catalog()['by_id']
+    resolved_list = S.topics_resolved()
+    resolved_map = {t['id']: t for t in resolved_list if t.get('id')}
+    parsed_about = _parse_about(about, cat, resolved_map)
+
+    content, groups = S.query_groups(q) if q else ([], [])
+    primary = list(dict.fromkeys(w for w in content if len(w) >= 2))
+    expanded = list(dict.fromkeys(w for g in groups for w in g if w not in primary and len(w) >= 3))
+
+    forced_topic = parsed_about[1] if parsed_about and parsed_about[0] == 'topic' else None
+    guide_state, guide, guide_options, limits, disagree = _match_guides(q, primary, expanded, forced_topic, resolved_map)
+
+    sess = Session()
+    curated_meta = {}  # (doc_id, page) -> {label, note}
+
+    def add_doc_page(doc_id, page, label=None, note=None, excerpt=''):
+        r = cat.get(doc_id)
+        if not _record_authorized(r) or r.get('kind') == 'video':
+            return None
+        pub = S.public(r)
+        pg = page if r['kind'] == 'pdf' else None
+        if pg and r.get('pages') and not 1 <= pg <= r['pages']:
+            return None
+        src = {'doc_id': doc_id, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'],
+               'kind': r['kind'], 'trust': pub['trust'], 'pages': pub['pages'], 'page': pg, 't': None,
+               'duration': pub.get('duration'), 'thumb': pub.get('thumb'), 'excerpt': excerpt,
+               'notes': (r.get('notes') or '')[:300],
+               'imageOnly': (r.get('searchability') or '').startswith('image-only')}
+        k = sess.add(src)
+        if label or note:
+            curated_meta[(doc_id, pg)] = {'label': label or '', 'note': note or ''}
+        return k
+
+    # 1. Open document or video context ("Ask about this") comes first.
+    about_doc = None
+    if parsed_about:
+        akind, aid, anum = parsed_about
+        if akind == 'doc':
+            about_doc = aid
+            add_doc_page(aid, anum or 1)
+        elif akind == 'video':
+            r = cat[aid]
+            pub = S.public(r)
+            cues = _authorized_video_cues(r)
+            near = [c for c in cues if c['t'] is not None and anum - 45 <= c['t'] <= anum + 90][:6] or cues[:6]
+            txt = ' '.join(c['text'] for c in near)[:600]
+            sess.add({'doc_id': aid, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'],
+                      'kind': 'video', 'trust': pub['trust'], 'pages': None, 'page': None,
+                      't': near[0]['t'] if near and near[0]['t'] is not None else anum,
+                      'duration': pub.get('duration'), 'thumb': pub.get('thumb'), 'excerpt': txt,
+                      'notes': (r.get('notes') or '')[:300]})
+
+    # 2. Curated pages from a clearly matched guide situation.
+    if guide_state == 'clear' and guide and guide.get('choice'):
+        for item in guide['choice']['read'][:2]:
+            doc_id = item.get('doc')
+            if doc_id and doc_id in cat and _record_authorized(cat[doc_id]):
+                r = cat[doc_id]
+                if r['kind'] == 'video':
+                    pub = S.public(r)
+                    cues = _authorized_video_cues(r)
+                    txt = ' '.join(c['text'] for c in cues[:5])[:500]
+                    t_val = item.get('t') if item.get('t') is not None else (cues[0]['t'] if cues else 0)
+                    sess.add({'doc_id': doc_id, 'title': pub['title'], 'publisher': pub['publisher'],
+                              'year': pub['year'], 'kind': 'video', 'trust': pub['trust'], 'pages': None,
+                              'page': None, 't': t_val, 'duration': pub.get('duration'), 'thumb': pub.get('thumb'),
+                              'excerpt': txt, 'notes': (r.get('notes') or '')[:300]})
+                    curated_meta[(doc_id, None)] = {'label': item.get('label') or '', 'note': item.get('note') or ''}
+                else:
+                    add_doc_page(doc_id, item.get('page') or 1, item.get('label'), item.get('note'))
+
+    # 3. Hybrid keyword + semantic retrieval, filtered strictly through _record_authorized.
+    if q:
+        if about_doc:
+            for h in hybrid(q, 4, doc=about_doc):
+                if _record_authorized(cat.get(h.get('doc_id'))):
+                    sess.add(h)
+        wants_video = bool(re.search(r'\bvideos?\b|\bwatch\b', q, re.I))
+        for h in hybrid(q, 10, kind='video' if wants_video and about_doc else 'any'):
+            if _record_authorized(cat.get(h.get('doc_id'))):
+                sess.add(h)
+        for it in encyclopedia_hits(q, limit=2, excerpt=360):
+            src = wiki_row(it)
+            if source_known(src):
+                sess.add(src)
+
+    sources = list(sess.sources.values())[:8]
+    results = []
+    strong_page_hits = 0
+
+    for s in sources:
+        if s.get('kind') == 'zim':
+            ex = re.sub(r'\s+', ' ', s.get('excerpt') or '').strip()
+            excerpt_obj = None
+            if ex:
+                clipped, _, _ = _clip_with_marker(ex, primary, expanded, 460)
+                excerpt_obj = {'text': _format_omissions(clipped, True, True), 'omitted_before': True, 'omitted_after': True}
+            s['excerpt'] = excerpt_obj['text'] if excerpt_obj else ''
+            if len(results) < 5 and excerpt_obj:
+                results.append({
+                    'key': s['key'], 'doc_id': s['doc_id'], 'title': s['title'], 'publisher': s.get('publisher') or '',
+                    'year': s.get('year') or '', 'kind': 'zim', 'trust': s.get('trust') or '',
+                    'page': None, 'pages': None, 't': None, 'path': s.get('path'), 'zim': s.get('zim'),
+                    'excerpt': excerpt_obj, 'image_only': False, 'curated_label': '', 'curated_note': '',
+                })
+            continue
+
+        r = cat.get(s.get('doc_id'))
+        if not _record_authorized(r):
+            continue
+        excerpt_obj = None
+        image_only = bool(s.get('imageOnly'))
+        if r['kind'] == 'video':
+            cues = _authorized_video_cues(r)
+            t_at = s.get('t') or 0
+            if cues:
+                near = [c for c in cues if c['t'] is not None and t_at - 15 <= c['t'] <= t_at + 75][:6] or cues[:6]
+                raw_v = ' '.join(c['text'] for c in near).strip()
+                ob = bool(near and cues and near[0] is not cues[0])
+                oa = bool(near and cues and near[-1] is not cues[-1])
+                clipped, cob, coa = _clip_with_marker(raw_v, primary, expanded, 480)
+                if clipped:
+                    excerpt_obj = {
+                        'text': _format_omissions(clipped, ob or cob, oa or coa),
+                        'omitted_before': ob or cob,
+                        'omitted_after': oa or coa,
+                    }
+            s['excerpt'] = excerpt_obj['text'] if excerpt_obj else ''
+        else:
+            ps = _authorized_page_texts(r)
+            pg = s.get('page') or 1
+            raw = ps[pg - 1] if 0 < pg <= len(ps) else ''
+            fb_ex = (s.get('excerpt') or '').strip()
+            if not raw.strip() and not fb_ex:
+                image_only = r['kind'] == 'pdf'
+                s['excerpt'] = ''
+            else:
+                excerpt_obj = _select_excerpt(raw, primary, expanded, fallback=fb_ex, max_chars=560)
+                s['excerpt'] = excerpt_obj['text'] if excerpt_obj else ''
+                chk = (raw or fb_ex).lower()
+                if _term_hits(set(_norm_words(chk)), chk, primary) > 0:
+                    strong_page_hits += 1
+
+        cm = curated_meta.get((s.get('doc_id'), s.get('page'))) or {}
+        if len(results) < 5 and (excerpt_obj or image_only or cm.get('note')):
+            results.append({
+                'key': s['key'],
+                'doc_id': s['doc_id'],
+                'title': s['title'],
+                'publisher': s.get('publisher') or '',
+                'year': s.get('year') or '',
+                'kind': s['kind'],
+                'trust': s.get('trust') or '',
+                'page': s.get('page'),
+                'pages': s.get('pages'),
+                't': s.get('t'),
+                'duration': s.get('duration'),
+                'thumb': s.get('thumb'),
+                'excerpt': excerpt_obj,
+                'image_only': image_only,
+                'curated_label': cm.get('label') or '',
+                'curated_note': cm.get('note') or '',
+            })
+
+    if parsed_about and (results or sources):
+        match_quality = 'clear'
+    elif guide_state == 'clear' or (strong_page_hits > 0 and guide_state != 'ambiguous'):
+        match_quality = 'clear'
+    elif guide_state == 'ambiguous' or results or sources:
+        match_quality = 'ambiguous'
+    else:
+        match_quality = 'none'
+
+    hl = [w for w in primary + expanded if ' ' not in w and len(w) >= 3][:12]
+    return {
+        'q': q,
+        'mode': 'library_results',
+        'match': match_quality,
+        'guide_state': guide_state,
+        'guide': guide,
+        'guide_options': guide_options,
+        'limits': limits,
+        'disagree': disagree,
+        'terms': hl,
+        'results': results,
+        'sources': sources,
+        'latency_ms': round((time.time() - t0) * 1000),
+    }

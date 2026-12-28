@@ -149,13 +149,13 @@ const Chat = (() => {
     const still = ix.state === 'indexing' || ix.state === 'indexing (other process)' ? ` · <span class="muted">still indexing (${(ix.chunks || 0).toLocaleString()} passages so far)</span>` : '';
     if (l && (/ready|stopped|loading/.test(l.state) || !s.online)) {
       const [ok, line] = localLine(l);
-      el.innerHTML = `<span class="${ok ? 'dotok' : 'dotoff'}"></span><span>${esc(line)}${ok ? still : '<span class="long"> — search and reading still work</span>'}</span>`;
+      el.innerHTML = `<span class="${ok ? 'dotok' : 'dotoff'}"></span><span>${esc(line)}${ok ? still : '<span class="long"> — Chat shows library search results</span>'}</span>`;
     } else {
       const srv = s.server;   // a model server the person chose in Settings (#78)
       el.innerHTML = s.online ? `<span class="dotok"></span>${srv ? esc(srv.model) + ' ready' : 'Local assistant ready'}${still}`
-        : `<span class="dotoff"></span><span>${srv ? `The model server at ${esc(srv.address)} is not answering` : 'Assistant offline'}<span class="long"> — search and browsing still work</span></span>`;
+        : `<span class="dotoff"></span><span>${srv ? `The model server at ${esc(srv.address)} is not answering` : 'No AI model running'}<span class="long"> — Chat shows library search results</span></span>`;
     }
-    const sb = $('#sendBtn'); if (sb) sb.title = s.online ? 'Send' : 'The assistant is offline; you will get matching pages instead';
+    const sb = $('#sendBtn'); if (sb) sb.title = s.online ? 'Send' : 'Search the library for matching pages and excerpts';
     setupCard(s);
     clearTimeout(polling);
     if (l && /checking|measuring|loading/.test(l.state) && $('#chatStatus')) polling = setTimeout(statusLine, 1000);
@@ -260,7 +260,7 @@ const Chat = (() => {
   function updateBot(i) {
     const el = $('#m' + i); if (!el || !cur) return renderLog();
     const m = cur.messages[i], l = live[cur.id], running = l && l.running && i === cur.messages.length - 1;
-    if (running && !m.error && !m.fallback) { patchStream(el, m); wire(el); return }
+    if (running && !m.error && !m.fallback && !m.direct) { patchStream(el, m); wire(el); return }
     el.innerHTML = botHtml(m, i); wire(el);
   }
   /* An answer being written changes many times a second. Rebuilding the whole message each time loaded every page thumbnail
@@ -358,6 +358,7 @@ const Chat = (() => {
     const found = m.sources || [];
     let h = '';
     if (running) h += `<div class="working"><b>${esc(STATES[m.state] || 'Working…')}${m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''}</b>${progress(m)}${steps ? `<ul class="steps">${steps}</ul>` : ''}</div>`;
+    if (m.direct) return h + directHtml(m, i);
     if (m.error) h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}</div></div>`;
     if (m.content) h += `<div class="answer">${md(m.content, m)}</div>`;
     if (running && found.length) h += `<div class="prefound"><p class="small muted">Pages found so far — you can open them while the answer is written:</p>${srcCards(found.slice(0, 6), true)}</div>`;
@@ -503,13 +504,160 @@ const Chat = (() => {
     return out;
   }
 
+  /* Library-only search results (when no AI model is running): verbatim excerpts with omission markers and original step numbers */
+  function hlText(raw, terms) {
+    const tset = (terms || []).map(w => String(w || '').toLowerCase()).filter(w => /^[\p{L}\p{N}'-]{3,}$/u.test(w));
+    const markEllipsis = s => esc(s).replace(/…/g, '<span class="omit-mark" title="Text omitted from original page">…</span>');
+    if (!tset.length) return markEllipsis(raw);
+    const rx = /[\p{L}\p{N}'-]+/gu;
+    let out = '', last = 0, m;
+    const s = String(raw || '');
+    while ((m = rx.exec(s)) !== null) {
+      out += markEllipsis(s.slice(last, m.index));
+      const w = m[0], wl = w.toLowerCase();
+      const hit = tset.some(t => wl === t || (t.length >= 4 && wl.startsWith(t)));
+      out += hit ? `<mark>${esc(w)}</mark>` : esc(w);
+      last = rx.lastIndex;
+    }
+    return out + markEllipsis(s.slice(last));
+  }
+  function excerptHtml(raw, terms) {
+    // Keep every line's original step number or bullet prefix verbatim — never strip or renumber with <ol>.
+    const lines = String(raw || '').split('\n').map(l => l.trim()).filter(Boolean);
+    return lines.map(l => `<p class="lib-line">${hlText(l, terms)}</p>`).join('');
+  }
+  function limHref(l) {
+    if (l.zim) {
+      const path = String(l.zim).replace(/^\/?zim\//, '').split('/').map(encodeURIComponent).join('/');
+      return `#/wiki/${path}?from=${encodeURIComponent(here())}`;
+    }
+    if (l.doc_id) return `#/read/${encodeURIComponent(l.doc_id)}?${l.page ? 'p=' + l.page + '&' : ''}from=${encodeURIComponent(here())}`;
+    return '';
+  }
+  function limItemHtml(l) {
+    const href = limHref(l);
+    const cite = l.publisher && href
+      ? ` <span class="cite-line">— <a href="${esc(href)}">${esc(l.publisher)}${l.page ? ', p. ' + l.page : ''}</a></span>`
+      : l.zim && href ? ` <span class="cite-line">— <a href="${esc(href)}">encyclopedia</a></span>` : '';
+    return `<li>${esc(l.text)}${cite}</li>`;
+  }
+  function pageLinkLabel(p) {
+    if (p.kind === 'video') return p.t != null ? 'Watch full video from ' + clock(p.t) : 'Watch full video';
+    if (p.kind === 'zim' || p.zim) return 'Read complete article';
+    return p.page ? `Read complete page ${p.page}` : 'Read complete document';
+  }
+  function directHtml(m, i) {
+    const d = m.direct || {}, g = d.guide, opts = d.guide_options || [], lims = d.limits || [], dis = d.disagree || [];
+    const res = d.results || [], srcs = d.sources || [];
+    let h = `<div class="lib-results">`;
+    h += `<div class="lib-head"><span class="lib-badge">${ico('search')}Library search results</span><span class="lib-sub">No AI model ran · verbatim excerpts omit surrounding text — read the complete page before acting</span></div>`;
+    if (m.serverNote) h += `<p class="notice small lib-srvnote">${esc(m.serverNote)}</p>`;
+
+    if (d.guide_state === 'clear' && g) {
+      const ch = g.choice;
+      const gHref = g.href + (g.href.includes('?') ? '&' : '?') + 'from=' + encodeURIComponent(here());
+      h += `<a class="lib-guide" href="${esc(gHref)}" ${tcStyle(g.id)}>
+        <span class="lg-ico">${ico(g.id)}</span>
+        <span class="lg-body">
+          <small>Relevant curated guide</small>
+          <b>${esc(g.title)}${ch ? ' › ' + esc(ch.label) : ''}</b>
+          ${ch && ch.hint ? `<span>${esc(ch.hint)}</span>` : g.short ? `<span>${esc(g.short)}</span>` : ''}
+        </span>
+        <span class="lg-go">Open guide${ico('right')}</span></a>`;
+      if (lims.length) {
+        const SHOWN = 4;
+        h += `<section class="lib-limits" aria-label="Curator safety warnings">
+          <h4>${ico('warn')}<span>Curator warnings — Stop and get help when…</span></h4>
+          <ul>${lims.slice(0, SHOWN).map(limItemHtml).join('')}</ul>
+          ${lims.length > SHOWN ? `<details class="lib-more-warn"><summary>Show all ${lims.length} warnings in this guide</summary><ul>${lims.slice(SHOWN).map(limItemHtml).join('')}</ul></details>` : ''}
+        </section>`;
+      }
+      if (dis.length) {
+        h += `<div class="sec-disagree"><h4>Sources disagree (curator note)</h4><ul>${dis.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>`;
+      }
+    } else if (d.guide_state === 'ambiguous' && opts.length) {
+      h += `<section class="lib-ambig" aria-label="Possible matching guides">
+        <h4>Several guides may match — choose your situation for full warnings:</h4>
+        <div class="lib-glist">${opts.map(o => {
+          const oHref = o.href + (o.href.includes('?') ? '&' : '?') + 'from=' + encodeURIComponent(here());
+          const ch = o.choice;
+          return `<a class="lib-gchip" href="${esc(oHref)}" ${tcStyle(o.id)}>
+            <span class="lgc-ico">${ico(o.id)}</span>
+            <span class="lgc-tx"><b>${esc(o.title)}${ch ? ' › ' + esc(ch.label) : ''}</b><small>${esc(o.short || '')}${o.warnings_count ? ` · ${o.warnings_count} safety warnings` : ''}</small></span>
+            ${ico('right', 'lgc-go')}</a>`;
+        }).join('')}</div>
+      </section>`;
+    }
+
+    if (res.length) {
+      const weakHeading = d.match === 'ambiguous' && !opts.length && !g
+        ? 'No clear guide match — closest matching excerpts'
+        : `Matching library excerpts (${res.length})`;
+      h += `<h3 class="srch">${esc(weakHeading)}</h3><div class="lib-cards">${res.map(p => {
+        const num = String(p.key || '').replace(/^S/, '');
+        const where = p.kind === 'video' ? (p.t != null ? 'at ' + clock(p.t) : 'video')
+          : (p.kind === 'zim' || p.zim) ? 'encyclopedia article'
+          : p.page ? `page ${p.page}${p.pages ? ' of ' + p.pages : ''}` : '';
+        const href = srcHref(p);
+        const pv = p.kind === 'pdf' && p.page
+          ? `<a class="lib-pv" href="${esc(href)}" title="${esc(pageLinkLabel(p))}"><img loading="lazy" alt="Page ${p.page} preview" src="/api/page/${encodeURIComponent(p.doc_id)}/${p.page}.png?w=360" onerror="this.closest('a').hidden=true"><span class="pg">p. ${p.page}</span></a>`
+          : p.kind === 'video' && p.thumb
+            ? `<a class="lib-pv v" href="${esc(href)}"><img loading="lazy" alt="" src="${fileUrl(p.thumb)}"><span class="pg">${p.t != null ? clock(p.t) : 'video'}</span></a>`
+            : '';
+        const ex = p.excerpt && p.excerpt.text ? p.excerpt : null;
+        const hasOmit = ex && (ex.omitted_before || ex.omitted_after || ex.text.includes('…'));
+        return `<article class="lib-card" id="src-${esc(p.key || '')}">
+          <header class="lc-head">
+            ${num ? `<span class="sc-key">${esc(num)}</span>` : ''}
+            <div class="lc-meta">
+              <a class="lc-title" href="${esc(href)}"><b>${esc(p.title)}</b></a>
+              <small>${esc(p.publisher || 'Library source')}${p.year ? ' · ' + esc(p.year) : ''}${where ? ' · ' + where : ''}${p.trust ? ' · ' + esc(p.trust) : ''}</small>
+            </div>
+            <a class="btn plain lc-open" href="${esc(href)}">${esc(pageLinkLabel(p))}</a>
+          </header>
+          ${(p.curated_label || p.curated_note) ? `<div class="lib-curnote"><span class="lib-tag cur">Curator’s guide note</span><span>${p.curated_label ? `<b>${esc(p.curated_label)}:</b> ` : ''}${esc(p.curated_note)}</span></div>` : ''}
+          <div class="lc-grid${pv ? '' : ' no-pv'}">
+            ${pv}
+            <div class="lc-body">
+              ${ex ? `<div class="lib-exbox">
+                <div class="lib-exmeta"><span class="lib-tag ex">Verbatim excerpt${p.page ? ' · p. ' + p.page : p.t != null ? ' · ' + clock(p.t) : ''}</span>${hasOmit ? '<span class="lib-omit">Surrounding text omitted (… )</span>' : ''}</div>
+                <blockquote class="lib-quote">${excerptHtml(ex.text, d.terms)}</blockquote>
+              </div>` : ''}
+              ${p.image_only ? `<p class="lib-imgnote">This page has little or no extractable text (diagram, table or scan). <a href="${esc(href)}">${esc(pageLinkLabel(p))}</a> to view it in full.</p>` : ''}
+            </div>
+          </div>
+        </article>`;
+      }).join('')}</div>`;
+    } else if (!g && !opts.length) {
+      h += `<div class="sec-missing lib-nomatch"><h4>No clear match in this library</h4><p>No pages or guides clearly matched your question. Try shorter everyday words (such as “boil water”, “bleeding”, or “power outage”), or <a href="#/guides">browse the Guides</a>.</p></div>`;
+    } else {
+      h += `<p class="muted small">No direct text passages matched those exact words in this library copy — open a guide above to browse its recommended pages.</p>`;
+    }
+
+    const shownKeys = new Set(res.map(p => p.key));
+    const more = srcs.filter(s => !shownKeys.has(s.key));
+    if (more.length) {
+      h += `<h3 class="srch">Other matching sources (${more.length})</h3>${srcFilter(more, m.srcType, i)}${srcCards(more, false, m.srcType)}`;
+    }
+    if (res.length || srcs.length || g || opts.length) {
+      h += `<div class="ans-actions"><button class="btn plain" data-act="copy" data-i="${i}">Copy results</button><button class="btn plain" data-act="save" data-i="${i}">${ico('save')}Save results</button><button class="btn plain" data-act="export">Export chat</button>${i === cur.messages.length - 1 ? `<button class="btn plain" data-act="retry">Search again</button>` : ''}</div>`;
+    }
+    h += `</div>`;
+    return h;
+  }
+
   function wire(el) {
     $$('[data-act]', el).forEach(b => b.onclick = () => {
       const i = +b.dataset.i, m = cur.messages[i];
       if (b.dataset.act === 'copy') { navigator.clipboard?.writeText(plain(m)).then(() => toast('Copied'), () => toast('Couldn’t copy')) }
       if (b.dataset.act === 'save') {
         const q = cur.messages[i - 1]?.content || cur.title;
-        toggleSave({ key: `a:${cur.id}:${i}`, title: 'Answer: ' + q.slice(0, 80), href: '#/ask/' + cur.id, sub: `${(m.cited || []).length} sources · ${new Date().toLocaleDateString()}` }, null);
+        if (m.direct) {
+          const nSrc = (m.direct.sources || []).length;
+          toggleSave({ key: `a:${cur.id}:${i}`, title: 'Library search: ' + q.slice(0, 80), href: '#/ask/' + cur.id, sub: `Library excerpts (no AI) · ${nSrc} source${nSrc === 1 ? '' : 's'} · ${new Date().toLocaleDateString()}` }, null);
+        } else {
+          toggleSave({ key: `a:${cur.id}:${i}`, title: 'Answer: ' + q.slice(0, 80), href: '#/ask/' + cur.id, sub: `${(m.cited || []).length} sources · ${new Date().toLocaleDateString()}` }, null);
+        }
       }
       if (b.dataset.act === 'export') exportChat(cur);
       if (b.dataset.act === 'retry') { const q = cur.messages[cur.messages.length - 2]?.content; cur.messages.splice(-2, 2); send(q) }
@@ -520,14 +668,56 @@ const Chat = (() => {
     $$('.srcfilter', el).forEach(f => { const type = (cur && cur.messages[+f.dataset.i] && cur.messages[+f.dataset.i].srcType) || ''; if (type) showType(f, type) });
   }
   function plain(m) {
+    if (m.direct) {
+      const d = m.direct, parts = ['[Library search results — verbatim excerpts, no AI model used. Excerpts omit surrounding text; read the complete linked pages.]'];
+      if (d.guide_state === 'clear' && d.guide) {
+        const ch = d.guide.choice;
+        parts.push(`Relevant guide: ${d.guide.title}${ch ? ' > ' + ch.label : ''}  ${location.origin}/${d.guide.href}`);
+      } else if (d.guide_state === 'ambiguous' && (d.guide_options || []).length) {
+        parts.push('Possible matching guides:\n' + d.guide_options.map(o => `- ${o.title}${o.choice ? ' > ' + o.choice.label : ''}  ${location.origin}/${o.href}`).join('\n'));
+      }
+      if ((d.limits || []).length) {
+        parts.push('Curator safety warnings — Stop and get help when:\n' + d.limits.map(l => `- ${l.text}${l.publisher ? ' (' + l.publisher + (l.page ? ', p. ' + l.page : '') + ')' : ''}`).join('\n'));
+      }
+      if ((d.disagree || []).length) {
+        parts.push('Sources disagree (curator note):\n' + d.disagree.map(x => `- ${x}`).join('\n'));
+      }
+      for (const p of (d.results || [])) {
+        const num = String(p.key || '').replace(/^S/, '');
+        const head = `[${num}] ${p.title} — ${p.publisher || ''}${p.year ? ', ' + p.year : ''}${p.page ? ', page ' + p.page : ''}${p.t != null ? ', at ' + clock(p.t) : ''}`;
+        const lines = [head];
+        if (p.curated_label || p.curated_note) lines.push(`Curator note (summary, not a quote): ${p.curated_label ? p.curated_label + ' — ' : ''}${p.curated_note || ''}`);
+        if (p.excerpt && p.excerpt.text) lines.push(`Verbatim excerpt: “${p.excerpt.text}”`);
+        else if (p.image_only) lines.push('(Diagram, table or scanned page — open complete page to view.)');
+        parts.push(lines.join('\n'));
+      }
+      const srcs = d.sources || [];
+      if (srcs.length) {
+        parts.push('Sources:\n' + srcs.map(s => `[${String(s.key || '').replace(/^S/, '')}] ${s.title} — ${s.publisher || ''}${s.year ? ', ' + s.year : ''}${s.page ? ', page ' + s.page : ''}${s.t != null ? ', at ' + clock(s.t) : ''}  ${location.origin}/${srcHref(s).replace(/&?from=[^&]*/, '')}`).join('\n'));
+      } else if (!(d.results || []).length && !d.guide && !(d.guide_options || []).length) {
+        parts.push('No clear match found in this library.');
+      }
+      return parts.join('\n\n');
+    }
     const map = Object.fromEntries((m.cited || []).map(s => [s.key, s]));
     let t = m.content.replace(/\[([SM]\d+)\]/g, (_, k) => map[k] ? `[${k.replace(/^S/, '')}]` : '');
     if ((m.cited || []).length) t += '\n\nSources:\n' + m.cited.map(s => `[${s.key.replace(/^S/, '')}] ${s.title} — ${s.publisher || ''}${s.year ? ', ' + s.year : ''}${s.page ? ', page ' + s.page : ''}${s.t != null ? ', at ' + clock(s.t) : ''}  ${location.origin}/${srcHref(s).replace(/&?from=[^&]*/, '')}`).join('\n');
     return t;
   }
   function exportChat(c) {
-    let md = `# ${c.title}\n\nExported from Lastbook (offline library) on ${new Date().toLocaleString()}.\nAnswers were written by a local AI model from the library's documents. Check the linked pages; get trained help for anything serious.\n`;
-    for (const m of c.messages) md += m.role === 'user' ? `\n## Question\n\n${m.content}\n` : `\n## Answer\n\n${m.content ? plain(m) : '(no answer: ' + (m.error || 'stopped') + ')'}\n`;
+    const bots = c.messages.filter(m => m.role !== 'user');
+    const hasAi = bots.some(m => m.content), hasDirect = bots.some(m => m.direct);
+    const provenance = hasAi && hasDirect
+      ? "Contains both local AI answers and direct library search results (no AI); each reply below is labelled. Check the linked pages in full; get trained help for anything serious."
+      : hasDirect
+        ? "Library search results only (no AI model ran): verbatim excerpts and guide links from the library's documents. Excerpts omit surrounding text; check the linked pages in full and get trained help for anything serious."
+        : "Answers were written by a local AI model from the library's documents. Check the linked pages; get trained help for anything serious.";
+    let md = `# ${c.title}\n\nExported from Lastbook (offline library) on ${new Date().toLocaleString()}.\n${provenance}\n`;
+    for (const m of c.messages) {
+      if (m.role === 'user') md += `\n## Question\n\n${m.content}\n`;
+      else if (m.direct) md += `\n## Library search results (no AI)\n\n${plain(m)}\n`;
+      else md += `\n## ${hasDirect ? 'Answer (written by local AI)' : 'Answer'}\n\n${m.content ? plain(m) : '(no answer: ' + (m.error || 'stopped') + ')'}\n`;
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
     a.download = `survival-chat-${new Date().toISOString().slice(0, 10)}.md`;
@@ -584,28 +774,33 @@ const Chat = (() => {
     const redraw = throttle(() => { if (cur === c) { const was = look(); updateBot(idx); keep(was) } }, 80);
     try {
       const st = await getStatus();
-      if (!st.online) throw Object.assign(new Error('offline'), { offline: true, why: st.local ? localLine(st.local)[1] : st.server && `The model server at ${st.server.address} is not answering. Check that it is running.` });
-      const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history_(c).slice(0, -1).concat([{ role: 'user', content: text }]), about: c.about }), signal: ctl.signal });
-      if (!r.ok || !r.body) throw new Error('The server refused the question (' + r.status + ').');
-      const rd = r.body.getReader(), dec = new TextDecoder();
-      let buf = '';
-      for (;;) {
-        const { value, done } = await rd.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let k;
-        while ((k = buf.indexOf('\n\n')) >= 0) {
-          const chunk = buf.slice(0, k); buf = buf.slice(k + 2);
-          if (!chunk.startsWith('data:')) continue;
-          let ev; try { ev = JSON.parse(chunk.slice(5)) } catch { continue }
-          onEvent(m, ev);
-          redraw();
+      if (!st.online) {
+        m.state = 'searching'; redraw();
+        if (st.server) m.serverNote = `The model server at ${st.server.address} is not answering. Showing library search results instead.`;
+        await directSearch(m, text, c.about, ctl.signal);
+      } else {
+        const r = await fetch('/api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: history_(c).slice(0, -1).concat([{ role: 'user', content: text }]), about: c.about }), signal: ctl.signal });
+        if (!r.ok || !r.body) throw new Error('The server refused the question (' + r.status + ').');
+        const rd = r.body.getReader(), dec = new TextDecoder();
+        let buf = '';
+        for (;;) {
+          const { value, done } = await rd.read();
+          if (done) break;
+          buf += dec.decode(value, { stream: true });
+          let k;
+          while ((k = buf.indexOf('\n\n')) >= 0) {
+            const chunk = buf.slice(0, k); buf = buf.slice(k + 2);
+            if (!chunk.startsWith('data:')) continue;
+            let ev; try { ev = JSON.parse(chunk.slice(5)) } catch { continue }
+            onEvent(m, ev);
+            redraw();
+          }
         }
+        if (m.running && !m.content && !m.error) m.error = 'The answer stopped unexpectedly.';
+        if (m.offline && !m.fallback) await fallback(m, text);   // the model went away mid-turn: the matching pages, before the answer is saved and drawn
       }
-      if (m.running && !m.content && !m.error) m.error = 'The answer stopped unexpectedly.';
-      if (m.offline && !m.fallback) await fallback(m, text);   // the model went away: the matching pages, before the answer is saved and drawn
     } catch (e) {
-      if (e.name === 'AbortError') { m.stopped = true; if (!m.content) m.error = 'Stopped.' }
+      if (e.name === 'AbortError') { m.stopped = true; if (!m.content && !m.direct) m.error = 'Stopped.' }
       else if (e.offline || /model_unavailable/.test(e.message)) { m.offline = true; m.error = e.why || 'The local assistant model isn’t running right now.'; await fallback(m, text) }
       else m.error = e instanceof TypeError ? 'The connection was lost before the answer finished.' : e.message || 'Something went wrong.';   // the browser's own words ("network error") say nothing to the person
     }
@@ -634,6 +829,27 @@ const Chat = (() => {
     }
     else if (ev.type === 'stopped') m.stopped = true;
   }
+  async function directSearch(m, q, about, signal) {
+    // Cap the query to 200 characters in the URL, as fallback() does, so pasted pages never exceed URL limits.
+    const clipped = [...q].slice(0, 200).join('');
+    const u = '/api/direct?q=' + encodeURIComponent(clipped) + (about ? '&about=' + encodeURIComponent(String(about).slice(0, 200)) : '');
+    let r, d;
+    try {
+      r = await fetch(u, signal ? { signal } : undefined);
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      m.error = 'The library search did not work either.';
+      return;
+    }
+    try { d = await r.json() } catch { d = null }
+    if (!r.ok || !d || d.error) {
+      m.error = (d && d.error) ? d.error : 'The library search did not work either.';
+      return;
+    }
+    m.offline = true;
+    m.direct = d;
+    m.sources = d.sources || [];
+  }
   async function fallback(m, q) {
     // the server reads the first 200 characters only, and a whole long question would make the address too long to send
     try { const d = await api('/api/retrieve?q=' + encodeURIComponent([...q].slice(0, 200).join('')) + '&k=8'); m.fallback = d.results.map((r, i) => ({ ...r, key: '' })); if (!m.fallback.length) m.error += ' The library search also found nothing for this question.' }
@@ -649,7 +865,7 @@ const Chat = (() => {
   // While an answer is written, the view follows the end of the answer, not the end of the page: the sources come after
   // the answer, and following the page's end scrolled the answer out of view once they were drawn.
   function viewBottom() { const c = $('.composer'), t = c ? c.getBoundingClientRect().top : innerHeight; return t > 0 && t < innerHeight ? t : innerHeight }
-  function answerEnd(i) { const el = $('#m' + i); if (!el) return null; return ($('.answer', el) || $('.working', el) || el).getBoundingClientRect().bottom }
+  function answerEnd(i) { const el = $('#m' + i); if (!el) return null; return ($('.answer', el) || $('.lib-results', el) || $('.working', el) || el).getBoundingClientRect().bottom }
   // the answer's end is in view, or just below the question box
   function following(i) { const b = answerEnd(i); return b != null && b > 0 && b < viewBottom() + 40 }
   function follow(i) { const b = answerEnd(i), v = viewBottom(); if (b != null && b > v) scrollTo(0, scrollY + b - v + 8) }

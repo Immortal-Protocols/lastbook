@@ -11,9 +11,8 @@ Every region writes into its own directory (`derived/geo/regions/<region>/` by d
 `places.sqlite` and one `national.sqlite`. Nothing outside that directory is read or written, so a regional
 build can never truncate the shared US databases — `--fresh` only clears the region's own two files.
 
-Names in other languages (`name:zh`, `name:ru`, …) are kept in the place's `detail` column, which is
-indexed too, so a person can search in their own language. A place with a Chinese name gets it in front
-of the detail: `悉尼 · Australia (OpenStreetMap)`.
+The original name stays on the map. Supplied English names, readings and other aliases go in the
+indexed `detail` column, e.g. `Seoul · 首爾 · South Korea (OpenStreetMap)`.
 
   python3 tools/build_places_region.py australia-latest.osm.pbf --region Australia
   python3 tools/build_places_region.py new-zealand-latest.osm.pbf --region 'New Zealand' \\
@@ -49,12 +48,29 @@ ZH = ('name:zh', 'name:zh-Hans', 'name:zh-Hant')
 
 
 def local_name(tags):
-    """The first name in another language, Chinese first: it goes in front of the detail line."""
+    """The original single-name fallback for help points."""
     for key in ZH + ('name:en', 'name:ru', 'name:es', 'name:fr', 'name:ar'):
         v = tags.get(key)
         if v:
             return v
     return ''
+
+
+def place_names(tags):
+    """Keep distinct OSM spellings in display order. A translation must never displace a reading."""
+    names = {}
+    primary = tags.get('name') or tags.get('name:ko') or tags.get('name:ja') or tags.get('name:el') or local_name(tags)
+    if primary:
+        names[primary.lower()] = primary
+    keys = ('name:en', 'int_name', 'name:ko', 'name:ja', 'name:el',
+            'name:ja-Hira', 'name:ja_kana', 'name:ja_rm', 'name:ja-Latn',
+            'name:ko-Latn', 'name:el-Latn', 'name:zh-Latn', 'alt_name') + ZH
+    for raw in [tags.get(key) for key in keys] + [local_name(tags)]:
+        for value in (raw or '').split(';'):
+            value = value.strip()
+            if value:
+                names.setdefault(value.lower(), value)
+    return list(names.values())
 
 
 def poi_class(tags):
@@ -130,12 +146,15 @@ class Extract(osmium.SimpleHandler):
         west, south, east, north = self.bbox
         return south <= lat <= north and west <= lon <= east
 
-    def add_place(self, tags, name, lat, lon):
+    def add_place(self, tags, lat, lon):
         rank = PLACE.get(tags.get('place'))
-        if not (rank and name):
+        if not rank:
             return False
-        local = local_name(tags)
-        detail = (local + ' · ' if local and local != name else '') + f'{self.region} (OpenStreetMap)'
+        names = place_names(tags)
+        if not names:
+            return False
+        name, *aliases = names
+        detail = ' · '.join(aliases + [f'{self.region} (OpenStreetMap)'])
         self.places.append((name, tags.get('place'), detail, lat, lon, rank, 'OpenStreetMap'))
         return True
 
@@ -153,9 +172,8 @@ class Extract(osmium.SimpleHandler):
         lat, lon = n.location.lat, n.location.lon
         if not self.inside(lat, lon):
             return
-        name = t.get('name') or local_name(t)
-        if not self.add_place(t, name, lat, lon):
-            self.add_poi(t, name, lat, lon)
+        if not self.add_place(t, lat, lon):
+            self.add_poi(t, t.get('name') or local_name(t), lat, lon)
 
     def area(self, a):
         """Closed ways and multipolygons: hospitals, clinics and campuses are usually mapped as areas."""
@@ -168,9 +186,8 @@ class Extract(osmium.SimpleHandler):
         lon, lat = c
         if not self.inside(lat, lon):
             return
-        name = t.get('name') or local_name(t)
-        if not self.add_place(t, name, lat, lon):
-            self.add_poi(t, name, lat, lon)
+        if not self.add_place(t, lat, lon):
+            self.add_poi(t, t.get('name') or local_name(t), lat, lon)
 
 
 def region_dir(name):
@@ -234,6 +251,23 @@ def unique(db, table, cols):
         db.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {table}_key ON {table}({cols})')
 
 
+def index_place_chars(db):
+    """Keep contiguous CJK runs searchable from any character, including one-letter queries."""
+    db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS place_cjk USING fts5(chars, content='')")
+    db.execute("INSERT INTO place_cjk(place_cjk) VALUES ('delete-all')")
+    runs = re.compile(r'[\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3400-\u9fff'
+                      r'\uac00-\ud7a3\uf900-\ufaff\U00020000-\U000323af]+')
+
+    def rows():
+        for rowid, name, detail in db.execute('SELECT id,name,detail FROM place'):
+            parts = runs.findall(f'{name} {detail}')
+            if parts:
+                # FTS ignores punctuation. A separator token prevents a phrase spanning two aliases.
+                yield rowid, ' x '.join(' '.join(part) for part in parts)
+
+    db.executemany('INSERT INTO place_cjk(rowid,chars) VALUES (?,?)', rows())
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('pbf', help='.osm.pbf for the region (Geofabrik, BBBike, …)')
@@ -263,10 +297,14 @@ def main():
     h.apply_file(a.pbf, locations=True)
     out = Path(a.out) if a.out else region_dir(a.region)
     pdb, ndb = open_dbs(out, a.fresh, a.region, want_poi=not a.no_poi)
-    pdb.executemany('INSERT OR IGNORE INTO place(name,kind,detail,lat,lon,rank,source) VALUES (?,?,?,?,?,?,?)',
+    # Refresh the indexed aliases when updating an older region in place, keeping its row IDs.
+    pdb.executemany('INSERT INTO place(name,kind,detail,lat,lon,rank,source) VALUES (?,?,?,?,?,?,?) '
+                    'ON CONFLICT(name,kind,lat,lon) DO UPDATE SET detail=excluded.detail WHERE detail IS NOT excluded.detail',
                     h.places)
     pdb.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
+    index_place_chars(pdb)
     pdb.commit()
+    pdb.close()
     if ndb is not None:
         ndb.executemany('INSERT OR IGNORE INTO poi(cls,name,lon,lat) VALUES (?,?,?,?)', h.pois)
         ndb.commit()
@@ -274,7 +312,7 @@ def main():
         print('warning: nothing matched --bbox — it is west,south,east,north (lon first), not lat,lon',
               file=sys.stderr)
     taught = '' if ndb is not None else '  (poi skipped)'
-    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  → {out / "places.sqlite"}')
+    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  -> {out / "places.sqlite"}')
 
 
 if __name__ == '__main__':

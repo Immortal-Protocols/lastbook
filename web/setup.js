@@ -301,6 +301,7 @@
 
     main.innerHTML = `${c ? `<button class="s-link" id="toManage">${ico('back')}<span data-i18n="setup.settingsTitle">Library and local AI</span></button>` : ''}
       ${c ? '<h1 data-i18n="setup.changeLibrary">Change the library</h1>' : '<h1 data-i18n="setup.title">Set up Lastbook</h1>'}
+      ${keptModel(S.job)}
       ${c ? '' : '<p class="lead" data-i18n="setup.chooseIntro">Choose your library. Lastbook downloads it for offline use; a state map is optional.</p>'}
       ${computer()}
       ${c ? '' : recommendLine()}
@@ -547,6 +548,7 @@
     const larger = packs().filter(x => (x.installed_bytes || 0) > ((p && p.installed_bytes) || 0));
     const bigger = larger.filter(x => x.available !== false), later = larger.find(x => x.available === false);
     main.innerHTML = `<h1 data-i18n="setup.settingsTitle">Library and local AI</h1>
+      ${keptModel(S.job)}
       <div class="s-have">
         <div class="s-row">${ico('book', 's-ri')}<span><b${i18n('setup.libraryOf', { library: p ? p.title : c.pack || 'Library' })}>${esc(p ? p.title : c.pack || 'Library')} library</b><small>${libraryUpdate ? `<span${i18n('setup.updatedEdition')}>Updated edition available</span> · ` : p ? size(p.installed_bytes) + ' · ' : ''}${esc(home(c.folder))}</small></span>
           ${libraryUpdate ? `<button class="btn" id="libraryUpdate"${i18n('setup.updateLibrary', { library: p.title })}>Update ${esc(p.title)}</button>` : bigger.length ? `<button class="btn" id="upgrade">${ico('up')}<span${i18n('setup.getLibrary', { library: bigger[0].title })}>Get ${esc(bigger[0].title)}</span></button>` : later ? `<span class="s-badge later"${i18n('setup.comesLater', { library: later.title })}>${esc(later.title)} comes later</span>` : `<span class="s-badge here"${i18n('setup.largest')}>The largest</span>`}</div>
@@ -668,7 +670,10 @@
     const blockedModel = failedModel && (code === 'unreachable' || (code === 'network' && !failedModel.bytes_done));
     const safe = c ? 'Your library is untouched and still works.' : 'Nothing else on this computer was changed.';
     const d = diskFor(j.folder || folder);
-    const room = failedModel?.source === 'found' && !j.repair ? 'Lastbook needs space for a copy so you can keep your original model. Free some space, then retry.'
+    const staged = code === 'no_space' && !j.copy && typeof e?.staged_model === 'string' && e.staged_model;
+    const short = staged && e.need_bytes - e.free_bytes;
+    const room = staged ? 'Setup kept the previous model. This may be your only copy.'
+      : failedModel?.source === 'found' && !j.repair ? 'Lastbook needs space for a copy so you can keep your original model. Free some space, then retry.'
       : 'Free some space, then retry, or go back and choose less.';
     const T = {
       found_mismatch: (() => {   // a file of the person's own that did not match: nothing was downloaded, and their file is left alone
@@ -676,7 +681,9 @@
         return [`The ${esc(name)}${at ? ' in ' + esc(at) : ''} doesn’t match the published file, so it was not used.`, 'It was left as it is. Download it instead?', 'download'];
       })(),
       no_space: j.copy ? ['The drive is full.', 'What was copied is kept. Free some space on it, then retry.', 'retry']
-        : [e && e.need_bytes ? `Not enough room. This needs ${size(e.need_bytes)}, but ${esc(diskName(d))} has ${size(e.free_bytes)} free.`
+        : [short > 0 && size(e.need_bytes) === size(e.free_bytes)
+          ? `Not enough room on ${esc(diskName(d))}. Setup needs ${short.toLocaleString()} more ${short === 1 ? 'byte' : 'bytes'}.`
+          : e && e.need_bytes ? `Not enough room. This needs ${size(e.need_bytes)}, but ${esc(diskName(d))} has ${size(e.free_bytes)} free.`
           : `Not enough room on ${esc(diskName(d))}.`, room, 'retry'],
       network: blockedModel
         ? ['This network could not reach the local AI download server.', 'What is downloaded is kept. Retry, or choose the published AI model file downloaded another way.', 'retry']
@@ -693,8 +700,18 @@
       cancelled: j.check ? ['The check was cancelled.', 'Nothing was changed or downloaded.', 'back'] : j.copy ? ['The copy was cancelled.', 'What was copied is still on the drive: copy again to the same place to carry on.', 'back'] : ['The download was cancelled.', 'Start again when you are ready.', 'back'],
     }[code] || [esc(errText(e) || 'Something went wrong.'), 'Retry, or go back and choose again.', 'retry'];
     return `<div class="s-err" role="alert">${ico('warn')}<div><b>${T[0]}</b><p>${T[1]}${code === 'found_mismatch' && !c ? '' : ' ' + safe}</p>
+      ${staged ? `${modelPath(staged)}
+        <p>Move this file to an empty folder on another drive. If you’ve verified an identical copy elsewhere, you can delete just this file instead, including from the ${WIN ? 'Recycle Bin' : 'Trash'}. If in doubt, keep it.</p>
+        <p>Check that the model you want to install is where Setup first found it. Then choose Retry.</p>` : ''}
+      ${keptModel(j)}
       ${code === 'unreachable' && e && e.name ? facts(e) : ''}
       <p class="s-acts">${T[2] === 'retry' ? `<button class="btn" data-act="retry">${ico('retry')}Retry</button>` : T[2] === 'download' ? `<button class="btn" data-act="retry">${ico('down')}Download it</button>` : ''}${blockedModel ? '<button class="btn plain" data-act="model-file">Choose AI model file</button>' : ''}<button class="btn ${T[2] === 'back' ? '' : 'plain'}" data-act="back">Choose again</button></p>${blockedModel ? '<p class="s-note" id="haveNote" role="status" hidden></p>' : ''}</div></div>`;
+  }
+  function modelPath(path, label = 'File') {
+    return `<dl class="s-facts"><dt>${label}</dt><dd><code dir="auto" style="white-space:pre-wrap">${esc(path)}</code></dd></dl>`;
+  }
+  function keptModel(j) {
+    return j?.kept_model ? `<div class="s-note" role="status">Setup kept the model here. Save this location for later.${modelPath(j.kept_model, 'Location')}</div>` : '';
   }
   /* the published file a download could not reach, to fetch elsewhere and check by hand: name, exact size, address, SHA-256 */
   function facts(e) {
@@ -782,7 +799,7 @@
     syncRepair(j);
     const key = j.state + '|' + errCode(j.error) + '|' + confirmCancel + '|' + j.items.map(i => i.kind + ':' + i.id + ':' + i.state).join(',');
     const head = jobHead(j);
-    if (key !== shapeKey) {
+    if (key !== shapeKey || lastAct === 'retry') {   // an immediate repeat failure needs fresh details and an enabled Retry
       const had = lastAct || (document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.act : null);
       lastAct = null;
       const first = !shapeKey;
@@ -851,7 +868,9 @@
   /* back to Setup once the cancelled work has stopped */
   async function cancelled() {
     const was = S.job && S.job.copy, wasCheck = S.job && S.job.check, wasImport = S.job && importing(S.job);
-    S = await call('state').catch(() => S); S.job = null; go(cur() ? 'manage' : 'choose');
+    S = await call('state').catch(() => S);
+    if (!S.job?.kept_model) S.job = null;   // show where the model was saved, as on reopening Setup
+    go(cur() ? 'manage' : 'choose');
     live.textContent = wasCheck ? 'The check was stopped. Nothing was changed.' : was ? 'The copy was stopped. What was copied is on the drive.' : wasImport ? 'Installation was cancelled. Your original model was kept.' : 'The download was cancelled.';
   }
   function poll() {
@@ -877,6 +896,7 @@
     const got = j.items.filter(i => i.id !== 'repair' && i.id !== 'library').map(i => esc(itemTitle(i))).join(', ').replace(/, ([^,]*)$/, ' and $1');
     main.innerHTML = `<div class="s-done">${ico('ok', 's-big')}<h1>${unsure ? 'Checked' : checked ? 'All good' : fixed ? 'Repaired' : 'Ready'}</h1>
       <p class="lead">${unsure ? 'The library was checked and is complete. Anything that was damaged was downloaded again.' : checked ? 'The library was checked and is complete.' : fixed ? repairedWords(r || {}) : got ? `Installed: ${got}.` : j.items.some(i => i.id === 'library') ? 'The library you chose is ready to open.' : 'The library is installed.'}</p>
+      ${keptModel(j)}
       <button class="btn big" id="open">Open the library</button><p class="s-note" id="openNote" hidden></p></div>`;
     live.textContent = checked ? 'The library was checked.' : fixed ? 'Repaired. Ready to open.' : 'Installed. Ready to open.';
     $('#open').onclick = async () => {

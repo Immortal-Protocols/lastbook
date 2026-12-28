@@ -94,7 +94,8 @@ fails as `checksum`, and a 200 to a Range goes on over one connection from the h
 - The model goes to `LastbookData/models/<file>`. After its SHA-256 matches, setup calls `llm_local.mark_checked(path)`, so
   the AI does not read 17 GB a second time.
 - Space needed = download size + unpacked size + 2 GB, on the disk that holds the target. A zip is deleted once it is
-  unpacked and checked. Setup refuses to start, with the numbers, when there is not enough room.
+  unpacked and checked. An external model needs room for one copy even when it is on the same disk. Repair checks
+  the installed model in place. Setup refuses to start, with the numbers, when there is not enough room.
 - Manual downloads are recognized (`found()` in `engine/setup/api.py`) in these places only, and offered under *Found on
   this computer* as *Use the file you already have*:
   - a `Lastbook-*.zip`, or a file named like one in the manifest (pack, model, state map, address index), in the folder
@@ -155,9 +156,26 @@ item that stopped mid-run has `paused_from` (`downloading`, `copying`, `verifyin
 For a local model, `copying` reports bytes written to a separate file before `verifying` checks the copy.
 Pausing that copy also sets `paused_from` to `copying` and resets `bytes_done` to zero. Resume starts the copy again
 from the original file. Setup keeps the original on both Pause and Cancel.
+
+The job and failed item report `error: {code: "copy", message}` if Setup cannot read or write the local model,
+its size changes during copying, or the copy fails its SHA-256 check while the original passes. Setup leaves the
+original in place and `retry` uses it again if it is still there. A full disk gives `no_space`.
+
+After an interrupted switch, Setup checks the staged local model with the current manifest's filename. If it
+no longer matches and there is too little room for a replacement, `job.error` carries `code: "no_space"`,
+`need_bytes`, `free_bytes` and `staged_model`, the path of the earlier file. It may be the only copy. Move it
+to another drive. For an offline retry, put the matching new model at the original source path before choosing
+**Retry**. Otherwise Setup may try to download it. With room for both, Setup sets the earlier file aside
+before installing the replacement. On replacement or Cancel,
+`job.kept_model` can give the last known location of the saved file or its folder. A file kept on the same
+drive still takes space. Save this location before opening the library or starting another job.
+If Setup stops between moving the file and saving the job, or another job replaces
+the notice, look under `LastbookData.setup/kept-*/LastbookData/models/` for the earlier filename.
+
 For `unpacking`, progress counts unpacked bytes against the installed size. Other found items count as fully available
 after a restart. Item states include `waiting`, `downloading`, `copying`, `paused`, `verifying`, `unpacking`,
-`activating`, `done`, or `failed` (with `error`: a plain sentence and a `code`: `no_space`, `network`, `server` (the download
+`activating`, `done`, or `failed` (with `error` carrying a plain `message` and a `code` such as
+`copy` (also used for a library copy to a drive), `no_space`, `network`, `server` (the download
 server kept answering 5xx or 429 for 40 minutes, so the internet itself was up), `checksum`, `unpack`,
 `unreachable` (the connection kept breaking on a host that never answered this download: a network that blocks or resets it, or no internet; the error carries `host`, and the file's published `name`, `size`, `url` and `sha256`), `activate`, `check` (a Check now, `start {check: true}`, could not read a file; it downloads and changes nothing), `cancelled`, and `found_mismatch`: a file already on this computer (`use`) did not match its published SHA-256; the error carries `file`, the file is left untouched and no longer offered, and `retry` downloads it instead). The job lives in the app's own settings folder (`<settings>/setup/job.json`, with a staged switch in `<settings>/setup/pending.json`; never in `LastbookData.setup`, whose contents are not obeyed: audit E3), so a restart picks it up as `paused` and resumes
 with HTTP Range from the bytes already on disk. While downloading, a broken connection is retried six times over about 90 seconds.

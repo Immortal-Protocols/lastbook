@@ -105,6 +105,47 @@ const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else
   check('a model fetched online still shows Download', remote.el('#main').innerHTML.includes('class="now">Download</li>'));
 }
 
+{   // The earlier model may be the only copy. Retry can fail again before a poll sees any progress.
+  const error = { code: 'no_space', need_bytes: 2e9 + 1, free_bytes: 2e9, staged_model: '/Users/A  & B/<old>/model.gguf' };
+  const model = { kind: 'model', id: 'ai', state: 'failed', source: 'found' };
+  const job = { state: 'failed', error, items: [model] };
+  const kept_model = '/kept-a/A&B/model.gguf';
+  const replies = [{ ...job, error: { ...error, free_bytes: 1.5e9, staged_model: '/other/model.gguf' } },
+    { ...job, kept_model, error: { code: 'no_space' } }, { state: 'done', kept_model, items: [{ ...model, state: 'done' }] }];
+  const p = page({ state: state({ job }), retry: () => replies.shift() });
+  const copy = page({ state: state({ job: { ...job, copy: true } }) });
+  const html = () => p.el('#main').innerHTML;
+  await flush();
+  check('the exact earlier path is escaped and the shortfall survives rounding',
+    html().includes('/Users/A  &amp; B/&lt;old&gt;/model.gguf') && !html().includes('<old>') && html().includes('1 more byte'));
+  check('keep the only copy or move it before Retry', html().includes('only copy') && html().includes('empty folder on another drive') &&
+    html().includes('where Setup first found it') &&
+    html().includes('verified an identical copy') && html().includes('If in doubt, keep it') && p.acts().retry);
+  check('Copy to a drive keeps its own advice', copy.el('#main').innerHTML.includes('What was copied is kept') &&
+    !copy.el('#main').innerHTML.includes('model.gguf'));
+  p.acts().retry.onclick(); await flush();
+  check('an immediate failure refreshes the path, free space and Retry button', html().includes('/other/model.gguf') &&
+    !html().includes('&lt;old&gt;') && html().includes('1.5 GB') && !p.acts().retry.disabled);
+  p.acts().retry.onclick(); await flush();
+  check('a later failure shows the saved path without stale instructions', html().includes('/kept-a/A&amp;B/model.gguf') &&
+    !html().includes('/other/') && !html().includes('delete'));
+  p.acts().retry.onclick(); await flush();
+  check('Ready still shows the saved path', html().includes('Open the library') && html().includes('/kept-a/A&amp;B/model.gguf'));
+
+  const cancel = { ...job, kept_model: '/kept-b/models', error: { code: 'cancelled' } };
+  const paused = { state: 'paused', items: [{ ...model, state: 'paused' }] };
+  let current = paused;
+  const stop = page({ state: () => state({ job: current }), cancel: () => (current = cancel) });
+  stop.el('#main').querySelector = q => q === 'h1' || q.startsWith('[data-act') ? { focus() { } } : null;
+  await flush();
+  stop.acts().cancel.onclick(); await flush();
+  stop.acts()['cancel-yes'].onclick(); await flush();
+  const reopen = page({ state: state({ job: cancel, current: { pack: 'small', folder: '/x' } }) });
+  await flush();
+  check('Cancel and reopening with a library both show the saved folder', [stop, reopen].every(screen =>
+    screen.el('#main').innerHTML.includes('/kept-b/models') && screen.el('#main').innerHTML.includes('Location')));
+}
+
 {   // Cancel while the work cannot stop yet: "Finishing cancellation…" stays until the engine says it has stopped (#463 review)
   const running = { state: 'unpacking', items: [{ kind: 'pack', id: 'small', state: 'unpacking' }], overall: {} };
   const gone = { state: 'failed', error: { code: 'cancelled', message: 'Cancelled.' }, items: [{ kind: 'pack', id: 'small', state: 'failed' }], overall: {} };

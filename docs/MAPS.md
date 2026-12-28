@@ -19,7 +19,7 @@ A map set lives in the data folder. `map-set.json` at its top lists the files an
 | `derived/geo/map.sqlite` | the same four | The original detailed street map of Southern California; it had no rows in the state map checked | `server.py` (`mapdb`) |
 | `derived/geo/water.sqlite` | `resource`, `spatial`, `feat`, `feat_idx` | Dams, reservoirs, lakes and ponds | `server.py` |
 | `derived/geo/crops.sqlite` | `resource`, `spatial`, `tile` | Orchards, vineyards and berries | `server.py` |
-| `derived/geo/terrain.sqlite` | `tile` | Elevation tiles for relief, contours and the 3D view | `server.py` |
+| `derived/geo/terrain.sqlite` | `tile`, `meta` | Elevation tiles for relief, contours and the 3D view, with build date and credits | `server.py` reads `tile` |
 | `derived/geo/buildings.sqlite` | `bldg` | Building outlines | `server.py` |
 | `derived/geo/places.sqlite` | `place`, `place_fts` | The place finder: towns, ZIP codes, counties, named places | `server.py` (`/api/places`) |
 | `library-data/geography/resources/atlas.sqlite` | `resource`, `spatial` | Natural resource records. The state map checked held minerals only; the fish, boating and well layers are labelled California in `web/map.js` | `server.py` |
@@ -94,7 +94,7 @@ so ask before adding many.
 | `map.sqlite` | `tools/build_map.py`, then `tools/build_coast.py` for the ocean | An OpenStreetMap regional extract (ODbL) |
 | `water.sqlite` | `tools/build_water.py` (`nid`, then `nhd`) | USACE National Inventory of Dams, USGS National Hydrography Dataset |
 | `crops.sqlite` | `tools/build_crops.py` | USDA Cropland Data Layer |
-| `terrain.sqlite` | `tools/build_terrain.py` | USGS 3DEP elevation |
+| `terrain.sqlite` | `tools/build_terrain.py` | USGS 3DEP or [Copernicus GLO-30](#building-terrain-for-another-region) |
 | `buildings.sqlite` | `tools/build_buildings.py`, `tools/build_osm_heights.py` | Microsoft building footprints (ODbL), OpenStreetMap heights |
 | `places.sqlite` | `tools/build_places.py` | USGS GNIS, Census gazetteers, named OpenStreetMap places |
 | address indexes | `tools/build_addresses.py`, then `packaging/address_indexes.py` | Overture Maps addresses |
@@ -115,9 +115,63 @@ expect source files that are hundreds of gigabytes.
   libraries, community centres and food shops from the data it does read. A class that has records and no layer is the
   separate case described above.
 
+## Building terrain for another region
+
+The default `python3 tools/build_terrain.py` still takes USGS 3DEP folders under
+`library-data/geography/usgs/Elevation/1/TIFF/current` and writes `derived/geo/terrain.sqlite`.
+The original `--bbox` selects whole source cells and zoom-8 work units. The default is 24 workers.
+Use fewer on smaller machines. Each worker can hold several decoded rasters and a 4096 × 4096 grid.
+
+For [Copernicus GLO-30 on AWS](https://copernicus-dem-30m.s3.amazonaws.com/readme.html),
+install NumPy, tifffile and imagecodecs in the build environment. Use a separate source folder
+for each dataset. This example builds a small area of the Alps.
+
+```bash
+python3 tools/build_terrain.py --fetch-copernicus --src cache/alps --bbox=9.5,46.8,11.6,47.6
+python3 tools/build_terrain.py --src cache/alps --bbox=9.5,46.8,11.6,47.6 --workers 2 --out maps/alps/derived/geo/terrain.sqlite --finalize
+```
+
+Only the first command goes online. It checks the HTTP byte count and decodes each GeoTIFF before
+publishing it with a `.tif.json` receipt containing the URL, byte count and SHA-256. A 404 means the
+cell is absent. Ocean cells are often absent and AWS also warns of gaps in public coverage.
+Other errors stop the fetch. Rerun it to check existing receipts and finish the cache.
+The offline build checks available receipts and also accepts manually cached files in the original
+`name/name.tif` layout or as `name.tif`. Keep the cache separate from the map you ship.
+
+- Give coordinates as west,south,east,north in degrees. Use `--bbox=-79,-1,-78,0` for a negative
+  western edge. Split boxes that cross the antimeridian. Web Mercator ends at about 85.05° north and south.
+  With explicit source or output paths, the builder keeps the zoom-12 tiles intersecting the box and
+  derives zooms 11 through 4 from them. Omit the box to build the entire cache.
+- A USGS folder like `n52e005` names the northwest corner. An AWS file like
+  `Copernicus_DSM_COG_10_N51_00_E005_00_DEM.tif` names the southwest corner of the same degree.
+  The builder checks the tiepoint and extent, accounts for the USGS border and honours point
+  versus area samples. AWS uses point samples and wider longitude spacing at high latitudes.
+  Zero is a valid height. Missing samples in a PNG read as sea level. Entirely missing tiles
+  return HTTP 204. A build with no usable tiles leaves any existing database alone.
+- Run one writer per output. Rerun an interrupted command with the same inputs to resume from
+  its sibling `.building` database. A new regional build replaces the old file only after SQLite
+  integrity, zoom and metadata checks pass. Close readers before replacing a map on Windows.
+  The original USGS command also resumes from a published database with a `done` table.
+  Add `--finalize` to omit that build-only table and compact the result before publishing.
+- The [Copernicus surface model](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM)
+  includes vegetation and buildings. Individual summits can fall between samples.
+  `--source` sets a credit for USGS or adds a label after the required Copernicus notices.
+
+### Copernicus notices for terrain packs
+
+Resampling and encoding adapt the data. The builder stores the following notices and the
+[WorldDEM-30 licence URL](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf)
+in `meta.source`. Include both notices in the distributed pack's legal information, pass the obligations
+on to redistributors and avoid implying endorsement (Article 6). The app's existing US map labels
+are fixed and do not display this metadata.
+
+> produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+> The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.
+
 ## What is tied to the United States
 
-- Every detailed source above is a US dataset, or a worldwide one filtered to the US.
+- The default detailed sources above are US datasets or worldwide ones filtered to the US.
 - `server.py` treats a box around Southern California as the area `map.sqlite` covers (`_poi_sources`, `socal_classes`).
 - Detailed maps are cut and installed one US state at a time (`docs/SETUP-API.md`, "State maps").
 - Address search knows US state names and US street words (`engine/address_search.py`, `tools/build_addresses.py`).

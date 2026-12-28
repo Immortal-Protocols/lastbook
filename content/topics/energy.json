@@ -348,7 +348,7 @@
   },
   {
    "title": "Step 8: A small alternator for wind or a stream (advanced, optional)",
-   "goal": "See how a low-voltage alternator is built to charge a 12 V battery from wind or a stream, and what that workshop manual leaves out.",
+   "goal": "Supervised workshop project. Peroxide mixed with cobalt will explode and should stay off the skin. Running with no battery connected can raise the voltage to about 50 V, a short at the battery can burn the cable, and magnets that are only glued on can come loose. The manual shows how a low-voltage alternator is built to charge a 12 V battery from wind or a stream, and it leaves out the blades, tower and yaw head.",
    "read": [
     {
      "doc": "47e8a442a2b343f0",
@@ -361,12 +361,6 @@
      "title": "Practical Action/Permanent magnet alternator construction",
      "label": "Practical Action: build a permanent-magnet alternator",
      "note": "Hugh Piggott workshop manual (CC BY-SA 3.0) for a 12 V battery-charging alternator, for wind or a stream. No blades, tower or yaw head. Needs magnets, copper wire and resin."
-    },
-    {
-     "zim": "zim/appropedia_en_all_maxi_2026-02.zim/Practical_Action/Permanent_magnet_alternator_construction",
-     "title": "Practical Action/Permanent magnet alternator construction",
-     "label": "Hazards on that page, before any building",
-     "note": "Supervised workshop project. Peroxide with cobalt will explode; keep it off skin. Unloaded voltage can reach about 50 V, and a battery short burns the cable. Glued magnets come loose."
     }
    ]
   }

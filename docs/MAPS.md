@@ -150,6 +150,8 @@ as one map.
 [REGIONS-AT.md](REGIONS-AT.md) does the same for Austria's nine states.
 [REGIONS-NL.md](REGIONS-NL.md) does the same for the Netherlands' 12 provinces, with figures from a trial build of all
 twelve.
+[MAP-NL.md](MAP-NL.md) shows how to build any one province with `tools/build_region_nl.py`, preview it offline and
+check the Setup ZIP. The place finder includes street names and named help points. House numbers are not indexed.
 
 [REGIONS-MX.md](REGIONS-MX.md) does the same for Mexico's 32 states (entidades federativas).
 

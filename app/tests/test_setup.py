@@ -1682,6 +1682,111 @@ class Jobs(Base):
         self.assertEqual(self.wait(s)['state'], 'done')
         self.assertNotIn('model.gguf', [name for name, _, _ in self.files.log])
         self.assertEqual((self.parent / 'LastbookData.setup' / 'unpack' / 'LastbookData' / 'models' / 'model.gguf').read_bytes(), self.model)
+        self.assertEqual(model.read_bytes(), self.model)
+
+    def test_found_model_survives_failed_switch_and_cancel(self):
+        self.parent.mkdir()
+        source = self.parent / 'model.gguf'
+        source.write_bytes(self.model)
+        pack = self.parent / 'Lastbook-Small.zip'
+        pack.write_bytes(self.zip)
+        s = self.setup()
+        with mock.patch.object(install, 'stage_switch', side_effect=OSError(errno.ENOSPC, 'full')):
+            s.start('small', True)
+            self.assertEqual(self.wait(s)['error']['code'], 'no_space')
+        s.cancel()
+        s = self.setup()
+        self.assertEqual(source.read_bytes(), self.model)
+        self.assertEqual(pack.read_bytes(), self.zip)
+        self.assertFalse(api._pending_file(self.settings).exists())
+        s.start('small', True)
+        self.assertEqual(self.wait(s)['state'], 'done')
+        lib, note = api.startup(self.settings)
+        with mock.patch.dict(sys.modules, {'llm_local': self.llm}):
+            api.opened(self.settings, lib, note)
+        self.assertEqual(self.files.log, [])
+        self.assertEqual(source.read_bytes(), self.model)
+        installed = lib / 'models' / source.name
+        self.assertEqual(installed.read_bytes(), self.model)
+        self.assertFalse(source.samefile(installed))
+
+    def interrupted_model_switch(self):
+        self.parent.mkdir()
+        source = self.parent / 'model.gguf'
+        source.write_bytes(self.model)
+        (self.parent / 'Lastbook-Small.zip').write_bytes(self.zip)
+        dest = api._work_for(self.parent / api.DATA_NAME) / 'unpack' / api.DATA_NAME / 'models' / source.name
+        job = api._job_file(self.settings)
+        saved = []
+        replace = os.replace
+
+        def capture(path, target):
+            replace(path, target)
+            if Path(target) == dest:
+                saved.append(job.read_bytes())   # the bytes on disk if Setup stops here, before saving "done"
+
+        s = self.setup()
+        with mock.patch.object(os, 'replace', capture):
+            s.start('small', True)
+            self.assertEqual(self.wait(s)['state'], 'done')
+        api._pending_file(self.settings).unlink()
+        job.write_bytes(saved[0])
+        return source, dest
+
+    def test_resume_rechecks_the_model_already_copied_before_a_stop(self):
+        source, dest = self.interrupted_model_switch()
+        source.rename(source.with_suffix('.offline'))   # the source drive is no longer available
+        s = self.setup()
+        with mock.patch.object(hardware, 'disk_of', return_value=(install.SPACE_MARGIN, 10 ** 12)):
+            s.resume()
+            self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(dest.read_bytes(), self.model)
+        dest.write_bytes(b'x' * len(self.model))  # no verification stamp for a file that can change before restart
+        lib, note = api.startup(self.settings)
+        self.assertFalse(note.get('model_sha256'))
+        with mock.patch.dict(sys.modules, {'llm_local': self.llm}):
+            api.opened(self.settings, lib, note)
+        self.assertEqual(self.marked, [])
+        self.assertEqual(self.files.log, [])
+
+    def test_resume_rejects_a_damaged_copy_despite_the_saved_job(self):
+        source, dest = self.interrupted_model_switch()
+        wrong = bytes([self.model[0] ^ 1]) + self.model[1:]
+        dest.write_bytes(wrong)
+        job = api._job_file(self.settings)
+        saved = json.loads(job.read_bytes())
+        saved['plan'].update(model_file=str(dest), model_sha256=sha(self.model), verified=[source.name])
+        job.write_text(json.dumps(saved), encoding='utf-8')
+        s = self.setup()
+        with mock.patch.object(hardware, 'disk_of', return_value=(install.SPACE_MARGIN, 10 ** 12)):
+            s.resume()
+            self.assertEqual(self.wait(s)['error']['code'], 'no_space')
+        self.assertEqual(dest.read_bytes(), wrong)
+        self.assertFalse(api._pending_file(self.settings).exists())
+        self.assertEqual(self.marked, [])
+        s.retry()
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(dest.read_bytes(), self.model)
+        self.assertEqual(source.read_bytes(), self.model)
+        self.assertEqual(self.files.log, [])
+
+    def test_found_model_costs_space_but_no_download(self):
+        self.parent.mkdir()
+        (self.parent / 'model.gguf').write_bytes(self.model)
+        (self.parent / 'Lastbook-Small.zip').write_bytes(self.zip)
+        need = self.installed + len(self.model) + install.SPACE_MARGIN
+        s = self.setup()
+        with mock.patch.object(hardware, 'disk_of', return_value=(need - 1, 10 ** 12)):
+            r = s.start('small', True)
+            if s.thread:
+                self.wait(s)
+            self.assertEqual(r.get('code'), 'no_space')
+            self.assertEqual(r['need_bytes'], need)
+        self.assertIsNone(s.public_job())
+        with mock.patch.object(hardware, 'disk_of', return_value=(need, 10 ** 12)):
+            s.start('small', True)
+            self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(self.files.log, [])
 
     def model_download_stopped(self, managed=False):
         if managed:
@@ -3109,6 +3214,29 @@ class Manage(Base):
         self.assertEqual(self.files.log, [])
         self.assertFalse(api._pending_file(self.settings).exists())
         self.assertTrue((lib / 'models' / 'model.gguf').is_file())
+
+    def test_repair_does_not_take_the_working_model_before_restart(self):
+        lib = self.installed_library()
+        model = lib / 'models' / 'model.gguf'
+        (lib / 'library-data' / 'big.bin').unlink()
+        (self.parent / 'Lastbook-Small.zip').write_bytes(self.zip)
+        with mock.patch.object(hardware, 'disk_of', return_value=(install.SPACE_MARGIN + self.installed, 10 ** 12)):
+            for cancel in (True, False):
+                s = self.setup('manage', current=lib)
+                s.start(repair=True)
+                self.assertEqual(self.wait(s)['state'], 'done')
+                self.assertEqual(model.read_bytes(), self.model)
+                self.assertFalse((api._work_for(lib) / 'unpack' / lib.name / 'models' / model.name).exists())
+                if cancel:
+                    s.cancel()
+                    self.assertEqual(model.read_bytes(), self.model)
+                    self.assertFalse(api._pending_file(self.settings).exists())
+        new, note = api.startup(self.settings)
+        self.assertIsNone(note.get('error'))
+        self.assertEqual(new, lib)
+        self.assertEqual(model.read_bytes(), self.model)
+        self.assertFalse(note.get('model_sha256'))   # carry_over takes the model at restart, which could have changed since Repair
+        self.assertEqual(self.files.log, [])
 
     def test_repair_restores_a_header_only_pack_manifest(self):
         lib = self.installed_library()

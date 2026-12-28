@@ -1441,20 +1441,41 @@ class Setup:
                 job['error'] = {'code': 'cancelled', 'message': 'Cancelled. Nothing was changed.'}
                 self._save_job()
 
-    def _get_file(self, it, f, plan, work, control, offset, *, part=False):
+    def _get_file(self, it, f, plan, work, control, offset, *, part=False, model_copy=None):
         """The file, checked against its SHA-256: one already on this computer, or a download. Returns its path."""
         tracker = self._track(it)
         name = f['name']
         src = None if part else plan['sources'].get(name)
-        if src and os.path.isfile(src) and name in plan.setdefault('verified', []):
+        if src and os.path.isfile(src) and name in plan.setdefault('verified', []) and not model_copy:
             return src, False
         explicit_use = bool(plan.get('explicit'))
         if src and os.path.isfile(src):
+            if model_copy:
+                # Retry and Repair can reach here without start's space check. Verify the bytes we will install.
+                need = f['size'] + install.SPACE_MARGIN
+                free, _ = hardware.disk_of(work)
+                if free < need:
+                    raise download.Failed('no_space', f'Keeping the original model and installing a copy needs {_gb(need)} free.',
+                                          need_bytes=need, free_bytes=free)
+                self._set(it, 'copying')
+                try:
+                    shutil.copyfile(src, model_copy)
+                except OSError as e:
+                    control.check()     # cancel may already have cleared the work folder
+                    if download.disk_full(e):
+                        raise
+                    raise download.Failed('copy', 'Lastbook could not copy the model. Check both drives and retry.')
             self._set(it, 'verifying')
-            digest = _sha256(src, control, lambda d, t: tracker.progress(offset + d, it['bytes_total'], 'verifying'))
+            digest = _sha256(model_copy or src, control, lambda d, t: tracker.progress(offset + d, it['bytes_total'], 'verifying'))
             if digest == f['sha256']:
+                if model_copy:
+                    return model_copy, False
                 plan['verified'].append(name)
                 return src, False
+            if model_copy:
+                model_copy.unlink()     # free the space before trying a download
+                if _sha256(src, control, lambda d, t: tracker.progress(d, t, 'verifying')) == f['sha256']:
+                    raise download.Failed('copy', 'The original model is correct but the copy did not match. Check the drive and retry.')
             st = os.stat(src)
             self.rejected[src] = (st.st_size, st.st_mtime_ns)
             plan['sources'].pop(name, None)       # a retry downloads it instead; the file itself is left where it is, untouched
@@ -1646,26 +1667,54 @@ class Setup:
 
     def _do_model(self, it, plan, work, control):
         m = plan['model']
-        path, ours = self._get_file(it, {'name': m['file'], 'url': m['url'], 'size': m['size'], 'sha256': m['sha256']}, plan, work, control, 0)
         lib = (work / 'unpack' / DATA_NAME) if plan['switch'] else Path(self.current or plan['target'])
         dest = lib / 'models' / m['file']
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        self._set(it, 'activating')
-        src = path
-        if not (ours or _same_disk(path, dest)):
-            src = dest.with_name(dest.name + '.partial')
-            shutil.copyfile(path, src)        # minutes for a large model: cancel() may have given up on this worker meanwhile
-        with self.lock:
-            if self._stale():                 # cancelled while copying: the open library does not get it
-                if src != path:
-                    try:
-                        os.unlink(src)
-                    except OSError:
-                        pass
-                raise download.Stopped('cancelled')
-            os.replace(src, dest)
-        plan['model_file'] = str(Path(plan['target']) / 'models' / m['file']) if plan['switch'] else str(dest)
-        plan['model_sha256'] = m['sha256']           # what _get_file just matched: the streamed or re-read hash equalled this
+        final = Path(plan['target']) / 'models' / m['file'] if plan['switch'] else dest
+        source = plan['sources'].get(m['file'])
+        # Repair checks the installed model in place. If the library changes, switch() carries it over at restart.
+        # A file from anywhere else belongs to the person, even on the same disk. Only move our own copies.
+        installed = source and Path(source) == final
+        if plan['switch']:
+            installed = installed and install.is_library(plan['target']) and not dest.exists()
+        # A stop after replace(), before saving "done", can leave the only free model-sized slot
+        # occupied by the right file. Check the actual bytes, even if the source drive is gone.
+        plan.pop('model_sha256', None)
+        recovered = False
+        if it['state'] == 'paused' and it.get('source') == 'found' and not installed:
+            if plan['switch']:
+                _check_pack_paths(work, work / 'unpack')
+            _check_pack_paths(lib, dest.parent, dest)
+            if dest.is_file() and dest.stat().st_size == m['size']:
+                self._set(it, 'verifying')
+                tracker = self._track(it)
+                recovered = _sha256(dest, control, lambda d, t: tracker.progress(d, t, 'verifying')) == m['sha256']
+        copy = None
+        if source and not installed and not recovered:
+            # A stop mid-copy can leave the entire model here. Reclaim our scratch file before checking free space on Resume.
+            copy = work / 'downloads' / ('.model-' + m['sha256'] + '.partial')
+            _check_pack_paths(work, copy.parent, copy)
+            copy.unlink(missing_ok=True)
+        try:
+            if recovered:
+                path, ours = dest, False
+            else:
+                path, ours = self._get_file(it, dict(m, name=m['file']), plan, work, control, 0, model_copy=copy)
+            self._set(it, 'activating')
+            if ours or copy:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with self.lock:
+                    if self._stale():
+                        raise download.Stopped('cancelled')
+                    os.replace(path, dest)
+        finally:
+            if copy:
+                try:
+                    copy.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        plan['model_file'] = str(final)
+        if ours or copy:     # only the file staged here was verified for the switch. An installed model can change before restart.
+            plan['model_sha256'] = m['sha256']
         if plan.get('repair'):
             plan['model_ok'] = not ours              # Repair downloaded it only if the installed one was damaged or missing
         if not plan['switch'] and self.current:      # the library open now: the AI can use it at once

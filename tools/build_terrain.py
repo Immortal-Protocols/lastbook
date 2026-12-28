@@ -115,10 +115,11 @@ def verify_cache(path):
     sidecar = path.with_suffix('.tif.json')
     if sidecar.exists():
         url = f'{BUCKET}/{path.stem}/{path.name}'
-        if json.loads(sidecar.read_text(encoding='utf-8')) != receipt(path, url):
+        actual = receipt(path, url)
+        if json.loads(sidecar.read_text(encoding='utf-8')) != actual:
             raise ValueError(f'cache receipt mismatch: {path}')
-        return True
-    return False
+        return actual['sha256']
+    return None
 
 
 def fetch_copernicus(src, bounds):
@@ -403,19 +404,25 @@ def build(src, out, bounds, workers, label, finalize, legacy):
         raise ValueError('use separate source folders for Copernicus and USGS')
     clip = tile_box(MAXZ, bounds) if bounds and not legacy else None
     source = label or USGS
+    digests = {}
     if copernicus:
         source = f'{NOTICE} {DISCLAIMER} {LICENCE}'
         if label:
             source += ' ' + label
         for path in copernicus:
-            verify_cache(path)
+            verified = verify_cache(path)
+            if verified:
+                digests[path] = verified
 
-    # Scope resumable work to the selected inputs. Rebuild custom outputs from
-    # scratch after publication so changed sources/boxes cannot retain old tiles.
+    # Scope resumable work to input content (not mtime) so touching a file does
+    # not abandon a completed stage, while genuine content changes rebuild cleanly.
     inputs = []
     for path in sorted(mapping.values()):
-        stat = path.stat()
-        inputs.append((str(path.resolve()), stat.st_size, stat.st_mtime_ns))
+        digest = digests.get(path)
+        if digest is None:
+            with path.open('rb') as stream:
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+        inputs.append((str(path.resolve()), path.stat().st_size, digest))
     token = hashlib.sha256(repr((inputs, bounds, legacy, source)).encode()).hexdigest()[:16]
     out.parent.mkdir(parents=True, exist_ok=True)
     stage = out.with_name(f'{out.name}.{token}.building')
@@ -441,6 +448,11 @@ def build(src, out, bounds, workers, label, finalize, legacy):
     if has_journal(out):
         raise ValueError('close the existing terrain database and checkpoint its journal first')
     os.replace(stage, out)  # same directory, old output remains in place on failure
+    for stale in out.parent.glob(f'{out.name}.*.building'):
+        try:
+            stale.unlink()
+        except OSError:
+            pass
     print(f'done: {len(keys)} supertiles, {count:,} tiles in {time.time() - t0:.1f}s', flush=True)
 
 
@@ -448,7 +460,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description='Build offline terrain-RGB tiles from USGS 3DEP or Copernicus GLO-30.')
     ap.add_argument('--bbox', type=bbox, metavar='W,S,E,N', help='limit in degrees (default: everything)')
     ap.add_argument('--workers', type=int, default=24)
-    ap.add_argument('--src', type=Path, help='local GeoTIFF folder (default: USGS 3DEP)')
+    ap.add_argument('--src', type=Path, help='local GeoTIFF folder (default: USGS 3DEP; requires --out)')
     ap.add_argument('--out', type=Path, help='output SQLite file (default: derived/geo/terrain.sqlite)')
     ap.add_argument('--source', help='source label (added to mandatory notices for Copernicus)')
     ap.add_argument('--fetch-copernicus', action='store_true', help='only cache S3 tiles for --bbox in --src')
@@ -460,6 +472,8 @@ def main(argv=None):
         if not a.src or not a.bbox or a.out or a.source or a.finalize:
             ap.error('--fetch-copernicus requires --src and --bbox only')
         return fetch_copernicus(a.src, a.bbox)
+    if a.src and not a.out:
+        ap.error('--src requires an explicit --out so the default US terrain database is not overwritten')
     legacy = not (a.src or a.out or a.source or a.finalize)
     build(a.src or SRC, a.out or OUT, a.bbox, a.workers, a.source, a.finalize, legacy)
 

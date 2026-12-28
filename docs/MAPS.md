@@ -148,9 +148,12 @@ The offline build checks available receipts and also accepts manually cached fil
   versus area samples. AWS uses point samples and wider longitude spacing at high latitudes.
   Zero is a valid height. Missing samples in a PNG read as sea level. Entirely missing tiles
   return HTTP 204. A build with no usable tiles leaves any existing database alone.
-- Run one writer per output. Rerun an interrupted command with the same inputs to resume from
-  its sibling `.building` database. A new regional build replaces the old file only after SQLite
-  integrity, zoom and metadata checks pass. Close readers before replacing a map on Windows.
+- Run one writer per output. Passing `--src` requires an explicit `--out` so a custom source cannot
+  overwrite the default US terrain database. Staging filenames are keyed to input content hashes
+  (not timestamps), so rerunning an interrupted command with unchanged inputs resumes from its
+  sibling `.building` database even if file timestamps changed, and successful publication removes
+  obsolete `.building` stages in the same directory. A new regional build replaces the old file only
+  after SQLite integrity, zoom and metadata checks pass. Close readers before replacing a map on Windows.
   The original USGS command also resumes from a published database with a `done` table.
   Add `--finalize` to omit that build-only table and compact the result before publishing.
 - The [Copernicus surface model](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM)

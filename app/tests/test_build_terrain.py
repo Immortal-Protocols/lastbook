@@ -11,7 +11,7 @@ import sys
 import tempfile
 import unittest
 import zlib
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 from urllib.error import HTTPError
@@ -27,7 +27,7 @@ else:
 requires_dem = unittest.skipIf(terrain is None, 'requires numpy and tifffile')
 
 
-def write_dem(path, top, left, *, point=True, values=None, pad=0, nodata=None):
+def write_dem(path, top, left, *, point=True, values=None, pad=0, nodata=None, compression=None):
     """One degree of WGS84. The default plane rises 160 m east and 640 m south."""
     if values is None:
         rows, cols = (600, 600) if pad else (32, 24)
@@ -44,7 +44,7 @@ def write_dem(path, top, left, *, point=True, values=None, pad=0, nodata=None):
     if nodata is not None:
         tags.append((42113, 's', 0, str(nodata), False))
     path.parent.mkdir(parents=True, exist_ok=True)
-    tifffile.imwrite(path, values, metadata=None, extratags=tags)
+    tifffile.imwrite(path, values, metadata=None, extratags=tags, compression=compression)
     return path
 
 
@@ -247,6 +247,72 @@ class BuildTests(unittest.TestCase):
         with closing(sqlite3.connect(self.out)) as db:
             terrain.verify(db, 'USGS 3DEP 1 arc-second DEM (library-data/geography/usgs/Elevation/1)')
             self.assertEqual(decode_png(db.execute('SELECT png FROM tile WHERE z=8').fetchone()[0])[0, 0], 45)
+
+    def test_custom_src_requires_explicit_out(self):
+        write_dem(self.cog, 52, 5)
+        err = io.StringIO()
+        with mock.patch.object(terrain, 'OUT', self.out), redirect_stderr(err), self.assertRaises(SystemExit) as cm:
+            terrain.main(['--src', str(self.src), '--workers', '1'])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('--out', err.getvalue())
+        self.assertFalse(self.out.exists())
+
+    def test_timestamp_only_change_reuses_stage_and_content_change_cleans_stale_stage(self):
+        write_dem(self.cog, 52, 5, values=np.full((32, 24), 250.0, np.float32))
+        with mock.patch.object(terrain.os, 'replace', side_effect=PermissionError('locked')), \
+                redirect_stdout(io.StringIO()), self.assertRaises(PermissionError):
+            terrain.main(self.args)
+        stages = list(self.out.parent.glob('*.building'))
+        self.assertEqual(len(stages), 1)
+        st = self.cog.stat()
+        os.utime(self.cog, ns=(st.st_atime_ns, st.st_mtime_ns + 60_000_000_000))
+        log = io.StringIO()
+        with redirect_stdout(log):
+            terrain.main(self.args)
+        self.assertIn('0 to go', log.getvalue())
+        self.assertEqual(list(self.out.parent.iterdir()), [self.out])
+
+        # Genuine content change uses a fresh stage and cleans up any older stage after publication.
+        with mock.patch.object(terrain.os, 'replace', side_effect=PermissionError('locked')), \
+                redirect_stdout(io.StringIO()), self.assertRaises(PermissionError):
+            terrain.main(self.args)
+        old_stage, = self.out.parent.glob('*.building')
+        write_dem(self.cog, 52, 5, values=np.full((32, 24), 410.0, np.float32))
+        with redirect_stdout(io.StringIO()):
+            terrain.main(self.args)
+        self.assertFalse(old_stage.exists())
+        self.assertEqual(list(self.out.parent.iterdir()), [self.out])
+        with closing(sqlite3.connect(self.out)) as db:
+            self.assertAlmostEqual(decode_png(db.execute('SELECT png FROM tile WHERE z=12 LIMIT 1').fetchone()[0])[0, 0], 410.0, places=1)
+
+    def test_ordinary_usgs_resume_matches_fresh_build(self):
+        write_dem(self.src / 'n01e000/dem.tif', 1, 0, point=False)
+        write_dem(self.src / 'n01e001/dem.tif', 1, 1, point=False)
+        # First build just the western cell under the ordinary default CLI.
+        with mock.patch.multiple(terrain, SRC=self.src, OUT=self.out), redirect_stdout(io.StringIO()):
+            terrain.main(['--bbox=0.1,0.1,0.9,0.9', '--workers', '1'])
+        # Resuming the full default build reuses the completed western supertile and finishes the eastern one.
+        log = io.StringIO()
+        with mock.patch.multiple(terrain, SRC=self.src, OUT=self.out), redirect_stdout(log):
+            terrain.main(['--workers', '1'])
+        self.assertIn('2 supertiles already built, 2 to go', log.getvalue())
+        fresh = self.out.with_name('fresh.sqlite')
+        with mock.patch.multiple(terrain, SRC=self.src, OUT=fresh), redirect_stdout(io.StringIO()):
+            terrain.main(['--workers', '1'])
+        with closing(sqlite3.connect(self.out)) as resumed, closing(sqlite3.connect(fresh)) as clean:
+            self.assertEqual(resumed.execute('SELECT z,x,y,png FROM tile ORDER BY z,x,y').fetchall(),
+                             clean.execute('SELECT z,x,y,png FROM tile ORDER BY z,x,y').fetchall())
+
+    def test_deflate_compressed_copernicus_geotiff(self):
+        write_dem(self.cog, 52, 5, point=True, compression='deflate')
+        with redirect_stdout(io.StringIO()):
+            terrain.main(self.args)
+        with closing(sqlite3.connect(self.out)) as db:
+            z, x, y, blob = db.execute('SELECT z,x,y,png FROM tile WHERE z=12 LIMIT 1').fetchone()
+        lon, lat = terrain.tile_lonlat(z, x, y, 256)
+        grid = decode_png(blob)
+        expected = 1000 + 160 * (lon[128] - 5) + 640 * (52 - lat[128])
+        self.assertAlmostEqual(float(grid[128, 128]), float(expected), delta=0.2)
 
 
 @requires_dem

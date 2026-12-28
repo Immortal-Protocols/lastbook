@@ -51,7 +51,7 @@ usual vinegar want was wash washed water way we weight weighted well were what w
 winter with without work would wrong year yes yet you your goe seven eight nine diced chopped cube cubed chunk ripe dilled pickling
 pickle pickled brine brined unpickled fermented ferment marinated marinate bacteria spore poison poisoning level meter mile
 fridge refrigerate later today tomorrow tonight week month morning friend mom dad grandmother mother neighbor husband wife ve re
-ll s t d m won wouldn shouldn couldn aren wasn haven hot'''.split())
+ll s t d m won wouldn shouldn couldn aren wasn haven hot written exactly tested original standard unchanged amount'''.split())
 _VERB = re.compile(r'\b(?:can|canning|canner for|preserv(?:e|ing)|pickl(?:e|ed|ing)|jar(?:ring)?|(?:what|how) about)\s+(?=[a-z])', re.I)
 _STOP = {'in', 'at', 'on', 'for', 'with', 'without', 'from', 'to', 'if', 'when', 'and', 'or', 'by', 'using', 'after', 'is'}
 # A change to a tested recipe: its ingredients, their amounts, the jars or how it is processed. Its times are for the recipe
@@ -64,6 +64,29 @@ _CHANGE = re.compile(
 _DROP = re.compile(r"\b(?:no|without|skip\w*|omit\w*|leav(?:e|ing)\s+out)\s+(?:the\s+|any\s+)?(?:vinegar|sugar|salt|"
                    r"lemon(?:\s+juice)?|citric\s+acid|acid|brine|spices?|garlic|dill)\b", re.I)
 _JARS = re.compile(r'\b(half[- ]pint|pint|quart)s?\b', re.I)
+# An amount of an ingredient said another way ("low-vinegar", "1/2 the vinegar", "more water"), a jar of another size
+# ("two-quart"), or something added to the recipe: each is a change too. Not every phrasing can be listed; these are the
+# shapes they take. "Low-acid" is a kind of food, and water in "water bath" is not an ingredient.
+_INGREDIENT = (r"(?:vinegar|sugar|salt|water(?![- ](?:bath|canner|canning))|lemon(?:\s+juice)?|citric\s+acid|brine|"
+               r"spices?|garlic|dill|honey|sweetener|syrup|oil)\b")
+_AMOUNT = re.compile(
+    r"\b(?:low(?:er)?|less|more|reduced?|light(?:er)?|extra|additional|half|quarter|third|double|triple|little|weaker|"
+    r"stronger)[- ](?:(?:the|of|a|an|some|much|amount|bit|little|cups?|tablespoons?|teaspoons?|tbsp|tsp)\s+){0,3}"
+    + _INGREDIENT + r"|(?:\b\d+/\d+|[½¼⅓¾])\s*(?:(?:the|of|a|cups?)\s+){0,2}" + _INGREDIENT
+    + r"|\b(?:vinegar|sugar|salt|sodium)[- ](?:free|less)\b", re.I)
+_SIZE = re.compile(r"\b(?:[2-9]|\d\d+|two|three|four|five|six)-(?:quart|pint|liter|litre)s?\b|\b\d+\s*(?:qt|l)\b", re.I)
+_ADDED = re.compile(r"\badd(?:ed|ing)?\s+(?:(?:some|any|extra|more|additional|a\s+little|a\s+few)\s+)?([a-z]+)", re.I)
+# Changing how it is processed
+_PROCESS = re.compile(r"\b(?:oven|microwave\w*|dishwasher|steam\s+canner|instant\s+pot|slow\s+cooker|crock[- ]?pot|"
+                      r"multi[- ]?cooker|air\s+fryer|open[- ]kettle|invert\w*|upside[- ]down)\b", re.I)
+# What leaving out an ingredient means for plain food: vinegar, brine or salt is what plain vegetables go without, but
+# acidified foods are canned with their acid
+_ACIDIFIED = {'salsa', 'tomato', 'tomatillo', 'fig', 'ketchup', 'sauce', 'relish', 'chutney'}
+
+
+def changes_recipe(question):
+    """True when a question changes an ingredient's amount, the jars, or how the food is processed."""
+    return bool(_AMOUNT.search(question) or _SIZE.search(question) or _PROCESS.search(question))
 _WITHOUT = re.compile(r"\b(?:without|not|no|non|un)[\s-]*(?:any\s+|using\s+|adding\s+)?(?:pickl\w*|vinegar|brine)\b", re.I)
 
 _CAPTION = re.compile(r'recommended process(?:ing)? times? for (?P<food>.+?) in an?\b(?P<rest>.*)', re.I)
@@ -155,8 +178,22 @@ class Ask:
             names = [_unlisted(earlier) or _unlisted(question)]
         self.named = bool(self.foods or names[0])
         self.label = ('' if self.plain else 'pickled ') + ' and '.join(names) if names else 'pickles'
-        self.changes = [m.group() for m in _CHANGE.finditer(text)] + ([] if self.plain else [m.group() for m in _DROP.finditer(text)])
-        self.jars = {j.lower().replace(' ', '-') for j in _JARS.findall(text)}
+        drops = [m.group() for m in _DROP.finditer(text)]
+        if self.plain and not self.words & _ACIDIFIED:
+            drops = [d for d in drops if not re.search(r'vinegar|brine|salt', d, re.I)]   # "green beans without vinegar"
+        elif self.plain:
+            drops = [d for d in drops if not re.search(r'salt', d, re.I)]
+        added = [m.group() for m in _ADDED.finditer(text)
+                 if _one(m[1].lower()) in FOODS | {'water'} or _unknown({_one(m[1].lower())})]
+        self.changes = list(dict.fromkeys([m.group() for m in (*_CHANGE.finditer(text), *_AMOUNT.finditer(text),
+                                                               *_SIZE.finditer(text))] + drops + added))
+        self.jars = {j.lower().replace(' ', '-') for j in _JARS.findall(_SIZE.sub(' ', text))}
+        self.changes = [c for c in self.changes if not any(c != d and c.lower() in d.lower() for d in self.changes)]
+
+    @property
+    def described(self):
+        """The label, saying when the question changes the recipe."""
+        return f'{self.label} as changed in the question' if self.changes or self.jars else self.label
 
     def related(self, caption):
         """The same food, prepared the same way (pickled or not); maybe not the same product. A food no list names
@@ -379,6 +416,34 @@ def page(ask, text):
     if not (captions(text) or _OVER.search(_plain_spaces(text))):
         return text
     own = written(matching(ask, text))
-    rest = without_tables(text).strip('\n')
+    rest = without_times(without_tables(text)).strip('\n')
     left_out = '(Processing-time tables for other foods on this page are left out.)'
     return '\n\n'.join(p for p in (own, rest, '' if own and all(map(ask.matches, captions(text))) else left_out) if p)
+
+
+_SPAN = re.compile(r'[^.!?\n]+(?:\n(?!\s*\n)[^.!?\n]+)*[.!?]?')   # a sentence, which may wrap onto the next line
+# A processing instruction: a sentence that says to process and names the jars or a food. General facts on the same
+# pages ("the time needed to process acid foods varies from 5 to 85 minutes", "Wait 5 min before removing the jars")
+# are kept.
+_PROCESSING = re.compile(r'\b(?:process\w*|pressure[- ]can\w*|water[- ]bath[- ]can\w*)\b', re.I)
+_WHAT = re.compile(rf'\b(?:jars?|{_JAR})\b', re.I)
+_AMOUNT_OF_TIME = re.compile(
+    r'\b\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:minutes?|mins?|hours?|hrs?)\b'
+    r'|\b\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:psi|pounds?|lbs?\.?)(?=\s+(?:of\s+)?(?:pressure|psi)\b|\s*psi\b)'
+    r'|\b\d+\s*psi\b', re.I)
+
+
+def without_times(text):
+    """Text without the times and pressures of its processing instructions ("Process pints 25 minutes at 10 pounds
+    pressure"); cooking times ("simmer 5 minutes") and general facts stay."""
+    def scrub(m):
+        s = m.group()
+        named = _WHAT.search(s) or set(_words(s)) & FOODS
+        return _AMOUNT_OF_TIME.sub('[left out]', s) if _PROCESSING.search(s) and named else s
+    return _SPAN.sub(scrub, text or '')
+
+
+def for_question(ask, text):
+    """page(ask, text), with no processing time left in a page that page() leaves as it is."""
+    out = page(ask, text)
+    return without_times(out) if out is text else out

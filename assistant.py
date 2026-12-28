@@ -250,6 +250,12 @@ _ANOTHER_SUBJECT = re.compile(
 _BACK = re.compile(r'\b(?:them|they|it|those|these|that|ones|add\w*|mix\w*|combin\w*)\b', re.I)   # the food so far, and more
 _ADDS = re.compile(r'\b(?:add\w*|mix\w*|combin\w*)\b', re.I)
 _THIS_PAGE = re.compile(r'\b(?:this|these|here|page)\b', re.I)
+# "Can I add parsnips?", "add some garlic to them": an addition to the food so far, not "add sand to concrete"
+_ADD_TO_IT = re.compile(r"\badd(?:ing)?\s+(?:(?:some|any|extra|more|additional|a\s+little|a\s+few)\s+)?[a-z]+(?:\s*[?.!]*\s*$|"
+                        r"\s+(?:to|in(?:to)?|with)\s+(?:them|it|those|these|the\s+(?:jars?|recipe|brine|mix\w*)))", re.I)
+# The recipe as written again, after a change to it
+_AS_WRITTEN = re.compile(r'\b(?:as\s+written|exactly\s+as|(?:tested|original|standard|regular|normal|unchanged)\s+'
+                         r'(?:recipe|way|version))\b', re.I)
 
 
 class CanningTurn:
@@ -264,6 +270,12 @@ class CanningTurn:
         was = None if full else before.pickled if before and before.ask else page_pickled
         if before and before.ask and own and _BACK.search(question):
             own = None   # "What if I add corn to them?": carrots and corn, not corn
+        if (before and before.ask and own and not full and not own.foods
+                and (canning_tables.changes_recipe(question) or _ADDS.search(question))):
+            own = None   # "Can I use an Instant Pot?": the food so far, processed another way
+        if (before and before.ask and own and (before.ask.changes or before.ask.jars) and own.foods
+                and own.foods <= before.ask.foods and not _AS_WRITTEN.search(question)):
+            own = None   # the same food again: the change asked about still stands
         if own or not (before and before.ask):
             self.ask, self.text = canning_tables.asked(question, was=was), question
         else:
@@ -288,6 +300,7 @@ def canning_turn(questions, page=None):
             # a food and a canning word ("half the vinegar in pickled beets"), or a follow-up
             on = bool((turn or page or canning_tables.asked(q)) and _CANNING_WORDS.search(q)
                       or turn and (_CARRIES_ON.search(q) or not canning_tables.new_words(q)
+                                   or canning_tables.changes_recipe(q) or _ADD_TO_IT.search(q)
                                    or _ADDS.search(q) and canning_tables.new_words(q) <= canning_tables.FOODS))
         turn = CanningTurn(q, turn, page) if on else None
     return turn
@@ -480,12 +493,19 @@ def hit_body(hit, sess, whole=0):
     question, neither can carry another food's processing times (engine/canning_tables.py)."""
     text = _page_of(hit) if whole or sess.canning else None
     if text is None:
-        return hit['excerpt']
+        return _no_times(sess, hit['excerpt'])
     if sess.canning:
         own = canning_tables.page(sess.canning, text)
         if own is not text:   # an excerpt cut from the page could hold any of its tables
             return page_body(own, whole or 900)
+        return _no_times(sess, page_body(text, whole) if whole else hit['excerpt'])
     return page_body(text, whole) if whole else hit['excerpt']
+
+
+def _no_times(sess, text):
+    """For a canning question, text from a source that is not a canning page (a search excerpt, an article, a video's
+    transcript) without the processing times it may give: only a matching table's times are given (#698)."""
+    return canning_tables.without_times(text) if sess.canning else text
 
 
 def canning_tables_for(ask, hits):
@@ -512,7 +532,7 @@ def canning_tables_for(ask, hits):
         note = (f"Processing times for {', '.join(dict.fromkeys(found))} are in the sources above. Give only those times, "
                 'with their altitudes, and cite the source they are in.')
     else:
-        label = f'{ask.label} as changed in the question' if ask.changes or ask.jars else ask.label
+        label = ask.described
         note = (f'No processing-time table for {label} was found in these sources. Say so under "Not found in the '
                 'library:". Do not give a processing time or pressure for it, and do not use one from another food or recipe. '
                 + UNTESTED.format(label=label))
@@ -569,7 +589,7 @@ def run_tool(name, args, sess, extra_msgs, root=None):
             if not 1 <= p <= len(texts):
                 out.append(f'(page {p} does not exist; the document has {len(texts)} pages)')
                 continue
-            text = canning_tables.page(sess.canning, texts[p - 1]) if sess.canning and r['kind'] == 'pdf' else texts[p - 1]
+            text = canning_tables.for_question(sess.canning, texts[p - 1]) if sess.canning and r['kind'] == 'pdf' else _no_times(sess, texts[p - 1])
             body = page_body(text, 3500) or '(no text on this page — it may be a picture; use view_page)'
             src = {'doc_id': d, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': r['kind'], 'trust': pub['trust'],
                    'pages': pub['pages'], 'page': p if r['kind'] == 'pdf' else None, 't': None, 'excerpt': re.sub(r'\s+', ' ', body)[:600], 'notes': (r.get('notes') or '')[:300]}
@@ -611,7 +631,7 @@ def run_tool(name, args, sess, extra_msgs, root=None):
         for w in sorted(wins, key=lambda w: w['t'] or 0):
             src = {'doc_id': v, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': 'video', 'trust': pub['trust'],
                    'page': None, 't': w['t'], 'duration': pub.get('duration'), 'thumb': pub.get('thumb'), 'excerpt': w['text'][:600], 'notes': (r.get('notes') or '')[:300]}
-            out.append(_src_block(sess.add(src), src, w['text'][:1200]))
+            out.append(_src_block(sess.add(src), src, _no_times(sess, w['text'][:1200])))
         return '\n\n'.join(out), {'video_id': v, 'title': pub['title']}
     if name == 'search_encyclopedia':
         q = str(args.get('query', ''))[:200]
@@ -625,7 +645,7 @@ def run_tool(name, args, sess, extra_msgs, root=None):
         for it in items:
             src = wiki_row(it)
             k = sess.add(src)
-            blocks.append(_src_block(k, src, it.get('excerpt') or src['excerpt']))
+            blocks.append(_src_block(k, src, _no_times(sess, it.get('excerpt') or src['excerpt'])))
         return '\n\n'.join(blocks), {'query': q, 'count': len(items)}
     if name == 'read_encyclopedia':
         article = str(args.get('article') or args.get('doc_id') or args.get('zim') or '')
@@ -635,7 +655,7 @@ def run_tool(name, args, sess, extra_msgs, root=None):
             return 'That encyclopedia article is not in this library.', {'article': article, 'error': 'unknown'}
         src = wiki_row(hit, hit.get('text'))
         k = sess.add(src)
-        return _src_block(k, src, hit.get('text') or src['excerpt']), {'article': hit['zim_key'], 'title': hit['title']}
+        return _src_block(k, src, _no_times(sess, hit.get('text') or src['excerpt'])), {'article': hit['zim_key'], 'title': hit['title']}
     if name == 'lookup_place':
         q = str(args.get('query', ''))[:100]
         pl = S.places(q, 5)
@@ -684,7 +704,7 @@ def context_for(about, sess):
         texts, pub = S.page_texts(r), S.public(r)
         p = int(p or 1)
         text = texts[p - 1] if 0 < p <= len(texts) else ''
-        body = page_body(canning_tables.page(sess.canning, text) if sess.canning and r['kind'] == 'pdf' else text, 4000)
+        body = page_body(canning_tables.for_question(sess.canning, text) if sess.canning and r['kind'] == 'pdf' else _no_times(sess, text), 4000)
         src = {'doc_id': d, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': r['kind'], 'trust': pub['trust'],
                'pages': pub['pages'], 'page': p if r['kind'] == 'pdf' else None, 't': None, 'excerpt': re.sub(r'\s+', ' ', body)[:600], 'notes': (r.get('notes') or '')[:300]}
         k = sess.add(src)
@@ -704,7 +724,7 @@ def context_for(about, sess):
         src = {'doc_id': v, 'title': pub['title'], 'publisher': pub['publisher'], 'year': pub['year'], 'kind': 'video', 'trust': pub['trust'],
                'page': None, 't': near[0]['t'], 'duration': pub.get('duration'), 'thumb': pub.get('thumb'), 'excerpt': txt[:600], 'notes': (r.get('notes') or '')[:300]}
         k = sess.add(src)
-        return f"The person is watching this video (around {t // 60}:{t % 60:02d}):\n" + _src_block(k, src, txt[:3000]) + f"\nVideo id for tools: {v}"
+        return f"The person is watching this video (around {t // 60}:{t % 60:02d}):\n" + _src_block(k, src, _no_times(sess, txt[:3000])) + f"\nVideo id for tools: {v}"
     if kind == 'topic':
         t = next((x for x in S.topics() if x['id'] == rest), None)
         if not t:
@@ -879,7 +899,7 @@ def chat(messages, about, emit, cancelled):
             blocks.append('Encyclopedia articles (community-written — background only; prefer a manual for safety-critical steps when both exist):')
             for it in wiki:
                 src = wiki_row(it)
-                body = it.get('excerpt') or src['excerpt']
+                body = _no_times(sess, it.get('excerpt') or src['excerpt'])
                 blocks.append(_src_block(sess.add(src), src, body))
         if blocks:
             msgs.append({'role': 'system', 'content': 'Initial library search results for the latest question (already retrieved — search again only if these are not enough; use read_pages or read_encyclopedia to check exact wording):\n\n' + '\n\n'.join(blocks)})
@@ -887,7 +907,7 @@ def chat(messages, about, emit, cancelled):
             msgs.append({'role': 'system', 'content': 'An initial library search for the latest question found nothing. Try other wording once, or search_encyclopedia; if still nothing, say the library does not cover it.'})
         if rule:
             msgs.append({'role': 'system', 'content': low_acid_note(canning.water_bath, sess.add(rule),
-                                                                    sess.canning and sess.canning.label, tested)})
+                                                                    sess.canning and sess.canning.described, tested)})
         if note:
             msgs.append({'role': 'system', 'content': note})
         emit({'type': 'found', 'count': len(hits) + len(wiki)})

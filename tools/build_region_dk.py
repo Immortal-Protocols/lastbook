@@ -12,6 +12,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -297,12 +298,18 @@ def publish(work, root):
             (work / name).replace(target)
             undo.callback(target.replace, work / name)
         undo.pop_all()
-    shutil.rmtree(previous)
+    try:
+        shutil.rmtree(previous)
+    except OSError as exc:
+        msg = f'WARNING: {REGION}: published new build, but could not remove {previous}: {exc}'
+        print(msg.encode('ascii', 'backslashreplace').decode(), file=sys.stderr, flush=True)
+        return {'retained_old': previous.name, 'cleanup_error': str(exc)}
+    return None
 
 
 def check_destination(root):
     if (root / 'build.old').exists():
-        raise ValueError('Check the previous interrupted build in build.old before rebuilding.')
+        raise ValueError('Check or remove the previous build in build.old before rebuilding.')
     data = root / 'data'
     if not any((root / name).exists() for name in ('data', ARCHIVE, CATALOG)):
         return
@@ -310,10 +317,25 @@ def check_destination(root):
     info = install.map_set(data)
     if not info or info.get('name') != REGION or set(info.get('sources', {})) != {'osm', 'dar'}:
         raise ValueError('Refusing to replace unrelated output. Use a dedicated Denmark build folder.')
-    expected = set(receipt(data)['files']) | {'map-set.json'}
-    if any(p.is_symlink() or (p.is_file() and p.relative_to(data).as_posix() not in expected)
-           for p in data.rglob('*')):
-        raise ValueError('Unexpected files under data. Keep the desktop library separate.')
+    expected_files = set(receipt(data)['files']) | {'map-set.json'}
+    expected_dirs = {'derived', 'derived/geo'}
+    unexpected = []
+    for walk_root, dirs, files in os.walk(data, followlinks=False):
+        rel_root = Path(walk_root).relative_to(data)
+        for name in list(dirs):
+            p = Path(walk_root) / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink() or rel not in expected_dirs:
+                unexpected.append(rel)
+                dirs.remove(name)
+        for name in files:
+            p = Path(walk_root) / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink() or rel not in expected_files:
+                unexpected.append(rel)
+    if unexpected:
+        listed = ', '.join(sorted(unexpected)[:5])
+        raise ValueError(f'Unexpected files under data ({listed}). Keep the desktop library separate.')
     saved = json.loads((root / CATALOG).read_bytes())
     if set(saved) != {'version', 'published', 'maps'} or [m['id'] for m in saved['maps']] != [REGION]:
         raise ValueError('Refusing to replace an unrelated catalog.')
@@ -330,10 +352,13 @@ def build(root):
         build_databases(source, work)
         pack_map(work)
         check(work)
-        publish(work, root)
+        check_destination(root)
+        warning = publish(work, root)
     finally:
-        shutil.rmtree(work)
+        if work.exists():
+            shutil.rmtree(work)
     print(f'Denmark built in {time.monotonic() - start:.1f} s', flush=True)
+    return warning
 
 
 def main():

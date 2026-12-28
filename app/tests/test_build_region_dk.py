@@ -7,7 +7,7 @@ import struct
 import tempfile
 import unittest
 import zipfile
-from contextlib import closing, redirect_stdout
+from contextlib import ExitStack, closing, redirect_stderr, redirect_stdout
 from dataclasses import asdict, replace
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -219,6 +219,52 @@ class Denmark(unittest.TestCase):
                         dk.build(self.root)
                 self.assertEqual(self.published(), previous)
                 dk.check(self.root)
+
+    def test_refuses_to_replace_data_with_unexpected_empty_dir_or_note(self):
+        dk.build(self.root)
+        note = self.data / 'user-note.txt'
+        note.write_text('keep me\n', encoding='utf-8')
+        previous = self.published()
+        with self.assertRaisesRegex(ValueError, 'user-note.txt'):
+            dk.build(self.root)
+        self.assertEqual(self.published(), previous)
+        note.unlink()
+        extra_dir = self.data / 'notes'
+        extra_dir.mkdir()
+        with self.assertRaisesRegex(ValueError, 'notes'):
+            dk.build(self.root)
+        self.assertTrue(extra_dir.is_dir())
+
+    def test_cleanup_failure_publishes_new_build_and_retains_old(self):
+        dk.build(self.root)
+        v1 = self.published()
+        new = pin(self.source, dk.DAR, 'dk_addresses.csv', ADDRESSES.replace('Nørrebrogade', 'Andenvej'))
+        real_rmtree = dk.shutil.rmtree
+
+        def fail_old(path, *args, **kwargs):
+            if Path(path).name == 'build.old':
+                raise PermissionError('locked old build')
+            return real_rmtree(path, *args, **kwargs)
+
+        err = io.StringIO()
+        with patch.object(dk, 'DAR', new), patch.object(dk.shutil, 'rmtree', fail_old), redirect_stderr(err):
+            warning = dk.build(self.root)
+        self.assertEqual(warning['retained_old'], 'build.old')
+        self.assertIn('locked old build', warning['cleanup_error'])
+        self.assertIn('published new build', err.getvalue())
+        self.assertTrue(err.getvalue().isascii())
+        v2 = self.published()
+        self.assertNotEqual(v2, v1)
+        with patch.object(dk, 'DAR', new):
+            dk.check(self.root)
+        old = self.root / 'build.old'
+        self.assertEqual(
+            (contents(old / 'data'), (old / dk.ARCHIVE).read_bytes(), (old / dk.CATALOG).read_bytes()),
+            v1,
+        )
+        with patch.object(dk, 'DAR', new), self.assertRaisesRegex(ValueError, 'build.old'):
+            dk.build(self.root)
+        self.assertEqual(self.published(), v2)
 
 
 if __name__ == '__main__':

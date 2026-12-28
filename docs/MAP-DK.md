@@ -23,8 +23,11 @@ python -B tools/build_region_dk.py check --out $out
 
 Use a dedicated build folder. Both `fetch` and `build` check byte lengths and SHA-256. A rebuild stages
 `data/`, `Lastbook-Map-DK.zip` and `manifest-v1.json` in `build.new/`. It checks all three SQLite files,
-the receipt, the search index, the catalog and every ZIP member against the staged files. It moves the
-catalog last and reverses the moves on failure. If a process stops abruptly, inspect `build.old/` and
+the receipt, the search index, the catalog and every ZIP member against the staged files. It refuses
+to replace `data/` if it contains unexpected files or directories, moves the catalog last and
+reverses the moves on failure. If the new generation publishes cleanly but deleting `build.old/`
+fails, the new build stays live and the builder prints a warning so you can inspect and remove
+`build.old/` before the next rebuild. If a process stops abruptly, inspect `build.old/` and
 `build.new/` before retrying. The catalog is a local entry like Spain's, with no published download URL.
 This map does not appear in the Setup picker.
 

@@ -151,8 +151,12 @@ vram_bytes}], disks: [{path, free_bytes, total_bytes}], ai: {fits, needs_bytes, 
 `job` = `{id, state, items: [{id, kind: "pack" or "model", title, state, bytes_done, bytes_total, rate_bps, eta_s,
 error}], error, started, folder}`, plus `repair: true` on a job started with `{repair: true}`, and `stopping: true` from `cancel` until the cancelled job's worker has stopped (`start`, `resume` and `retry` answer `busy` until then; `resume` or `retry` of a job that is already running return that job). Each item also has `source`: `"found"` when its file is already on this computer
 (it is checked, not downloaded), else `"download"` (it changes to `"download"` when a found file is rejected). After a restart, an
-item that stopped mid-run has `paused_from` (`downloading`, `verifying`, `unpacking` or `activating`), dropped on resume, and its
-`bytes_done`/`bytes_total` describe that step: unpacked bytes of the installed size for `unpacking`, the whole file for a found item. States in order: `waiting`, `downloading`, `paused`, `verifying`, `unpacking`,
+item that stopped mid-run has `paused_from` (`downloading`, `copying`, `verifying`, `unpacking` or `activating`), dropped on resume.
+For a local model, `copying` reports bytes written to a separate file before `verifying` checks the copy.
+Pausing that copy also sets `paused_from` to `copying` and resets `bytes_done` to zero. Resume starts the copy again
+from the original file. Setup keeps the original on both Pause and Cancel.
+For `unpacking`, progress counts unpacked bytes against the installed size. Other found items count as fully available
+after a restart. Item states include `waiting`, `downloading`, `copying`, `paused`, `verifying`, `unpacking`,
 `activating`, `done`, or `failed` (with `error`: a plain sentence and a `code`: `no_space`, `network`, `server` (the download
 server kept answering 5xx or 429 for 40 minutes, so the internet itself was up), `checksum`, `unpack`,
 `unreachable` (the connection kept breaking on a host that never answered this download: a network that blocks or resets it, or no internet; the error carries `host`, and the file's published `name`, `size`, `url` and `sha256`), `activate`, `check` (a Check now, `start {check: true}`, could not read a file; it downloads and changes nothing), `cancelled`, and `found_mismatch`: a file already on this computer (`use`) did not match its published SHA-256; the error carries `file`, the file is left untouched and no longer offered, and `retry` downloads it instead). The job lives in the app's own settings folder (`<settings>/setup/job.json`, with a staged switch in `<settings>/setup/pending.json`; never in `LastbookData.setup`, whose contents are not obeyed: audit E3), so a restart picks it up as `paused` and resumes

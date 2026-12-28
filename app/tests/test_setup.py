@@ -1710,28 +1710,60 @@ class Jobs(Base):
         self.assertEqual(installed.read_bytes(), self.model)
         self.assertFalse(source.samefile(installed))
 
-    def interrupted_model_switch(self):
+    def interrupted_model_switch(self, *, item_done=False):
         self.parent.mkdir()
         source = self.parent / 'model.gguf'
         source.write_bytes(self.model)
         (self.parent / 'Lastbook-Small.zip').write_bytes(self.zip)
         dest = api._work_for(self.parent / api.DATA_NAME) / 'unpack' / api.DATA_NAME / 'models' / source.name
         job = api._job_file(self.settings)
+        pending = api._pending_file(self.settings)
         saved = []
         replace = os.replace
 
         def capture(path, target):
+            # Two possible stops after the copy, either side of saving the model item as done.
+            if item_done and Path(target) == pending:
+                saved.append(job.read_bytes())
             replace(path, target)
-            if Path(target) == dest:
-                saved.append(job.read_bytes())   # the bytes on disk if Setup stops here, before saving "done"
+            if not item_done and Path(target) == dest:
+                saved.append(job.read_bytes())
 
         s = self.setup()
         with mock.patch.object(os, 'replace', capture):
             s.start('small', True)
             self.assertEqual(self.wait(s)['state'], 'done')
-        api._pending_file(self.settings).unlink()
+        pending.unlink()
+        self.assertEqual(json.loads(saved[0])['items'][-1]['state'] == 'done', item_done)
         job.write_bytes(saved[0])
         return source, dest
+
+    def test_resume_reclaims_the_model_copy_after_a_manifest_change(self):
+        # Recreate a stop just before replacement, with the old copy occupying the only spare slot.
+        scratch = []
+        replace = os.replace
+
+        def capture(path, target):
+            if Path(target).name == 'model.gguf':
+                scratch.append(Path(path))
+            replace(path, target)
+
+        with mock.patch.object(os, 'replace', capture):
+            source, dest = self.interrupted_model_switch()
+        partial = dest.replace(scratch[0])
+        original = source.rename(source.with_suffix('.original'))
+        updated = bytes([self.model[0] ^ 1]) + self.model[1:]
+        source.write_bytes(updated)
+        s = self.setup(manifest=self.manifest(model_sha=sha(updated)))
+        free = lambda _: (install.SPACE_MARGIN + (0 if partial.exists() else len(updated)), 10 ** 12)
+        with mock.patch.object(hardware, 'disk_of', free):
+            s.resume()
+            self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(original.read_bytes(), self.model)
+        self.assertEqual(source.read_bytes(), updated)
+        self.assertEqual(dest.read_bytes(), updated)
+        self.assertFalse(partial.exists())
+        self.assertEqual(self.files.log, [])
 
     def test_resume_rechecks_the_model_already_copied_before_a_stop(self):
         source, dest = self.interrupted_model_switch()
@@ -1768,6 +1800,56 @@ class Jobs(Base):
         self.assertEqual(self.wait(s)['state'], 'done')
         self.assertEqual(dest.read_bytes(), self.model)
         self.assertEqual(source.read_bytes(), self.model)
+        self.assertEqual(self.files.log, [])
+
+    def test_resume_rechecks_a_changed_model_manifest_with_tight_space(self):
+        self.changed_model_manifest(item_done=False)
+
+    def test_resume_rechecks_a_changed_model_manifest_after_item_done(self):
+        self.changed_model_manifest(item_done=True)
+
+    def test_retry_rechecks_a_changed_model_manifest_after_failed_switch(self):
+        self.changed_model_manifest(item_done=True, fail_switch=True)
+
+    def changed_model_manifest(self, *, item_done, fail_switch=False):
+        source, dest = self.interrupted_model_switch(item_done=item_done)
+        if fail_switch:
+            s = self.setup()
+            with mock.patch.object(install, 'stage_switch', side_effect=OSError(errno.ENOSPC, 'full')):
+                s.resume()
+                self.assertEqual(self.wait(s)['error']['code'], 'no_space')
+        updated = bytes([self.model[0] ^ 1]) + self.model[1:]   # same name and size, new published digest
+        s = self.setup(manifest=self.manifest(model_sha=sha(updated)))
+        need = len(updated) + install.SPACE_MARGIN
+        with mock.patch.object(hardware, 'disk_of', return_value=(need - 1, 10 ** 12)):
+            if fail_switch:
+                s.retry()
+            else:
+                s.resume()
+            job = self.wait(s)
+            self.assertEqual(job['state'], 'failed')
+            self.assertEqual(job['error']['code'], 'no_space')
+            self.assertEqual(job['error']['need_bytes'], need)
+        self.assertEqual(source.read_bytes(), self.model)
+        self.assertEqual(dest.read_bytes(), self.model)
+        self.assertFalse(api._pending_file(self.settings).exists())
+        self.assertEqual(self.marked, [])
+
+        # Keep the original and supply the matching file locally at the same path.
+        original = source.rename(self.home / 'Downloads' / source.name)
+        source.write_bytes(updated)
+        with mock.patch.object(hardware, 'disk_of', return_value=(need, 10 ** 12)):
+            s.retry()
+            self.assertEqual(self.wait(s)['state'], 'done')
+        lib, note = api.startup(self.settings)
+        with mock.patch.dict(sys.modules, {'llm_local': self.llm}):
+            api.opened(self.settings, lib, note)
+        installed = lib / 'models' / source.name
+        self.assertEqual(installed.read_bytes(), updated)
+        self.assertEqual(self.marked, [(str(installed), sha(updated))])
+        self.assertEqual(original.read_bytes(), self.model)
+        self.assertEqual(source.read_bytes(), updated)
+        self.assertFalse(installed.samefile(source))
         self.assertEqual(self.files.log, [])
 
     def test_found_model_costs_space_but_no_download(self):
@@ -2158,9 +2240,8 @@ class StaleWorker(Base):
         self.assertIn('still stopping', out[0]['error'])
         self.assertIs(s.thread, first)
 
-    def test_late_worker_does_not_install_a_cancelled_model(self):
-        """Review of #463: a model copied from another disk is still copying when cancel() gives up the join; once the copy ends
-        it does not go into the open library, and the AI is not told about it."""
+    def stop_model_copy(self, cancel):
+        """Hold the real copy after its first chunk, before the next read or verification."""
         cur = self.parent / 'LastbookData'
         (cur / 'library-data').mkdir(parents=True)
         (cur / 'library-data' / 'catalog.json').write_text('{}')
@@ -2169,25 +2250,65 @@ class StaleWorker(Base):
         mine.parent.mkdir()
         mine.write_bytes(self.model)
         s = self.setup('manage', current=cur)
-        entered, release, real = threading.Event(), threading.Event(), shutil.copyfile
+        entered, release, real = threading.Event(), threading.Event(), api._Item.progress
+        reports = []
 
-        def slow_copy(a, b, **kw):
-            entered.set()
-            release.wait(10)
-            return real(a, b, **kw)
-        with mock.patch.object(api, '_same_disk', lambda a, b: False), mock.patch.object(api.shutil, 'copyfile', slow_copy), \
-                mock.patch.object(api.Setup, '_join', lambda self_: self_.thread.join(0.2)):
+        def hold(item, done, total, state=None):
+            real(item, done, total, state)
+            if done:
+                reports.append((state, done))
+                entered.set()
+                release.wait(10)
+
+        # Simulate the join timing out. A second worker must not start under the first one.
+        with (mock.patch.object(api, 'MODEL_COPY_CHUNK', MiB, create=True),
+              mock.patch.object(api._Item, 'progress', hold), mock.patch.object(s, '_join', return_value=None)):
             self.assertEqual(s.use(str(mine))['items'][0]['kind'], 'model')
-            self.assertTrue(entered.wait(10))
             first = s.thread
-            self.assertNotIn('Nothing was changed', s.cancel()['error']['message'])
-            self.assertEqual(s.remove_ai().get('code'), 'busy')       # nor is the AI removed under it
-            release.set()
-            first.join(10)
-        self.assertFalse((cur / 'models' / 'model.gguf').exists())
-        self.assertEqual(list((cur / 'models').glob('*.partial')), [])
+            try:
+                self.assertTrue(entered.wait(10))
+                item = s.public_job()['items'][0]
+                self.assertEqual((item['state'], item['bytes_done'], item['bytes_total']), ('copying', MiB, len(self.model)))
+                self.assertEqual(len(list(self.parent.rglob('*.partial'))), 1)
+                self.assertEqual(mine.read_bytes(), self.model)
+                if cancel:
+                    self.assertNotIn('Nothing was changed', s.cancel()['error']['message'])
+                    self.assertEqual(s.remove_ai().get('code'), 'busy')
+                    self.assertEqual(s.retry().get('code'), 'busy')
+                    self.assertIs(s.thread, first)
+                else:
+                    s.pause()
+            finally:
+                release.set()
+                first.join(10)
+        self.assertFalse(first.is_alive())
+        self.assertEqual(reports, [('copying', MiB)])
+        dest = cur / 'models' / mine.name
+        self.assertFalse(dest.exists())
+        self.assertEqual(list(self.parent.rglob('*.partial')), [])
         self.assertEqual(self.marked, [])
-        self.assertEqual(s.public_job()['error']['code'], 'cancelled')
+        self.assertEqual(mine.read_bytes(), self.model)
+        if cancel:
+            self.assertEqual(s.public_job()['error']['code'], 'cancelled')
+            s.retry()
+        else:
+            s = self.setup('manage', current=cur)
+            job = s.public_job()
+            item = job['items'][0]
+            self.assertEqual((job['state'], item['paused_from'], item['bytes_done']), ('paused', 'copying', 0))
+            s.resume()
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(dest.read_bytes(), self.model)
+        self.assertEqual(mine.read_bytes(), self.model)
+        self.assertFalse(dest.samefile(mine))
+        self.assertEqual(self.marked, [(str(dest), sha(self.model))])
+        self.assertEqual(self.files.log, [])
+
+    def test_late_worker_does_not_install_a_cancelled_model(self):
+        self.stop_model_copy(cancel=True)
+
+    def test_pause_model_copy_and_resume_after_reopening(self):
+        self.stop_model_copy(cancel=False)
 
     def test_late_progress_does_not_bring_a_cancelled_item_back(self):
         """Review of #463: a progress report from the late worker leaves the cancelled item as it is."""

@@ -24,6 +24,7 @@ Nothing in library-data is written. Caches go to derived/cache.
 """
 import argparse, functools, html, io, ipaddress, json, math, os, re, sqlite3, struct, sys, threading, time, traceback, urllib.parse, zlib
 from array import array
+from contextlib import closing
 from pathlib import Path
 
 if __name__ == '__main__':  # --data must be known before the paths below are worked out
@@ -35,7 +36,7 @@ if __name__ == '__main__':  # --data must be known before the paths below are wo
 
 import engine.paths as lastbook_paths  # noqa: E402  (data folder and program folder can differ in the packaged app)
 from engine.paths import ro_uri  # noqa: E402
-from engine import saved_pages, address_search, encyclopedias  # noqa: E402
+from engine import saved_pages, address_search, compact_national, encyclopedias  # noqa: E402
 from engine.setup import api as setup_api  # noqa: E402  (the one module that may download: only when the person asks)
 HERE = lastbook_paths.DATA  # holds derived/
 APP = lastbook_paths.APP  # holds web/ and content/
@@ -710,6 +711,7 @@ def transcript(video_id):
 
 # ------------------------------------------------------------------- map ----
 _tls = threading.local()
+NATIONAL_DESCRIPTOR = None  # Only a trusted caller can opt in to compact national geometry.
 
 
 def mapdb():
@@ -722,11 +724,17 @@ def mapdb():
 
 def national_mapdb():
     path = HERE / 'derived/geo/national.sqlite'
-    if not path.exists():
+    db = getattr(_tls, 'national_map', None)
+    if db is not None and (NATIONAL_DESCRIPTOR is not None or isinstance(db, compact_national.Reader)):
+        if isinstance(db, compact_national.Reader) and db.current(path, NATIONAL_DESCRIPTOR):
+            return db
+        db.close()
+        del _tls.national_map
+        _tls.socal_fn = False
+    if NATIONAL_DESCRIPTOR is None and not path.exists():
         return None
     if not hasattr(_tls, 'national_map'):
-        _tls.national_map = sqlite3.connect(ro_uri(path), uri=True, check_same_thread=False)
-        _tls.national_map.execute('PRAGMA query_only=ON')
+        _tls.national_map = compact_national.open_national(path, NATIONAL_DESCRIPTOR)
     return _tls.national_map
 
 
@@ -856,6 +864,8 @@ def data_version():
     """Changes whenever map data changes: every 20 s while the national map builds, and when the water inventory is written."""
     status = national_status()
     v = f"n{int(time.time() // 20)}" if status.get('state') == 'building' else f"n{status.get('features', 0)}"
+    if NATIONAL_DESCRIPTOR is not None:
+        v += '.' + NATIONAL_DESCRIPTOR.sha256
     for f in (WATERDB, WATERDB.with_name(WATERDB.name + '-wal'), CROPDB, TERRAINDB, BLDGDB, BLDGDB.with_name(BLDGDB.name + '-wal')):
         try:
             v += f".{int(f.stat().st_mtime) // 60}"
@@ -865,6 +875,7 @@ def data_version():
 
 
 def map_tile(z, x, y):
+    national_mapdb()  # Reject unrecognized files even on a cache hit for an older library.
     version = data_version()
     if z > 9 or national_status().get('state') != 'complete':
         return _map_tile(z, x, y, version)
@@ -908,7 +919,10 @@ def _map_tile(z, x, y, version):
         if all(i * 100000 + j in cells for i in range(int((lon0 + 180) / c), int((lon1 + 180) / c) + 1)
                for j in range(int((lat0 + 90) / c), int((lat1 + 90) / c) + 1)):
             national = None  # fully covered by the detailed SoCal map
-    if national is not None:
+    if isinstance(national, compact_national.Reader):
+        bounds = (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)
+        rows.extend((layer, cls, name, geom) for _, layer, cls, name, _, geom in national.rows(bounds))
+    elif national is not None:
         rows += national.execute('SELECT f.layer,f.cls,f.name,f.geom FROM feat_idx i JOIN feat f ON f.id=i.id '
                       'WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=? ORDER BY f.id',
                       (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)).fetchall()
@@ -1555,17 +1569,18 @@ def map_contents():
     """What a pack's map really holds, decided from its own files: which pin kinds, and the box they fall in. The rest of the map is the plain base."""
     kinds, boxes = set(), []
     for path in (MAPDB, HERE / 'derived/geo/national.sqlite'):
-        kinds |= set(_distinct(path, 'SELECT DISTINCT cls FROM poi'))
-        if Path(path).exists():
-            db = sqlite3.connect(ro_uri(path), uri=True)
-            try:
+        if not path.exists():
+            continue
+        try:
+            db = (sqlite3.connect(ro_uri(path), uri=True) if path == MAPDB else
+                  compact_national.open_national(path, NATIONAL_DESCRIPTOR))
+            with closing(db):
+                kinds.update(r[0] for r in db.execute('SELECT DISTINCT cls FROM poi'))
                 box = db.execute('SELECT MIN(lon),MIN(lat),MAX(lon),MAX(lat) FROM poi').fetchone()
                 if box and box[0] is not None:
                     boxes.append(box)
-            except sqlite3.Error:
-                pass
-            finally:
-                db.close()
+        except (sqlite3.Error, OSError):
+            pass
     for path in (LIB / 'geography/resources/atlas.sqlite', WATERDB, CROPDB):
         kinds |= set(_distinct(path, 'SELECT DISTINCT kind FROM resource'))
     contours = any(r for r in _distinct(TERRAINDB, 'SELECT 1 FROM tile WHERE z>=11 LIMIT 1'))
@@ -2153,6 +2168,8 @@ class Handler(library.Handler):
             return super().do_GET()
         except library.CLIENT_GONE:
             return
+        except compact_national.NationalError:
+            return self.send_json({'error': 'National map unavailable.'}, 503, cache='no-store')
         except Exception:  # a readable error instead of a dropped connection
             return self.internal_error()
 

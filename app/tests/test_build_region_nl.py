@@ -7,7 +7,7 @@ import struct
 import tempfile
 import unittest
 import zipfile
-from contextlib import closing
+from contextlib import closing, redirect_stderr
 from pathlib import Path
 from unittest import mock
 
@@ -207,3 +207,66 @@ class ProvinceMap(unittest.TestCase):
                     nl.build(self.root, CODE)
                 self.assertEqual(self.snapshot(), before)
                 self.assertFalse((self.bundle.parent / 'build.new').exists())
+
+    def test_refuses_to_replace_preview_with_unexpected_files(self):
+        nl.build(self.root, CODE)
+        note = self.bundle / 'data' / 'note-marker.txt'
+        note.write_text('keep me\n', encoding='utf-8')
+        before = self.snapshot()
+        with mock.patch.object(build_map, 'build') as convert:
+            with self.assertRaisesRegex(ValueError, 'note-marker.txt'):
+                nl.build(self.root, CODE)
+            convert.assert_not_called()
+        self.assertEqual(self.snapshot(), before)
+        self.assertFalse((self.bundle.parent / 'build.new').exists())
+
+        # Also catch a file created in the preview directory while a build is running.
+        note.unlink()
+        nested = self.bundle / 'data' / 'notes' / 'mid-build.txt'
+        real_package = nl.package
+
+        def drop_file_mid_build(bundle, code):
+            real_package(bundle, code)
+            nested.parent.mkdir()
+            nested.write_text('created mid-build\n', encoding='utf-8')
+
+        with mock.patch.object(nl, 'package', drop_file_mid_build):
+            with self.assertRaisesRegex(ValueError, 'notes'):
+                nl.build(self.root, CODE)
+        self.assertEqual(nested.read_text(encoding='utf-8'), 'created mid-build\n')
+        self.assertFalse((self.bundle.parent / 'build.new').exists())
+        self.assertFalse((self.bundle.parent / 'build.old').exists())
+
+    def test_cleanup_failure_publishes_new_build_and_retains_old(self):
+        nl.build(self.root, CODE)
+        v1 = self.snapshot()
+        with zipfile.ZipFile(self.source, 'a') as z:
+            z.comment = b'second snapshot'
+        nl.REGIONS[CODE] = self.pin()
+
+        real_rmtree = nl.shutil.rmtree
+
+        def fail_old_cleanup(path, *args, **kwargs):
+            if Path(path).name == 'build.old':
+                raise PermissionError('locked old preview')
+            return real_rmtree(path, *args, **kwargs)
+
+        err = io.StringIO()
+        with mock.patch.object(nl.shutil, 'rmtree', fail_old_cleanup), redirect_stderr(err):
+            counts = nl.build(self.root, CODE)
+
+        self.assertEqual(counts['retained_old'], 'build.old')
+        self.assertIn('locked old preview', counts['cleanup_error'])
+        self.assertIn('published new build', err.getvalue())
+        self.assertTrue(err.getvalue().isascii())
+        # New build is live and verified; old bundle is preserved separately in build.old.
+        nl.check(self.bundle, CODE)
+        v2 = self.snapshot()
+        self.assertNotEqual(v2, v1)
+        old = self.bundle.parent / 'build.old'
+        self.assertEqual({p.relative_to(old): digest(p) for p in old.rglob('*') if p.is_file()}, v1)
+        self.assertFalse((self.bundle.parent / 'build.new').exists())
+        # A follow-up build refuses until build.old is inspected and removed, keeping v2 intact.
+        with self.assertRaisesRegex(ValueError, 'build.old'):
+            nl.build(self.root, CODE)
+        self.assertEqual(self.snapshot(), v2)

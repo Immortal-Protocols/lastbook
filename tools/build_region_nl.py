@@ -8,6 +8,7 @@
 import argparse
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -232,6 +233,49 @@ def check(bundle, code):
     return counts
 
 
+def check_replaceable(current, code):
+    """Refuse to replace a preview bundle that holds unexpected or modified files."""
+    if install.map_name(current / 'data') != code:
+        raise ValueError('Refusing to replace an unrelated build')
+    try:
+        catalog_data = json.loads((current / 'data/library-data/catalog.json').read_text(encoding='utf-8'))
+        summary_data = json.loads((current / 'data/library-data/summary.json').read_text(encoding='utf-8'))
+        pack_data = json.loads((current / 'data/pack.json').read_text(encoding='utf-8'))
+    except (OSError, ValueError) as exc:
+        raise ValueError('Refusing to replace a modified or unreadable preview library') from exc
+    if catalog_data != [] or summary_data != {'resources': 0} or \
+            pack_data != {'name': REGIONS[code].title, 'map': code}:
+        raise ValueError('Refusing to replace a modified or populated preview library')
+    expected_dirs = {'data', 'data/derived', 'data/derived/geo', 'data/library-data'}
+    expected_files = {
+        f'Lastbook-Map-{code}.zip',
+        'manifest-v1.json',
+        'data/map-set.json',
+        'data/pack.json',
+        'data/library-data/catalog.json',
+        'data/library-data/summary.json',
+        *(f'data/{(GEO / name).as_posix()}' for name in FILES),
+    }
+    unexpected = []
+    for root, dirs, files in os.walk(current, followlinks=False):
+        rel_root = Path(root).relative_to(current)
+        for name in list(dirs):
+            p = Path(root) / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink() or rel not in expected_dirs:
+                unexpected.append(rel)
+                dirs.remove(name)
+        for name in files:
+            p = Path(root) / name
+            rel = (rel_root / name).as_posix()
+            if p.is_symlink() or rel not in expected_files:
+                unexpected.append(rel)
+    if unexpected:
+        listed = ', '.join(sorted(unexpected)[:5])
+        raise ValueError(f'Refusing to replace preview with unexpected files ({listed}). '
+                         'Move personal files out before rebuilding.')
+
+
 def build(root, code):
     region = REGIONS[code]
     source = root / 'sources' / region.filename
@@ -243,10 +287,9 @@ def build(root, code):
         if previous.exists() and not current.exists():
             previous.rename(current)
         if previous.exists():
-            raise ValueError('Both build and build.old exist. Inspect the previous build before continuing.')
-        if current.exists() and (install.map_name(current / 'data') != code or
-                                 json.loads((current / 'data/library-data/catalog.json').read_text(encoding='utf-8')) != []):
-            raise ValueError('Refusing to replace an unrelated build or a populated library')
+            raise ValueError('Both build and build.old exist. Inspect or remove build.old before continuing.')
+        if current.exists():
+            check_replaceable(current, code)
         data = staged / 'data'
         geo = data / GEO
         geo.mkdir(parents=True)
@@ -265,8 +308,9 @@ def build(root, code):
         package(staged, code)
         counts = check(staged, code)
 
-        # The demo, ZIP and catalog always move as one directory.
+        # Re-check right before swapping in case files appeared during the build.
         if current.exists():
+            check_replaceable(current, code)
             current.rename(previous)
         try:
             staged.rename(current)
@@ -278,7 +322,13 @@ def build(root, code):
         shutil.rmtree(staged)
         raise
     if previous.exists():
-        shutil.rmtree(previous)
+        try:
+            shutil.rmtree(previous)
+        except OSError as exc:
+            counts['retained_old'] = previous.name
+            counts['cleanup_error'] = str(exc)
+            msg = f'WARNING: {code}: published new build, but could not remove {previous}: {exc}'
+            print(msg.encode('ascii', 'backslashreplace').decode(), file=sys.stderr, flush=True)
     return counts
 
 

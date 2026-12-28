@@ -37,12 +37,15 @@ The builder creates three outputs under `NL-FL/build/`.
 - `manifest-v1.json` is a one-map archive catalog like the Spain builder's. Publishing would require
   adding an approved download URL. This build adds nothing to the Setup picker.
 
-Close the preview before rebuilding. The builder checks SQLite integrity, required layers, search,
-the map receipt, catalog, ZIP members and hashes in `build.new/`. It moves the old bundle aside as
-`build.old/`, renames the staged directory and restores the old bundle if the rename fails.
-A leftover `build.new/` blocks another build. After a hard stop, check for an active builder and
-inspect any leftover directories before moving them aside. If only `build.old/` remains, the next
-build restores it first.
+Close the preview before rebuilding. The builder refuses to replace a preview directory that
+contains unexpected or personal files (or a modified preview library), so move any user files out
+before rebuilding. Otherwise it checks SQLite integrity, required layers, search, the map receipt,
+catalog, ZIP members and hashes in `build.new/`, moves the old bundle aside as `build.old/`,
+renames the staged directory and restores the old bundle if the rename fails. If the new bundle
+publishes cleanly but deleting `build.old/` fails, the new build stays live and the builder prints a
+warning so you can inspect and remove `build.old/` before the next rebuild. A leftover `build.new/`
+blocks another build. After a hard stop, check for an active builder and inspect any leftover
+directories before moving them aside. If only `build.old/` remains, the next build restores it first.
 
 ## Coverage and limitations
 

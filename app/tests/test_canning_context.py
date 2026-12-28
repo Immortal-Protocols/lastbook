@@ -113,6 +113,19 @@ class Match(unittest.TestCase):
                 self.assertEqual(ask.described, described)
         self.assertEqual(ct.asked('I have a 16-quart canner. How do I can pickled beets?').changes, [])
 
+    def test_the_canners_size_does_not_hide_a_change_next_to_it(self):
+        # a sized appliance is still a change of method, and a jar named just before the canner is still a jar (#698)
+        for q in ('Can I can pickled beets in my 6-quart Instant Pot?', 'Can I can pickled beets in an 8 quart slow cooker?',
+                  'Can I can pickled beets in 2-quart jars in my canner?', 'Can I put pickled beets in 2-quart jars canner style?',
+                  'Can I can pickled beets in half-gallon jars in a 21-quart canner?',
+                  'Can I can pickled beets in 2-quart jars in my 23-quart pressure canner?'):
+            with self.subTest(q=q):
+                ask = ct.asked(q)
+                self.assertTrue(ask.changes)
+                self.assertEqual(ct.matching(ask, GUIDE6[15]), [])
+                if 'gallon' not in q:   # a half-gallon is a change (above), not a size changes_recipe() reads
+                    self.assertTrue(ct.changes_recipe(q))
+
     def test_leaving_an_ingredient_out_is_a_change_unless_it_makes_the_food_plain(self):
         for q, caption, want in (('How do I can salsa without vinegar?', 'Salsa', False),
                                  ('How do I can tomatoes without lemon juice?', 'Tomatoes', False),
@@ -311,6 +324,24 @@ class Context(unittest.TestCase):
                 self.assertIn(f'Simmer the soup {c} minutes before serving.', got)   # cooking, not processing
         self.hits = [hit(None, 'guide04', kind='video', excerpt=f'Fill the jars. Process {m} minutes.')]
         self.assertIn(f'{m} minutes', self.ask('How do I treat a burn?'))   # only canning questions
+
+    def test_raw_text_at_its_structural_edges(self):
+        # generated values: a decimal, a capitalised caption with abbreviations, and the time a sentence after the
+        # instruction; cooking and other facts keep theirs (#698)
+        m, p, c = 47.5, 11.5, 33
+        for said in (f'Pack the jars. Process them {m} minutes at {p} pounds pressure.',
+                     f'PROCESSING TIMES FOR CARROTS\nPROC. {m} MIN. AT {p} LB.',
+                     f'Proc. Time: {m} Min. Pressure: {p} PSI.',
+                     f'Process the jars in a pressure canner. Allow {m} minutes at {p} psi.',
+                     f'Process in a pressure canner.\n\n{m} minutes.'):
+            with self.subTest(said=said):
+                self.hits = [hit(None, 'guide04', kind='video',
+                                 excerpt=f'{said} Simmer the soup {c} minutes before serving. Store the jars for 18 months.')]
+                got = self.ask('How do I can carrots?')
+                for v in (m, p, int(m), int(p)):
+                    self.assertNotIn(f' {v} ', got.replace('\n', ' ').replace('.', ' . ').replace(' . 5', '.5'))
+                self.assertIn(f'Simmer the soup {c} minutes before serving.', got)
+                self.assertIn('Store the jars for 18 months.', got)
 
     def test_other_sources_do_not_bring_times_back(self):
         said = 'Process pint jars for 25 minutes at 10 pounds pressure. Wash the jars first.'

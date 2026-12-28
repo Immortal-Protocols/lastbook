@@ -84,9 +84,11 @@ _PROCESS = re.compile(r"\b(?:oven|microwave\w*|dishwasher|steam\s+canner|instant
 _ACIDIFIED = {'salsa', 'tomato', 'tomatillo', 'fig', 'ketchup', 'sauce', 'relish', 'chutney'}
 
 
-# The canner's own size ("a 16-quart canner", "my 23 quart pressure canner") is neither a jar nor a change
-_CAPACITY = re.compile(r"\b(?:\d+|two|three|four|five|six)[- ]?(?:quarts?|qts?|liters?|litres?)\s+(?:[a-z]+\s+){0,2}?"
-                       r"(?:canners?|pots?|kettles?|stockpots?|cookers?)\b", re.I)
+# The canner's own size ("a 16-quart canner", "my 23 quart pressure canner") is neither a jar nor a change: only a size
+# directly before the canner, with at most the kind of canner between. A sized appliance ("6-quart Instant Pot") is still
+# a change of method, and a jar before the canner ("2-quart jars in my canner") is still a jar.
+_CAPACITY = re.compile(r"\b(?:\d+|two|three|four|five|six)[- ]?(?:quarts?|qts?|liters?|litres?)\s+"
+                       r"(?:(?:pressure|water[- ]bath|boiling[- ]water|canning)\s+)?(?:canners?|stockpots?)\b", re.I)
 
 
 def changes_recipe(question):
@@ -450,17 +452,22 @@ _AMOUNT_OF_TIME = re.compile(
 
 
 # Text from outside the library's canning pages (a video's transcript, an article, a search excerpt) is not laid out as
-# a guide is: the instruction can be a sentence after the one naming the jars, abbreviated ("Proc. 25 min. at 10 lb."),
-# or wrapped across lines. There every time and pressure in a sentence that says to process is left out; a cooking
-# sentence ("simmer the soup 30 minutes") still keeps its time.
+# a guide is: the instruction can be a sentence after the one naming the jars, abbreviated ("Proc. 25 min. at 10 lb.",
+# "PROC. 25 MIN."), in a decimal, wrapped across lines, or the time can follow in a sentence of its own ("Process in a
+# pressure canner. Allow 25 minutes."). So a sentence that says to process loses its times and pressures, and so does
+# each sentence after it that gives one, up to one that gives none; other numbers (a date, "10 easy steps") stay. A cooking sentence ("Simmer the soup 30
+# minutes") keeps its time and ends the run.
 _ABBREVIATED = r'\b(?:proc|mins?|hrs?|lbs?|approx|ft|pts?|qts?|oz|ca)\.'
-_RAW_SPAN = re.compile(rf'(?:{_ABBREVIATED}(?=[ \t\n]*(?-i:[a-z0-9]))|[^.!?\n]|\n(?!\s*\n))+[.!?]?', re.I)
+_RAW_SPAN = re.compile(rf'(?:{_ABBREVIATED}(?=[ \t\n]*(?-i:[a-z0-9]))|(?<=\d)\.(?=\d)|[^.!?\n]|\n(?!\s*\n))+[.!?]?', re.I)
 _RAW_PROCESSING = re.compile(r'\b(?:process\w*|proc\.|pressure[- ]can\w*|water[- ]bath\w*|canners?)', re.I)
+_NUMBER = r'\d+(?:[.,]\d+)*(?:\s*(?:to|-|–|or)\s*\d+(?:[.,]\d+)*)?'
+# a time or pressure: pounds of pressure, not of food ("14 pounds of cucumbers")
 _RAW_AMOUNT = re.compile(
-    r'\b\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:minutes?|mins?|hours?|hrs?|psi|kpa)\b'
-    # pounds of pressure, not of food ("14 pounds of cucumbers")
-    r'|(?<=\bat\s)\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:pounds?|lbs?)\b'
-    r'|\b\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:pounds?|lbs?)(?=\.?\s+(?:of\s+)?(?:pressure|psi)\b)', re.I)
+    rf'\b{_NUMBER}\s*(?:minutes?|mins?|hours?|hrs?|psi|kpa)\b'
+    rf'|(?<=\bat\s){_NUMBER}\s*(?:pounds?|lbs?)\b'
+    rf'|\b{_NUMBER}\s*(?:pounds?|lbs?)(?=\.?\s+(?:of\s+)?(?:pressure|psi)\b)', re.I)
+_COOKING = re.compile(r'\b(?:simmer\w*|boil(?!ing[- ]water)\w*|cook\w*|bak(?:e|es|ed|ing)|roast\w*|fry\w*|fried|saut\w*|'
+                      r'(?:re)?heat\w*|soak\w*|blanch\w*|serv(?:e|es|ed|ing)|marinat\w*)\b', re.I)
 
 
 def without_times(text, raw=False):
@@ -468,9 +475,16 @@ def without_times(text, raw=False):
     pressure"); cooking times ("simmer 5 minutes") and general facts stay. raw: text from outside the library's canning
     pages, where any sentence that says to process loses its times and pressures."""
     if raw:
+        after = False   # in the run of sentences after one that says to process
+
         def scrub(m):
+            nonlocal after
             s = m.group()
-            return _RAW_AMOUNT.sub('[left out]', s) if _RAW_PROCESSING.search(s) else s
+            if _RAW_PROCESSING.search(s):
+                after = True
+                return _RAW_AMOUNT.sub('[left out]', s)
+            after = after and not _COOKING.search(s) and bool(_RAW_AMOUNT.search(s))
+            return _RAW_AMOUNT.sub('[left out]', s) if after else s
         return _RAW_SPAN.sub(scrub, text or '')
 
     def scrub(m):

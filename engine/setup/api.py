@@ -147,19 +147,24 @@ def _ours(path):
 
 
 def _same_disk(a, b):
+    """A missing drive is neither a different disk to recommend nor a reason to copy a model."""
+    def device(path):
+        p = Path(path)
+        while not p.exists():     # the chosen subfolder may not have been created yet
+            if p.parent == p:
+                raise FileNotFoundError(p)
+            p = p.parent
+        return os.stat(p).st_dev
+
     try:
-        pa, pb = Path(a), Path(b)
-        while not pa.exists():
-            pa = pa.parent
-        while not pb.exists():
-            pb = pb.parent
-        return os.stat(pa).st_dev == os.stat(pb).st_dev
-    except OSError:
-        return False
+        return device(a) == device(b)
+    except OSError as e:
+        raise download.Failed('folder', 'Lastbook could not check the drives. Make sure they are connected and try again.') from e
 
 
 STOPPING = {'error': 'Lastbook is still stopping the previous download. Try again in a moment.', 'code': 'busy'}     # a cancelled worker outlived the join
 FINISHING = 'Cancelled. Lastbook is finishing the cancellation: the files of this download are cleared when the step it is on ends.'
+SPACE_UNKNOWN = 'Lastbook could not recheck free space. Make sure the drive is connected and try again.'
 
 
 class _Item:
@@ -539,12 +544,16 @@ class Setup:
         available = [p for p in self.manifest.current['packs'] if p['available']]
         packs = [p for p in available if p['id'] == 'small']
         parent = self.current.parent if self.current else self.default_parent
-        free, total = hardware.disk_of(parent)
         model = self.manifest.model()
         need = {p['id']: install.need_bytes(p, None) for p in available}
         map_need = {x['id']: _map_need(x, ()) for x in self.manifest.current.get('maps', []) if x['available']}
         if not packs:
             return {'pack': None, 'ai': False, 'folder': str(parent), 'need_bytes': need, 'why': 'No library is ready to download yet.'}
+        try:
+            free, total = hardware.disk_of(parent)
+        except OSError:
+            why = SPACE_UNKNOWN if self.current else 'Lastbook could not check free space in the default folder. Reconnect its drive and try again, or choose another folder.'
+            return {'pack': None, 'ai': False, 'folder': str(parent), 'need_bytes': need, 'why': why}
         margin = _margin(total)
         choice, folder, elsewhere = None, parent, None
         for p in packs:        # the disk that holds the home folder (or the open library) whenever anything fits there
@@ -554,7 +563,13 @@ class Setup:
         if not choice:         # only then another disk for the default Small library
             for p in packs:
                 for d in hw['disks']:
-                    if not _same_disk(d['path'], parent) and d['free_bytes'] >= need[p['id']] + _margin(d['total_bytes']):
+                    if d['free_bytes'] < need[p['id']] + _margin(d['total_bytes']):
+                        continue
+                    try:
+                        different = not _same_disk(d['path'], parent)
+                    except download.Failed:     # disconnected since detection
+                        continue
+                    if different:
                         choice, folder, elsewhere = p, Path(d['path']), d
                         break
                 if choice:
@@ -738,7 +753,10 @@ class Setup:
                         need -= os.path.getsize(done)
                     except OSError:
                         pass
-            free, _ = hardware.disk_of(parent)
+            try:
+                free, _ = hardware.disk_of(parent)
+            except OSError:
+                return {'error': SPACE_UNKNOWN, 'code': 'folder'}
             if free < need:
                 return {'error': f'This needs {_gb(need)} free on that disk, and it has {_gb(free)}. Free some space or choose another disk.',
                         'code': 'no_space', 'need_bytes': need, 'free_bytes': free}
@@ -894,7 +912,10 @@ class Setup:
             dirs = {str(Path(rel).parent) for rel, _, _ in rows}
             left = sum(on_disk(size) for rel, size, _ in rows if not ((target / rel).is_file() and (target / rel).stat().st_size == size))
             left += len(dirs) * cluster
-            free, _ = hardware.disk_of(target.parent)
+            try:
+                free, _ = hardware.disk_of(target.parent)
+            except OSError:
+                return {'error': SPACE_UNKNOWN, 'code': 'folder'}
             if free < left + 64 * 2 ** 20:
                 return {'error': f'This needs {_gb(left)} free, and that drive has {_gb(free)}. Choose a larger drive.', 'code': 'no_space',
                         'need_bytes': left, 'free_bytes': free}
@@ -1339,6 +1360,8 @@ class Setup:
         with self.lock:
             if self._stale():
                 return
+            if code == 'folder':     # a reconnected drive can have different files at the same paths
+                self.job['plan'].pop('verified', None)
             err = {'code': code, 'message': message, **extra}
             if it is not None:
                 it['state'], it['error'], it['rate_bps'], it['eta_s'] = 'failed', err, 0, None

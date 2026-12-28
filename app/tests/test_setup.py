@@ -1337,7 +1337,9 @@ class SplitPacks(Base):
 class Jobs(Base):
     def test_first_run_end_to_end(self):
         s = self.setup()
-        st = s.state()
+        # The recommendation also needs spare room beyond the install, even with a tiny test pack.
+        with mock.patch.object(hardware, 'disk_of', return_value=(50 * 10 ** 9, 10 ** 12)):
+            st = s.state()
         self.assertEqual(st['mode'], 'first-run')
         self.assertEqual(st['recommend']['pack'], 'small')
         self.assertNotIn('url', json.dumps(st['manifest']))
@@ -1863,6 +1865,22 @@ class Jobs(Base):
         first = self.setup()
         self.assertEqual(first.use(str(zips))['items'][0]['kind'], 'pack')          # first run's "Choose a library zip" as before
         self.wait(first)
+
+    def test_retry_rechecks_local_files_after_a_drive_error(self):
+        """A reconnected drive can offer different bytes under the same name, even at the same size."""
+        mine = self.tmp / 'Lastbook-Small.zip'
+        mine.write_bytes(self.zip)
+        s = self.setup()
+        with mock.patch.object(s, '_unpack_pack', side_effect=download.Failed('folder', 'Drive disconnected')):
+            s.use(str(mine), folder=str(self.tmp / 'chosen'))
+            self.assertEqual(self.wait(s)['error']['code'], 'folder')
+        changed = self.zip[:-1] + bytes([self.zip[-1] ^ 1])
+        mine.write_bytes(changed)
+        s.retry()
+        self.assertEqual(self.wait(s)['error']['code'], 'found_mismatch')
+        self.assertEqual(mine.read_bytes(), changed)
+        self.assertFalse(api._pending_file(self.settings).exists())
+        self.assertEqual(self.files.log, [])
 
     def test_use_zip_is_an_offline_import_in_the_chosen_folder(self):
         """wonderdawg on #465: a library zip already here installs in the folder chosen on screen with nothing downloaded,
@@ -3331,6 +3349,25 @@ class Manage(Base):
             self.assertEqual((out / rel).read_bytes(), data)
         self.assertTrue((out / 'map-set.json').is_file())
 
+    def test_start_and_copy_keep_the_previous_job_on_a_failed_space_check(self):
+        lib, drive = self.installed_library(), self.drive()
+        s = self.setup('manage', current=lib)
+        s.start(check=True)
+        previous = self.wait(s)
+        self.assertEqual(previous['state'], 'done')
+        files = [api._job_file(self.settings), self.settings / 'setup.json']
+        saved = [p.read_bytes() for p in files]
+        for request in ({'pack_id': 'small', 'folder': str(drive)}, {'copy_to': str(drive)}):
+            with self.subTest(request=request), \
+                    mock.patch.object(shutil, 'disk_usage', side_effect=OSError(errno.EIO, 'drive disconnected')) as usage:
+                r = s.start(**request)
+                usage.assert_called_once_with(drive)
+                self.assertEqual(r.get('code'), 'folder')
+                self.assertIn('try again', r['error'])
+                self.assertEqual(s.public_job(), previous)
+                self.assertEqual([p.read_bytes() for p in files], saved)
+                self.assertEqual(list(drive.iterdir()), [])
+
     def test_copy_refuses_places_that_would_go_wrong(self):
         lib = self.installed_library()
         s = self.setup('manage', current=lib)
@@ -4411,8 +4448,10 @@ class Maps(Base):
             a = s.start('small', False)['need_bytes']
             b = s.start('small', False, map_id='CA')['need_bytes']
         self.assertEqual(b - a, mf.map('CA')['download_bytes'] + mf.map('CA')['installed_bytes'])
-        self.assertIn('CA', s.state()['recommend']['map_need_bytes'])
-        self.assertIn('maps', s.state()['manifest'])
+        with mock.patch.object(hardware, 'disk_of', return_value=(50 * 10 ** 9, 10 ** 12)):
+            state = s.state()   # map sizes are offered only if the library fits
+        self.assertIn('CA', state['recommend']['map_need_bytes'])
+        self.assertIn('maps', state['manifest'])
         self.assertEqual(s.start(None, False, map_id='CA')['code'], 'nothing')    # first run: a library first
 
     def test_map_zip_without_top_folder(self):
@@ -4773,6 +4812,68 @@ class Recommend(Base):
         with mock.patch.object(hardware, 'disk_of', lambda p: (10 ** 12, 2 * 10 ** 12)):
             r = s.recommend(self.hw(8 * 2 ** 30, 10 ** 12))
         self.assertEqual((r['pack'], r['ai']), ('small', False))
+
+    def test_drive_root_gone_after_detection(self):
+        """Either drive can disappear after Setup reads the free space, before it compares the two disks."""
+        s = self.setup()
+        hw = self.hw(8 * 2 ** 30, 10 ** 12)
+        gone = Path(self.tmp.anchor) / 'removed' / 'Lastbook'
+        exists = Path.exists
+        for parent, other in ((self.tmp, gone), (gone, self.tmp)):
+            with self.subTest(parent=parent):
+                s.default_parent = parent
+                hw['disks'][0]['path'] = str(other)
+                seen = set()
+
+                def connected(path):
+                    if path == gone or path in gone.parents:
+                        self.assertNotIn(path, seen, 'Setup keeps checking a missing drive root')
+                        seen.add(path)
+                        return False
+                    return exists(path)
+
+                with mock.patch.object(hardware, 'disk_of', return_value=(0, 10 ** 12)), mock.patch.object(Path, 'exists', connected):
+                    r = s.recommend(hw)
+                self.assertEqual((r['pack'], r['folder']), (None, str(parent)))
+
+    def test_drive_lost_between_exists_and_stat_leaves_the_next_drive_available(self):
+        s = self.setup()
+        gone, live = self.tmp / 'gone', self.tmp / 'live'
+        gone.mkdir()
+        live.mkdir()
+        hw = self.hw(8 * 2 ** 30, 10 ** 12)
+        hw['disks'] = [dict(hw['disks'][0], path=str(p)) for p in (gone, live)]
+        exists, stat = Path.exists, os.stat
+        other_device = self.tmp.stat().st_dev + 1
+
+        def disconnect(path):
+            present = exists(path)
+            if path == gone and present:
+                gone.rmdir()      # the next stat really fails
+            return present
+
+        def device(path, *args, **kw):
+            return mock.Mock(st_dev=other_device) if path == live else stat(path, *args, **kw)
+
+        with mock.patch.object(hardware, 'disk_of', return_value=(0, 10 ** 12)), \
+                mock.patch.object(Path, 'exists', disconnect), mock.patch.object(os, 'stat', device):
+            r = s.recommend(hw)
+        self.assertEqual((r['pack'], r['folder']), ('small', str(live)))
+
+    def test_state_survives_a_failed_free_space_check(self):
+        lib = self.home / 'LastbookData'
+        lib.mkdir()
+        (lib / 'pack.json').write_text('{"name":"small"}')
+        s = self.setup('manage', current=lib)
+        with mock.patch.object(s, 'hardware', return_value=self.hw(8 * 2 ** 30, 10 ** 12)), \
+                mock.patch.object(shutil, 'disk_usage', side_effect=OSError(errno.EIO, 'drive disconnected')):
+            state = s.state()
+        self.assertEqual(state['current']['pack'], 'small')
+        r = state['recommend']
+        self.assertEqual((r['pack'], r['ai'], r['folder']), (None, False, str(lib.parent)))
+        self.assertIn('small', r['need_bytes'])
+        self.assertIn('try again', r['why'])
+        self.assertFalse(self.settings.exists())
 
     def test_home_disk_first(self):
         """Fresh-user test, 12 Nov: an 8 TB home disk with 137 GB free and an external drive with 605 GB. The library stays on the home disk."""

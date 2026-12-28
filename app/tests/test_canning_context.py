@@ -5,8 +5,10 @@ procedure and Asian pears need their own acidified recipe. The matcher also took
 table for carrots and corn, and a pickled-cucumber table for plain cucumbers; and a follow-up ("What about a water
 bath?") or a question asked from an open page skipped the rule and the tables altogether. A change to the recipe said
 another way ("low-vinegar", "two-quart jars", "Can I use an Instant Pot?") still got the tested recipe's table, and was
-forgotten when the food was asked about again; a search excerpt or article could still give a processing time. No
-library or model is needed.
+forgotten when the food was asked about again; a search excerpt or article could still give a processing time. Then a
+question on another subject that named a method or an amount ("reheat soup in the microwave", "more water in my
+radiator") stayed a canning question; a video's time a sentence after the jars, or abbreviated, still got through; and a
+listed jar or the canner's size was called a change. No library or model is needed.
 
   python3 -B -m unittest app.tests.test_canning_context
 """
@@ -96,6 +98,20 @@ class Match(unittest.TestCase):
                      ('How do I can pickled beets in pints or quarts?', 1)):
             with self.subTest(q=q):
                 self.assertEqual(len(ct.matching(ct.asked(q), GUIDE6[15])), n)
+
+    def test_a_listed_jar_or_the_canners_size_is_not_a_change(self):
+        for q, n, described in (
+                ('How do I can pickled beets in quart jars?', 1, 'pickled beets in quart jars'),
+                ('How do I can pickled beets?', 1, 'pickled beets'),
+                ('I have a 16-quart canner. How do I can pickled beets?', 1, 'pickled beets'),
+                ('I have a 23 quart pressure canner. How do I can pickled beets in quart jars?', 1, 'pickled beets in quart jars'),
+                ('Can I can pickled beets in half-pint jars?', 0, 'pickled beets in half-pint jars'),
+                ('Can I can pickled beets in 2-quart jars?', 0, 'pickled beets as changed in the question')):
+            with self.subTest(q=q):
+                ask = ct.asked(q)
+                self.assertEqual(len(ct.matching(ask, GUIDE6[15])), n)
+                self.assertEqual(ask.described, described)
+        self.assertEqual(ct.asked('I have a 16-quart canner. How do I can pickled beets?').changes, [])
 
     def test_leaving_an_ingredient_out_is_a_change_unless_it_makes_the_food_plain(self):
         for q, caption, want in (('How do I can salsa without vinegar?', 'Salsa', False),
@@ -271,6 +287,31 @@ class Context(unittest.TestCase):
         got = self.ask('How do I can carrots?', 'Can I add parsnips to them?')
         self.assertNotIn('Processing times for Carrots', got)
 
+    def test_a_change_to_the_food_so_far_still_carries_on(self):
+        for q in ('Can I use an Instant Pot?', 'Can I use an Instant Pot for the beets?', 'What about the microwave?',
+                  'Can I use less vinegar?', 'Can I use two-quart jars?', 'Can I process them in the oven?'):
+            with self.subTest(q=q):
+                got = self.ask('How do I can pickled beets?', q)
+                self.assertIn('changes the tested recipe', got)
+                self.assertNotIn('Processing times for Pickled Beets', got)
+
+    def test_raw_text_keeps_no_processing_time_even_a_sentence_later(self):
+        # generated values, not real processing times: only where they end up is tested
+        m, p, c = 41, 13, 37
+        for said in (f'Pack the carrots into the jars. Process them {m} minutes at {p} pounds pressure.',
+                     f'Fill jars to the line.\nProc. {m}\nmin. at {p} lb.',
+                     f'Put on the lids. Then process {m} min at {p} psi.',
+                     f'Wipe the rims. Processing time is {m} minutes; use {p} lbs pressure.'):
+            with self.subTest(said=said):
+                self.hits = [hit(None, 'guide04', kind='video', excerpt=f'{said} Simmer the soup {c} minutes before serving.')]
+                got = self.ask('How do I can carrots?')
+                self.assertNotIn(str(m), got)
+                self.assertNotIn(f'{p} p', got)
+                self.assertNotIn(f'{p} l', got)
+                self.assertIn(f'Simmer the soup {c} minutes before serving.', got)   # cooking, not processing
+        self.hits = [hit(None, 'guide04', kind='video', excerpt=f'Fill the jars. Process {m} minutes.')]
+        self.assertIn(f'{m} minutes', self.ask('How do I treat a burn?'))   # only canning questions
+
     def test_other_sources_do_not_bring_times_back(self):
         said = 'Process pint jars for 25 minutes at 10 pounds pressure. Wash the jars first.'
         self.hits = [hit(None, 'guide04', kind='video', excerpt=said)]
@@ -304,6 +345,10 @@ class Context(unittest.TestCase):
                   'How do I treat a burn?', 'What is the best way to start a fire?', 'How do I mix concrete?',
                   'Can I add sand to concrete?', 'Can I use a different router?', 'Should I add more air to my tires?',
                   'Is it safe to drink pond water?',
+                  # a method or an amount, but of something else (#698, fourth review)
+                  'Should I reheat soup in the microwave?', 'Can I dry apples in the oven?', 'How do I oven-dry apples?',
+                  'Can I use more water in my radiator?', 'Should I use less water in my radiator?',
+                  'Can I cook rice in an Instant Pot?', 'How long do I microwave popcorn?',
                   'How do I bake a cheesecake in a water bath?', 'Is it safe to run a generator in the garage?'):
             with self.subTest(q=q):
                 got = self.ask('How do I can plain green beans?', q)

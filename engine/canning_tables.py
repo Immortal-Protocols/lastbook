@@ -84,9 +84,22 @@ _PROCESS = re.compile(r"\b(?:oven|microwave\w*|dishwasher|steam\s+canner|instant
 _ACIDIFIED = {'salsa', 'tomato', 'tomatillo', 'fig', 'ketchup', 'sauce', 'relish', 'chutney'}
 
 
+# The canner's own size ("a 16-quart canner", "my 23 quart pressure canner") is neither a jar nor a change
+_CAPACITY = re.compile(r"\b(?:\d+|two|three|four|five|six)[- ]?(?:quarts?|qts?|liters?|litres?)\s+(?:[a-z]+\s+){0,2}?"
+                       r"(?:canners?|pots?|kettles?|stockpots?|cookers?)\b", re.I)
+
+
 def changes_recipe(question):
     """True when a question changes an ingredient's amount, the jars, or how the food is processed."""
+    question = _CAPACITY.sub(' ', question)
     return bool(_AMOUNT.search(question) or _SIZE.search(question) or _PROCESS.search(question))
+
+
+def without_changes(question):
+    """The question without what changes_recipe() found in it: what is left names what the change is to."""
+    for r in (_CAPACITY, _AMOUNT, _SIZE, _PROCESS):
+        question = r.sub(' ', question)
+    return question
 _WITHOUT = re.compile(r"\b(?:without|not|no|non|un)[\s-]*(?:any\s+|using\s+|adding\s+)?(?:pickl\w*|vinegar|brine)\b", re.I)
 
 _CAPTION = re.compile(r'recommended process(?:ing)? times? for (?P<food>.+?) in an?\b(?P<rest>.*)', re.I)
@@ -178,6 +191,7 @@ class Ask:
             names = [_unlisted(earlier) or _unlisted(question)]
         self.named = bool(self.foods or names[0])
         self.label = ('' if self.plain else 'pickled ') + ' and '.join(names) if names else 'pickles'
+        sized = _CAPACITY.sub(' ', text)
         drops = [m.group() for m in _DROP.finditer(text)]
         if self.plain and not self.words & _ACIDIFIED:
             drops = [d for d in drops if not re.search(r'vinegar|brine|salt', d, re.I)]   # "green beans without vinegar"
@@ -186,14 +200,16 @@ class Ask:
         added = [m.group() for m in _ADDED.finditer(text)
                  if _one(m[1].lower()) in FOODS | {'water'} or _unknown({_one(m[1].lower())})]
         self.changes = list(dict.fromkeys([m.group() for m in (*_CHANGE.finditer(text), *_AMOUNT.finditer(text),
-                                                               *_SIZE.finditer(text))] + drops + added))
-        self.jars = {j.lower().replace(' ', '-') for j in _JARS.findall(_SIZE.sub(' ', text))}
+                                                               *_SIZE.finditer(sized))] + drops + added))
+        self.jars = {j.lower().replace(' ', '-') for j in _JARS.findall(_SIZE.sub(' ', sized))}
         self.changes = [c for c in self.changes if not any(c != d and c.lower() in d.lower() for d in self.changes)]
 
     @property
     def described(self):
-        """The label, saying when the question changes the recipe."""
-        return f'{self.label} as changed in the question' if self.changes or self.jars else self.label
+        """The label, saying when the question changes the recipe, or which listed jars it asks about."""
+        if self.changes:
+            return f'{self.label} as changed in the question'
+        return f"{self.label} in {' or '.join(sorted(self.jars))} jars" if self.jars else self.label
 
     def related(self, caption):
         """The same food, prepared the same way (pickled or not); maybe not the same product. A food no list names
@@ -433,9 +449,30 @@ _AMOUNT_OF_TIME = re.compile(
     r'|\b\d+\s*psi\b', re.I)
 
 
-def without_times(text):
+# Text from outside the library's canning pages (a video's transcript, an article, a search excerpt) is not laid out as
+# a guide is: the instruction can be a sentence after the one naming the jars, abbreviated ("Proc. 25 min. at 10 lb."),
+# or wrapped across lines. There every time and pressure in a sentence that says to process is left out; a cooking
+# sentence ("simmer the soup 30 minutes") still keeps its time.
+_ABBREVIATED = r'\b(?:proc|mins?|hrs?|lbs?|approx|ft|pts?|qts?|oz|ca)\.'
+_RAW_SPAN = re.compile(rf'(?:{_ABBREVIATED}(?=[ \t\n]*(?-i:[a-z0-9]))|[^.!?\n]|\n(?!\s*\n))+[.!?]?', re.I)
+_RAW_PROCESSING = re.compile(r'\b(?:process\w*|proc\.|pressure[- ]can\w*|water[- ]bath\w*|canners?)', re.I)
+_RAW_AMOUNT = re.compile(
+    r'\b\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:minutes?|mins?|hours?|hrs?|psi|kpa)\b'
+    # pounds of pressure, not of food ("14 pounds of cucumbers")
+    r'|(?<=\bat\s)\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:pounds?|lbs?)\b'
+    r'|\b\d+(?:\s*(?:to|-|–|or)\s*\d+)?\s*(?:pounds?|lbs?)(?=\.?\s+(?:of\s+)?(?:pressure|psi)\b)', re.I)
+
+
+def without_times(text, raw=False):
     """Text without the times and pressures of its processing instructions ("Process pints 25 minutes at 10 pounds
-    pressure"); cooking times ("simmer 5 minutes") and general facts stay."""
+    pressure"); cooking times ("simmer 5 minutes") and general facts stay. raw: text from outside the library's canning
+    pages, where any sentence that says to process loses its times and pressures."""
+    if raw:
+        def scrub(m):
+            s = m.group()
+            return _RAW_AMOUNT.sub('[left out]', s) if _RAW_PROCESSING.search(s) else s
+        return _RAW_SPAN.sub(scrub, text or '')
+
     def scrub(m):
         s = m.group()
         named = _WHAT.search(s) or set(_words(s)) & FOODS

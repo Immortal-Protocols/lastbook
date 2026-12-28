@@ -288,6 +288,12 @@ class CanningTurn:
         self.query = self.text if CANNING.search(self.text) else f'canning {self.text}'
 
 
+def _to_the_food(question, turn):
+    """True when a change ("Can I use an Instant Pot?", "less vinegar?") is to the food so far: the question names
+    nothing else. "Should I reheat soup in the microwave?" or "more water in my radiator?" is another subject (#698)."""
+    return canning_tables.new_words(canning_tables.without_changes(question)) <= (turn.ask.foods if turn.ask else set())
+
+
 def canning_turn(questions, page=None):
     """The CanningTurn for the last of the person's questions, or None when it is not about canning. A follow-up ("What
     about a water bath?") keeps the food of the one before it; a new subject drops it. page: the open page's text."""
@@ -300,7 +306,8 @@ def canning_turn(questions, page=None):
             # a food and a canning word ("half the vinegar in pickled beets"), or a follow-up
             on = bool((turn or page or canning_tables.asked(q)) and _CANNING_WORDS.search(q)
                       or turn and (_CARRIES_ON.search(q) or not canning_tables.new_words(q)
-                                   or canning_tables.changes_recipe(q) or _ADD_TO_IT.search(q)
+                                   or canning_tables.changes_recipe(q) and _to_the_food(q, turn)
+                                   or _ADD_TO_IT.search(q)
                                    or _ADDS.search(q) and canning_tables.new_words(q) <= canning_tables.FOODS))
         turn = CanningTurn(q, turn, page) if on else None
     return turn
@@ -493,19 +500,20 @@ def hit_body(hit, sess, whole=0):
     question, neither can carry another food's processing times (engine/canning_tables.py)."""
     text = _page_of(hit) if whole or sess.canning else None
     if text is None:
-        return _no_times(sess, hit['excerpt'])
+        return _no_times(sess, hit['excerpt'], raw=hit['kind'] != 'pdf')
     if sess.canning:
         own = canning_tables.page(sess.canning, text)
         if own is not text:   # an excerpt cut from the page could hold any of its tables
             return page_body(own, whole or 900)
-        return _no_times(sess, page_body(text, whole) if whole else hit['excerpt'])
+        return _no_times(sess, page_body(text, whole) if whole else hit['excerpt'], raw=False)
     return page_body(text, whole) if whole else hit['excerpt']
 
 
-def _no_times(sess, text):
+def _no_times(sess, text, raw=True):
     """For a canning question, text from a source that is not a canning page (a search excerpt, an article, a video's
-    transcript) without the processing times it may give: only a matching table's times are given (#698)."""
-    return canning_tables.without_times(text) if sess.canning else text
+    transcript) without the processing times it may give: only a matching table's times are given (#698). raw: from
+    outside the library's PDFs, whose processing sentences lose every time (engine/canning_tables.py without_times)."""
+    return canning_tables.without_times(text, raw=raw) if sess.canning else text
 
 
 def canning_tables_for(ask, hits):

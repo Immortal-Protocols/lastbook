@@ -135,6 +135,44 @@ class ExcerptSafetyTests(unittest.TestCase):
         self.assertTrue(ex['text'].endswith(' …'))
         self.assertLessEqual(len(ex['text']), 290)
 
+    def test_wrapped_numbered_step_keeps_qualifying_continuation_together(self):
+        raw = (
+            "1. Wash your hands with soap and clean water before handling storage vessels.\n"
+            "2. Bring strained water to a rolling boil for 1 full minute, or\n"
+            "   boil for 3 full minutes at elevations above 2,000 meters\n"
+            "   (6,562 feet), unless fuel or chemical contamination is suspected.\n"
+            "3. Let cooled water stand in a covered container,\n\n"
+            "   pouring between two clean pots if needed to improve flat taste.\n"
+            "4. Clean the ladle before each use.\n"
+            "5. Label the container with the date treated."
+        )
+        units, _, _ = assistant._page_units(raw)
+        step2 = next(u for u in units if u.startswith('2.'))
+        self.assertIn('above 2,000 meters (6,562 feet), unless fuel or chemical contamination is suspected.', step2)
+        ex = assistant._select_excerpt(raw, ['rolling', 'boil'], ['water'], max_chars=260)
+        self.assertIsNotNone(ex)
+        # Wrapped continuation lines of step 2 stay intact; surrounding steps outside budget trigger needs_full_page.
+        self.assertIn('2. Bring strained water to a rolling boil for 1 full minute, or boil for 3 full minutes', ex['text'])
+        self.assertIn('unless fuel or chemical contamination is suspected.', ex['text'])
+        self.assertTrue(ex['needs_full_page'])
+        self.assertTrue(ex['omitted_before'])
+        self.assertTrue(ex['omitted_after'])
+
+    def test_oversized_wrapped_step_signals_needs_full_page(self):
+        huge_step = (
+            "1. Short preparatory step.\n"
+            "2. Bring clear water to a rolling boil for 1 minute "
+            + "and check every container seal carefully before storing in a shaded place " * 14
+            + "if contamination risk remains high.\n"
+            "3. Final storage check."
+        )
+        ex = assistant._select_excerpt(huge_step, ['rolling', 'boil'], [], max_chars=240)
+        self.assertIsNotNone(ex)
+        self.assertTrue(ex['needs_full_page'])
+        self.assertTrue(ex['omitted_before'])
+        self.assertTrue(ex['omitted_after'])
+        self.assertTrue(ex['text'].endswith(' …'))
+
 
 class GuideMatchingTests(unittest.TestCase):
     def test_clear_match_keeps_all_curator_warnings_reachable(self):

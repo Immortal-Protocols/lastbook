@@ -359,7 +359,10 @@ const Chat = (() => {
     let h = '';
     if (running) h += `<div class="working"><b>${esc(STATES[m.state] || 'Working…')}${m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''}</b>${progress(m)}${steps ? `<ul class="steps">${steps}</ul>` : ''}</div>`;
     if (m.direct) return h + directHtml(m, i);
-    if (m.error) h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}</div></div>`;
+    if (m.error) {
+      const hasFb = m.offline && (m.fallback || []).length > 0;
+      h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${hasFb ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}${!running && m.recover ? recoverHtml(m, i) : ''}</div></div>`;
+    }
     if (m.content) h += `<div class="answer">${md(m.content, m)}</div>`;
     if (running && found.length) h += `<div class="prefound"><p class="small muted">Pages found so far — you can open them while the answer is written:</p>${srcCards(found.slice(0, 6), true)}</div>`;
     if (m.fallback) h += srcFilter(m.fallback, m.srcType, i) + srcCards(m.fallback, true, m.srcType);
@@ -599,13 +602,18 @@ const Chat = (() => {
           : (p.kind === 'zim' || p.zim) ? 'encyclopedia article'
           : p.page ? `page ${p.page}${p.pages ? ' of ' + p.pages : ''}` : '';
         const href = srcHref(p);
+        const dropPv = "const pv=this.closest('.lib-pv'),g=this.closest('.lc-grid');if(pv)pv.remove();if(g)g.classList.add('no-pv')";
         const pv = p.kind === 'pdf' && p.page
-          ? `<a class="lib-pv" href="${esc(href)}" title="${esc(pageLinkLabel(p))}"><img loading="lazy" alt="Page ${p.page} preview" src="/api/page/${encodeURIComponent(p.doc_id)}/${p.page}.png?w=360" onerror="this.closest('a').hidden=true"><span class="pg">p. ${p.page}</span></a>`
+          ? `<a class="lib-pv" href="${esc(href)}" title="${esc(pageLinkLabel(p))}"><img loading="lazy" alt="Page ${p.page} preview" src="/api/page/${encodeURIComponent(p.doc_id)}/${p.page}.png?w=360" onerror="${dropPv}"><span class="pg">p. ${p.page}</span></a>`
           : p.kind === 'video' && p.thumb
-            ? `<a class="lib-pv v" href="${esc(href)}"><img loading="lazy" alt="" src="${fileUrl(p.thumb)}"><span class="pg">${p.t != null ? clock(p.t) : 'video'}</span></a>`
+            ? `<a class="lib-pv v" href="${esc(href)}"><img loading="lazy" alt="" src="${fileUrl(p.thumb)}" onerror="${dropPv}"><span class="pg">${p.t != null ? clock(p.t) : 'video'}</span></a>`
             : '';
         const ex = p.excerpt && p.excerpt.text ? p.excerpt : null;
         const hasOmit = ex && (ex.omitted_before || ex.omitted_after || ex.text.includes('…'));
+        const mustFull = ex && ex.needs_full_page;
+        const omitNote = mustFull
+          ? '<span class="lib-omit must">Steps or conditions continue — read complete page</span>'
+          : hasOmit ? '<span class="lib-omit">Surrounding text omitted (… )</span>' : '';
         return `<article class="lib-card" id="src-${esc(p.key || '')}">
           <header class="lc-head">
             ${num ? `<span class="sc-key">${esc(num)}</span>` : ''}
@@ -620,7 +628,7 @@ const Chat = (() => {
             ${pv}
             <div class="lc-body">
               ${ex ? `<div class="lib-exbox">
-                <div class="lib-exmeta"><span class="lib-tag ex">Verbatim excerpt${p.page ? ' · p. ' + p.page : p.t != null ? ' · ' + clock(p.t) : ''}</span>${hasOmit ? '<span class="lib-omit">Surrounding text omitted (… )</span>' : ''}</div>
+                <div class="lib-exmeta"><span class="lib-tag ex">Verbatim excerpt${p.page ? ' · p. ' + p.page : p.t != null ? ' · ' + clock(p.t) : ''}</span>${omitNote}</div>
                 <blockquote class="lib-quote">${excerptHtml(ex.text, d.terms)}</blockquote>
               </div>` : ''}
               ${p.image_only ? `<p class="lib-imgnote">This page has little or no extractable text (diagram, table or scan). <a href="${esc(href)}">${esc(pageLinkLabel(p))}</a> to view it in full.</p>` : ''}
@@ -645,6 +653,15 @@ const Chat = (() => {
     h += `</div>`;
     return h;
   }
+  function recoverHtml(m, i) {
+    const q = String((m.recover && m.recover.q) || '').trim();
+    const dropCtx = !!(m.recover && m.recover.dropContext);
+    return `<div class="ans-recover">
+      ${dropCtx ? `<button type="button" class="btn plain" data-act="retry-noctx" data-i="${i}">Search all library pages instead</button>` : i === cur.messages.length - 1 ? `<button type="button" class="btn plain" data-act="retry">Try again</button>` : ''}
+      ${q ? `<a class="btn plain" href="#/search?q=${encodeURIComponent(q)}">Open Library search</a>` : ''}
+      <a class="btn plain" href="#/guides">Browse Guides</a>
+    </div>`;
+  }
 
   function wire(el) {
     $$('[data-act]', el).forEach(b => b.onclick = () => {
@@ -661,6 +678,17 @@ const Chat = (() => {
       }
       if (b.dataset.act === 'export') exportChat(cur);
       if (b.dataset.act === 'retry') { const q = cur.messages[cur.messages.length - 2]?.content; cur.messages.splice(-2, 2); send(q) }
+      if (b.dataset.act === 'retry-noctx') {
+        const q = cur.messages[i - 1]?.content || cur.messages[cur.messages.length - 2]?.content;
+        cur.about = null; cur.aboutInfo = null; aboutCtx = null; renderCtx();
+        if (i === cur.messages.length - 1) cur.messages.splice(-2, 2);
+        send(q);
+      }
+    });
+    $$('.lib-pv img', el).forEach(img => {
+      const collapse = () => { const pv = img.closest('.lib-pv'), g = img.closest('.lc-grid'); if (pv) pv.remove(); if (g) g.classList.add('no-pv') };
+      if (img.complete && !img.naturalWidth) collapse();
+      else img.addEventListener('error', collapse, { once: true });
     });
     $$('.srcfilter button', el).forEach(b => b.onclick = () => { showType(b.parentNode, b.dataset.type); persist() });
     // citation chips scroll to their card instead of changing the route; a card the filter hides comes back with all the others
@@ -687,7 +715,10 @@ const Chat = (() => {
         const head = `[${num}] ${p.title} — ${p.publisher || ''}${p.year ? ', ' + p.year : ''}${p.page ? ', page ' + p.page : ''}${p.t != null ? ', at ' + clock(p.t) : ''}`;
         const lines = [head];
         if (p.curated_label || p.curated_note) lines.push(`Curator note (summary, not a quote): ${p.curated_label ? p.curated_label + ' — ' : ''}${p.curated_note || ''}`);
-        if (p.excerpt && p.excerpt.text) lines.push(`Verbatim excerpt: “${p.excerpt.text}”`);
+        if (p.excerpt && p.excerpt.text) {
+          lines.push(`Verbatim excerpt: “${p.excerpt.text}”`);
+          if (p.excerpt.needs_full_page) lines.push('(Steps or qualifying conditions continue — read complete page before acting.)');
+        }
         else if (p.image_only) lines.push('(Diagram, table or scanned page — open complete page to view.)');
         parts.push(lines.join('\n'));
       }
@@ -838,12 +869,23 @@ const Chat = (() => {
       r = await fetch(u, signal ? { signal } : undefined);
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
-      m.error = 'The library search did not work either.';
+      m.offline = true;
+      m.error = 'Detailed library excerpts could not be loaded.';
+      await fallback(m, q);
+      if (!(m.fallback || []).length) m.recover = { q: [...q].slice(0, 120).join('') };
       return;
     }
     try { d = await r.json() } catch { d = null }
     if (!r.ok || !d || d.error) {
-      m.error = (d && d.error) ? d.error : 'The library search did not work either.';
+      if (r.status === 400 && d && d.error) {
+        m.error = d.error;
+        m.recover = { q: [...q].slice(0, 120).join(''), dropContext: !!about };
+        return;
+      }
+      m.offline = true;
+      m.error = (d && d.error) ? d.error : 'Detailed library excerpts could not be loaded.';
+      await fallback(m, q);
+      if (!(m.fallback || []).length) m.recover = { q: [...q].slice(0, 120).join('') };
       return;
     }
     m.offline = true;

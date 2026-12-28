@@ -168,11 +168,40 @@ class Chat(ux_harness.LibraryTest):
         expect(self.bot(page).locator('.lib-results .lib-card a.lc-title').first).to_be_visible()
 
     def test_failed_search_without_a_model_says_so(self):
+        # 5a. If /api/direct fails, Chat automatically falls back to /api/retrieve matching pages.
         page = self.open('#/ask', wait='#chatIn')
         page.route('**/api/direct*', lambda route: route.abort())
+        self.addCleanup(page.unroute_all, behavior='ignoreErrors')
+        page.fill('#chatIn', QUESTION)
+        page.press('#chatIn', 'Enter')
+        expect(self.bot(page).locator('.ans-error')).to_contain_text('Here are the pages that best match your question')
+        expect(self.bot(page).locator(':scope > .srccards a.srccard').first).to_be_visible()
+
+        # 5b. If both /api/direct and /api/retrieve fail, Chat says so and offers recovery links.
+        page.route('**/api/retrieve*', lambda route: route.abort())
         page.fill('#chatIn', QUESTION)
         page.press('#chatIn', 'Enter')
         expect(self.bot(page).locator('.ans-error')).to_contain_text('The library search did not work either.')
+        expect(self.bot(page).locator('.ans-recover a[href^="#/search"]')).to_be_visible()
+
+    def test_failed_pdf_preview_lets_excerpt_use_whole_card(self):
+        page = self.open('#/ask', width=1280, height=850, wait='#chatIn')
+        page.route('**/api/page/*.png*', lambda route: route.abort())
+        page.route('**/api/page/*/*.png*', lambda route: route.abort())
+        self.addCleanup(page.unroute_all, behavior='ignoreErrors')
+        page.fill('#chatIn', 'The tap water is off. How do I boil water to make it safe?')
+        page.press('#chatIn', 'Enter')
+        card = self.bot(page).locator('.lib-card').first
+        expect(card).to_be_visible()
+        expect(card.locator('.lib-pv')).to_have_count(0)
+        widths = card.evaluate("""el => ({
+            card: el.getBoundingClientRect().width,
+            body: el.querySelector('.lc-body').getBoundingClientRect().width,
+            noPv: el.querySelector('.lc-grid').classList.contains('no-pv'),
+        })""")
+        self.assertTrue(widths['noPv'])
+        self.assertGreater(widths['body'], widths['card'] - 48)
+        self.assertGreater(widths['body'], 500)
 
     def test_clear_ambiguous_and_no_match_states_without_a_model(self):
         page = self.ask('The tap water is off. How do I boil water to make it safe?')

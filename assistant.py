@@ -1021,35 +1021,44 @@ def _page_units(raw):
     if not non_empty:
         return [], trimmed_head, trimmed_tail
 
-    # Build paragraphs / step lines in exact page order without dropping middle lines silently.
+    # Build paragraphs / step items in exact page order without dropping middle lines silently.
+    # Wrapped continuation lines of a numbered or bulleted step stay attached to that step as one unit.
     units = []
     cur = []
+    cur_is_step = False
+
+    def flush_cur():
+        nonlocal cur, cur_is_step
+        if not cur:
+            return
+        joined = ' '.join(cur)
+        if cur_is_step:
+            units.append(joined)
+        else:
+            units.extend(_split_long_unit(joined, target=420))
+        cur = []
+        cur_is_step = False
+
     for ln in raw_lines:
         if not ln:
-            if cur:
-                units.extend(_split_long_unit(' '.join(cur)))
-                cur = []
+            flush_cur()
             continue
         if _PAGE_NUM.match(ln) and not units and not cur:
             continue
         if _TOC_DOTS.search(ln):
-            if cur:
-                units.extend(_split_long_unit(' '.join(cur)))
-                cur = []
+            flush_cur()
             if units and units[-1] != '…':
                 units.append('…')
             else:
                 trimmed_head = True
             continue
         if _STEP_LINE.match(ln):
-            if cur:
-                units.extend(_split_long_unit(' '.join(cur)))
-                cur = []
-            units.extend(_split_long_unit(ln))
+            flush_cur()
+            cur = [ln]
+            cur_is_step = True
         else:
             cur.append(ln)
-    if cur:
-        units.extend(_split_long_unit(' '.join(cur)))
+    flush_cur()
     while units and units[0] == '…':
         units.pop(0)
         trimmed_head = True
@@ -1059,6 +1068,21 @@ def _page_units(raw):
     if units and _PAGE_NUM.match(units[-1]):
         units.pop()
     return units, trimmed_head, trimmed_tail
+
+
+def _is_continuation(prev_unit, next_unit):
+    """True when next_unit continues an unfinished sentence or clause from prev_unit across a layout break."""
+    if not prev_unit or not next_unit or prev_unit == '…' or next_unit == '…':
+        return False
+    prev_s = prev_unit.rstrip()
+    next_s = next_unit.lstrip()
+    if not prev_s or not next_s:
+        return False
+    if not re.search(r'[.!?…”"\')\]]$', prev_s):
+        return True
+    if not _STEP_LINE.match(next_s) and re.match(r'^[a-z(,;—–-]', next_s):
+        return True
+    return False
 
 
 def _split_long_unit(text, target=320):
@@ -1147,29 +1171,38 @@ def _select_excerpt(raw, primary, expanded, fallback='', max_chars=560):
 
     best_i = max(range(len(units)), key=lambda i: (scores[i], -i))
     lo = hi = best_i
+    qual_cap = max_chars + 240
 
-    # If the single best unit exceeds max_chars, clip cleanly on word boundaries with visible omission markers.
-    if len(units[best_i]) > max_chars:
+    # Keep a single step with qualifying text whole up to qual_cap; if still oversized, clip with an explicit full-page signal.
+    anchor_cap = qual_cap if (_STEP_LINE.match(units[best_i]) or _QUALIFIER.search(units[best_i])) else max_chars
+    if len(units[best_i]) > anchor_cap:
         clipped, ob, oa = _clip_with_marker(units[best_i], primary, expanded, max_chars)
         ob = ob or trimmed_head or lo > 0
         oa = oa or trimmed_tail or hi < len(units) - 1
-        return {'text': _format_omissions(clipped, ob, oa), 'omitted_before': ob, 'omitted_after': oa}
+        return {
+            'text': _format_omissions(clipped, ob, oa),
+            'omitted_before': ob,
+            'omitted_after': oa,
+            'needs_full_page': True,
+        }
 
     cur_len = len(units[best_i])
 
-    # Include an immediately preceding condition/warning lead-in or step 1 lead-in when it fits.
+    # Include an immediately preceding condition/warning lead-in, unfinished lead sentence, or earlier step when it fits.
     while lo > 0 and units[lo - 1] != '…':
         prev = units[lo - 1]
-        is_lead = (prev.endswith(':') or bool(_QUALIFIER.search(prev)) or
+        is_cont = _is_continuation(prev, units[lo])
+        is_lead = (is_cont or prev.endswith(':') or bool(_QUALIFIER.search(prev)) or
                    (bool(_STEP_LINE.match(units[lo])) and bool(_STEP_LINE.match(prev))) or
                    scores[lo - 1] >= max(2.0, scores[best_i] * 0.6))
-        if not is_lead or cur_len + 1 + len(prev) > max_chars:
+        budget = qual_cap if (is_cont or bool(_QUALIFIER.search(prev))) else max_chars
+        if not is_lead or cur_len + 1 + len(prev) > budget:
             break
         lo -= 1
         cur_len += 1 + len(prev)
 
-    # Expand contiguously forward for consecutive steps, matching lines, and qualifying conditions/warnings.
-    qual_cap = max_chars + 240
+    # Expand contiguously forward for syntactic continuations, consecutive steps, matching lines, and qualifying conditions.
+    cut_continuation = False
     while hi + 1 < len(units):
         nxt = units[hi + 1]
         if nxt == '…':
@@ -1178,27 +1211,39 @@ def _select_excerpt(raw, primary, expanded, fallback='', max_chars=560):
                 cur_len += 3 + len(units[hi])
                 continue
             break
+        is_cont = _is_continuation(units[hi], nxt)
         is_qual = bool(_QUALIFIER.search(nxt))
         is_step_cont = bool(_STEP_LINE.match(nxt)) and (bool(_STEP_LINE.match(units[hi])) or scores[hi + 1] > 0)
         is_match = scores[hi + 1] > 0
-        budget = qual_cap if is_qual else max_chars
-        if (is_qual or is_step_cont or is_match) and cur_len + 1 + len(nxt) <= budget:
-            hi += 1
-            cur_len += 1 + len(nxt)
+        budget = qual_cap if (is_cont or is_qual) else max_chars
+        if is_cont or is_qual or is_step_cont or is_match:
+            if cur_len + 1 + len(nxt) <= budget:
+                hi += 1
+                cur_len += 1 + len(nxt)
+            else:
+                if is_cont or is_qual or is_step_cont:
+                    cut_continuation = True
+                break
         else:
             break
 
-    # If the anchor still has room and sits right at the start, include one following context unit if short.
+    # If the anchor still has room and sits alone, include one following context unit if short.
     if lo == hi and hi + 1 < len(units) and units[hi + 1] != '…' and cur_len + 1 + len(units[hi + 1]) <= max_chars:
         hi += 1
 
     omitted_before = trimmed_head or lo > 0
     omitted_after = trimmed_tail or hi < len(units) - 1
+    more_steps_outside = (
+        (lo > 0 and any(_STEP_LINE.match(u) for u in units[:lo])) or
+        (hi + 1 < len(units) and any(_STEP_LINE.match(u) for u in units[hi + 1:]))
+    )
+    needs_full_page = bool(cut_continuation or more_steps_outside)
     body = '\n'.join(units[lo:hi + 1])
     return {
         'text': _format_omissions(body, omitted_before, omitted_after),
         'omitted_before': omitted_before,
         'omitted_after': omitted_after,
+        'needs_full_page': needs_full_page,
     }
 
 

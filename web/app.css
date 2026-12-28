@@ -901,6 +901,8 @@ details.also summary{cursor:pointer;color:var(--ink2);font-weight:650;min-height
 .ans-error{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:var(--r2);background:var(--stop-bg);margin:8px 0}
 .ans-error svg{width:22px;height:22px;color:var(--stop);flex:none;margin-top:2px}
 .ans-error p{margin:4px 0 0;font-size:15px}
+.ans-recover{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.ans-recover .btn{min-height:36px;padding:5px 12px;font-size:14px}
 /* Library-only search results in Chat (no local AI running) */
 .lib-results{margin-top:4px}
 .lib-head{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-bottom:10px;padding:8px 12px;border-radius:var(--r2);background:var(--sunk);border:1px solid var(--line2)}
@@ -952,8 +954,8 @@ details.also summary{cursor:pointer;color:var(--ink2);font-weight:650;min-height
 .lib-tag.cur{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
 .lib-tag.ex{background:var(--accent-soft);color:var(--accent)}
 .lc-grid{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:start}
-.lc-grid.no-pv{grid-template-columns:1fr}
-@media (max-width:600px){.lc-grid{grid-template-columns:1fr}.lib-pv{max-width:160px}}
+.lc-grid.no-pv,.lc-grid:not(:has(>.lib-pv:not([hidden]))){grid-template-columns:minmax(0,1fr)}
+@media (max-width:600px){.lc-grid{grid-template-columns:minmax(0,1fr)}.lib-pv{max-width:160px}}
 .lib-pv{position:relative;display:block;width:100%;border-radius:7px;overflow:hidden;background:#fff;border:1px solid var(--line);aspect-ratio:3/4;text-decoration:none}
 .lib-pv:hover{border-color:var(--accent)}
 .lib-pv img{display:block;width:100%;height:100%;object-fit:cover;object-position:top}
@@ -963,6 +965,7 @@ details.also summary{cursor:pointer;color:var(--ink2);font-weight:650;min-height
 .lib-exbox{border:1px solid var(--line2);border-left:3px solid var(--accent);background:var(--sunk);border-radius:0 var(--r2) var(--r2) 0;padding:8px 12px}
 .lib-exmeta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 10px;margin-bottom:6px}
 .lib-omit{font-size:12.5px;color:var(--ink3);font-style:italic}
+.lib-omit.must{color:var(--warn);font-weight:650;font-style:normal}
 .lib-quote{margin:0;padding:0;font-size:15.5px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere}
 .lib-line{margin:.35em 0}
 .lib-line:first-child{margin-top:0}

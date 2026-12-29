@@ -1,0 +1,603 @@
+{
+  "status": "proposal",
+  "provisional": true,
+  "checked": "2026-12-28",
+  "about": "Shared inputs for offline detailed maps, for discussion in REGIONS-GLOBAL-BASE.md. No code reads this file. Check each source, licence, territory and trial build before publication.",
+  "inventory": {
+    "checked": "2026-12-29",
+    "main": "54e22a3ee454fd1fd9adfc22d3e42e76ef535609",
+    "regions_files": 39,
+    "main_plans": [
+      "AE", "AR", "AT", "BO", "BR", "CA", "CH", "CL", "CR", "CZ", "DE", "DK", "ES", "FR", "GB", "GY",
+      "IE", "IN", "IT", "LK", "MX", "NL", "NO", "NZ", "PK", "PL", "PT", "PY", "TH"
+    ],
+    "open_pr_examples": {"AU": 38, "CA": 39, "GY": 41, "TR": 646, "ZA": 696},
+    "local_plans_outside_main": [
+      "BD", "BE", "BG", "CO", "EE", "FI", "GR", "HR", "HU", "ID", "IS", "JP", "KE", "KR", "LT", "LV",
+      "PE", "PH", "RO", "SE", "SG", "SI", "SK", "TW", "UA", "UY", "VN"
+    ],
+    "baseline": "US",
+    "primary": "193 UN members, two observers and TW. Of 196, set aside the 60 existing plans including US. Local source candidates are separate from country_overrides.",
+    "screened": 136,
+    "with_checks": 96,
+    "no_extra_check": 20,
+    "local_candidates": 20,
+    "additional_iso": {"total": 53, "with_checks": 37, "no_extra_check": 11, "local_candidates": 5},
+    "excluded": ["XK"],
+    "iso_codes": {
+      "url": "https://raw.githubusercontent.com/pycountry/pycountry/main/src/pycountry/databases/iso3166-1.json",
+      "sha256": "f01b812b57fba9f31ff621bf33e7c7570a01964dbeb5be2167e94decf538c89f"
+    },
+    "screening_outlines": [
+      {
+        "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_countries.geojson",
+        "sha256": "239eec57ac17f100a11e2536cffc56752c318b50ae765b0918ff7aab4ce8f255"
+      },
+      {
+        "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_10m_admin_0_map_units.geojson",
+        "sha256": "57da82be755f4afccd8f3b14251bb2752f5df1395f47d2d86f817470c4a48862"
+      }
+    ],
+    "regions_files_pattern": "docs/REGIONS-*.md at the main commit, excluding REGIONS.md"
+  },
+  "global_base_layers": {
+    "osm": {
+      "source": "OpenStreetMap via Geofabrik",
+      "layers": ["roads", "buildings", "2D water", "POIs", "places"],
+      "licence": "ODbL-1.0",
+      "version": "Index v1, 2026-12-28. No PBF pinned.",
+      "index": {
+        "url": "https://download.geofabrik.de/index-v1.json",
+        "sha256": "4bf996ad80e471e72bf9b057b35ebbbe37c3afb92ef76536effdc74c4a87a836"
+      },
+      "properties": {
+        "url": "https://download.geofabrik.de/index-v1-nogeom.json",
+        "sha256": "255821483ad8b3bbb43f63cf555f8b00c0e8da5458b90d7c198c92eac399fd31"
+      },
+      "method": "https://download.geofabrik.de/technical.html",
+      "use": "Resolve extract IDs in the index. Pin a dated PBF, data cutoff and hash. Clip to the reviewed mask even for a dedicated extract.",
+      "index_entries": 554,
+      "screened": {"dedicated": 113, "shared": 13, "parent": 10}
+    },
+    "terrain": {
+      "file": "terrain.sqlite",
+      "source": "Copernicus DEM GLO-30",
+      "version": "2023_1 DGED via OpenTopography",
+      "licence": "WorldDEM-30",
+      "url": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
+      "distribution": "https://portal.opentopography.org/datasetMetadata?otCollectionID=OT.032021.4326.1",
+      "datum": "WGS 84 horizontal, EGM2008 heights in metres (EPSG:3855). Surface model.",
+      "use": "Use one release and datum. Validate land pixels and seams before encoding. Withhold unresolved terrain. Never replace missing land with sea level."
+    },
+    "administrative_boundaries": {
+      "cod_ab": {
+        "source": "OCHA COD-AB via HDX",
+        "version": "2026-12-28 package search",
+        "catalogue": {
+          "url": "https://data.humdata.org/api/3/action/package_search?q=name:cod-ab-*&rows=1000",
+          "sha256": "7cfe7138486759d57a9376ceb93968e801513f33f97f344893c819d26a2dd754"
+        },
+        "licence": "CC-BY-IGO",
+        "missing_in_screen": ["VA"],
+        "matched": 135
+      },
+      "gb_open": {
+        "source": "geoBoundaries gbOpen",
+        "version": "2026-12-28 catalogue",
+        "catalogue": {
+          "url": "https://www.geoboundaries.org/api/current/gbOpen/ALL/ALL/",
+          "sha256": "adf31baa79c62f575097cf5d42c5b66e3aea9de1af1fd3e71f3080efb2c7ce5b"
+        },
+        "snapshot": "1c423398df24ddf6e730b116567d2181c9782778d0459c3f3b76ca2f9f12b6bc",
+        "licence": "gbOpen-per-layer",
+        "guidance": "https://www.geoboundaries.org/api",
+        "matched": {"ADM0": 136, "ADM1": 135, "ADM2": 117}
+      },
+      "use": "Pin the actual resource, publisher, administrative level, year represented, revision and licence evidence. Check onward terms and the boundary policy before clipping."
+    },
+    "land_cover": {
+      "source": "ESA WorldCover",
+      "version": "2021 v200",
+      "licence": "CC-BY-4.0",
+      "url": "https://esa-worldcover.org/en/data-access",
+      "doi": "https://doi.org/10.5281/zenodo.7254221",
+      "grid": {
+        "url": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/esa_worldcover_grid.geojson",
+        "sha256": "eeb5074bf182c411b3872b2494f6514401ecd9ba8ba0c353fe282f1e2b822f5b"
+      },
+      "use": "10 m, 11 classes. General land cover only. No crop species.",
+      "map_tiles": 2651,
+      "listing": "https://esa-worldcover.s3.eu-central-1.amazonaws.com/?list-type=2&prefix=v200/2021/map/"
+    },
+    "optional_buildings": {
+      "microsoft": {
+        "source": "Microsoft Global ML Building Footprints",
+        "version": "2026-11-12",
+        "url": "https://github.com/microsoft/GlobalMLBuildingFootprints",
+        "licence": "CDLA-Permissive-2.0"
+      },
+      "overture": {
+        "source": "Overture Maps Buildings",
+        "version": "2026-12-16.0",
+        "url": "https://docs.overturemaps.org/blog/2026/12/16/release-notes/",
+        "credits": "https://docs.overturemaps.org/attribution/#buildings",
+        "licence": "ODbL-1.0",
+        "example_credit": "© OpenStreetMap contributors, Overture Maps Foundation"
+      },
+      "use": "Check release, theme, source rights and credits before use. Compare to OSM, preserve source IDs and remove duplicates. No address inference."
+    }
+  },
+  "licences": {
+    "ODbL-1.0": {
+      "url": "https://opendatacommons.org/licenses/odbl/1-0/",
+      "osm_attribution": "© OpenStreetMap contributors",
+      "osm_url": "https://www.openstreetmap.org/copyright",
+      "guidance": "https://osmfoundation.org/wiki/Licence/Attribution_Guidelines",
+      "conditions": "Name and link the licence, keep notices and offer a publicly used derivative database or qualifying changes under ODbL. Add upstream credits for other providers."
+    },
+    "WorldDEM-30": {
+      "url": "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf",
+      "unchanged": "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
+      "modified": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+      "liability": "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30",
+      "conditions": "Article 6. Include the applicable credit and liability notice, pass the obligations on and imply no endorsement."
+    },
+    "CC-BY-IGO": {
+      "name": "CC BY 3.0 IGO",
+      "url": "https://creativecommons.org/licenses/by/3.0/igo/",
+      "hdx": "https://centre.humdata.org/ufaqs/data-licenses/",
+      "conditions": "Catalogue label only. Credit OCHA and named providers, title, version, resource and licence URLs, retained notices and changes. Check each resource."
+    },
+    "gbOpen-per-layer": {
+      "url": "https://www.geoboundaries.org/",
+      "app_credit": "geoBoundaries — https://www.geoboundaries.org/",
+      "conditions": "Check CC BY 4.0 or ODbL compatibility, original licences, attribution and permissions for each layer. Do not assume blanket clearance."
+    },
+    "CC-BY-4.0": {
+      "url": "https://creativecommons.org/licenses/by/4.0/",
+      "worldcover_attribution": "© ESA WorldCover project 2021 / Contains modified Copernicus Sentinel data (2021) processed by ESA WorldCover consortium",
+      "conditions": "Include source and licence links, retain notices and describe changes."
+    },
+    "CDLA-Permissive-2.0": {
+      "url": "https://cdla.dev/permissive-2-0/",
+      "suggested_credit": "Microsoft Global ML Building Footprints, 2026-11-12",
+      "conditions": "Include agreement text with redistributed data, including modifications. No fixed credit."
+    }
+  },
+  "namespace": "Keep country and subdivision explicit. Preserve legacy US and mapped eu-xx keys. Never infer country from a bare pair of letters.",
+  "us_code_collisions": {
+    "AL": {"iso": "Albania", "us": "Alabama"},
+    "AR": {"iso": "Argentina", "us": "Arkansas"},
+    "AZ": {"iso": "Azerbaijan", "us": "Arizona"},
+    "CA": {"iso": "Canada", "us": "California"},
+    "CO": {"iso": "Colombia", "us": "Colorado"},
+    "DE": {"iso": "Germany", "us": "Delaware"},
+    "GA": {"iso": "Gabon", "us": "Georgia"},
+    "ID": {"iso": "Indonesia", "us": "Idaho"},
+    "IL": {"iso": "Israel", "us": "Illinois"},
+    "IN": {"iso": "India", "us": "Indiana"},
+    "KY": {"iso": "Cayman Islands", "us": "Kentucky"},
+    "LA": {"iso": "Laos", "us": "Louisiana"},
+    "MA": {"iso": "Morocco", "us": "Massachusetts"},
+    "MD": {"iso": "Moldova", "us": "Maryland"},
+    "ME": {"iso": "Montenegro", "us": "Maine"},
+    "MN": {"iso": "Mongolia", "us": "Minnesota"},
+    "MO": {"iso": "Macao", "us": "Missouri"},
+    "MS": {"iso": "Montserrat", "us": "Mississippi"},
+    "MT": {"iso": "Malta", "us": "Montana"},
+    "NC": {"iso": "New Caledonia", "us": "North Carolina"},
+    "NE": {"iso": "Niger", "us": "Nebraska"},
+    "PA": {"iso": "Panama", "us": "Pennsylvania"},
+    "PR": {"iso": "Puerto Rico", "us": "Puerto Rico"},
+    "SC": {"iso": "Seychelles", "us": "South Carolina"},
+    "SD": {"iso": "Sudan", "us": "South Dakota"},
+    "TN": {"iso": "Tunisia", "us": "Tennessee"},
+    "VA": {"iso": "Holy See (Vatican City)", "us": "Virginia"}
+  },
+  "full_name_collision": {
+    "name": "Georgia",
+    "country": "GE",
+    "subdivision": "US-GA"
+  },
+  "geofabrik_clip_groups": {
+    "central-america": {
+      "codes": ["AG", "BB", "DM", "GD", "KN", "LC", "TT", "VC"],
+      "pbf": "https://download.geofabrik.de/central-america/central-america-latest.osm.pbf"
+    },
+    "gcc-states": {
+      "codes": ["BH", "KW", "OM", "QA", "SA"],
+      "pbf": "https://download.geofabrik.de/asia/gcc-states/gcc-states-latest.osm.pbf"
+    },
+    "haiti-and-domrep": {
+      "codes": ["DO", "HT"],
+      "pbf": "https://download.geofabrik.de/central-america/haiti-and-domrep/haiti-and-domrep-latest.osm.pbf"
+    },
+    "israel-and-palestine": {
+      "codes": ["IL", "PS"],
+      "pbf": "https://download.geofabrik.de/asia/israel-and-palestine/israel-and-palestine-latest.osm.pbf"
+    },
+    "italy": {"codes": ["SM", "VA"], "pbf": "https://download.geofabrik.de/europe/italy/italy-latest.osm.pbf"},
+    "malaysia-singapore-brunei": {
+      "codes": ["BN", "MY"],
+      "pbf": "https://download.geofabrik.de/asia/malaysia-singapore-brunei/malaysia-singapore-brunei-latest.osm.pbf"
+    },
+    "senegal-and-gambia": {
+      "codes": ["GM", "SN"],
+      "pbf": "https://download.geofabrik.de/africa/senegal-and-gambia/senegal-and-gambia-latest.osm.pbf"
+    }
+  },
+  "boundary_policy_review": ["AM", "AZ", "BA", "BZ", "CN", "CY", "GE", "GT", "IL", "KP", "MA", "MD", "PS", "RS", "RU", "SD", "SO", "SS", "VE"],
+  "iso_without_standalone_mask": ["BV", "CC", "CX", "GS", "HK", "HM", "IO", "MO", "NF", "TF"],
+  "gb_open_adm0_inputs": {
+    "odbl": [
+      "BH", "BZ", "CD", "CU", "CV", "CY", "DZ", "EG", "ER", "ET", "FJ", "GD", "GQ", "GT", "GW", "HN",
+      "HT", "IL", "KG", "KH", "KI", "KM", "KW", "KZ", "LA", "LI", "LS", "MA", "MC", "ME", "MG", "MH",
+      "MN", "MU", "MW", "MY", "MZ", "NR", "OM", "PG", "PW", "QA", "RS", "RU", "SA", "SM", "SR", "ST",
+      "SY", "SZ", "TG", "TJ", "TL", "TN", "TO", "TT", "TV", "UG", "UZ", "VC", "VU", "WS", "YE"
+    ],
+    "by_sa_2": ["AO", "GE", "GN", "MM", "NE"],
+    "by_sa_3": ["GA"]
+  },
+  "terrain_exceptions": {
+    "mirror": "https://registry.opendata.aws/copernicus-dem/",
+    "version": "2021",
+    "glo30": {
+      "url": "https://copernicus-dem-30m.s3.amazonaws.com/tileList.txt",
+      "sha256": "10604e3052c98a09e9216f1a8f0a555a04148419757575f783d4937fd44316dc",
+      "tiles": 26450
+    },
+    "glo90": {
+      "url": "https://copernicus-dem-90m.s3.amazonaws.com/tileList.txt",
+      "sha256": "e5a5efe088e70506bc1007d22006bdcb09b0ec03177b62f9652363c13f49ed97",
+      "tiles": 26475
+    },
+    "missing_cells": [
+      "N38E045", "N38E046", "N38E048", "N38E049", "N39E044", "N39E045", "N39E046", "N39E047", "N39E048", "N39E049",
+      "N40E043", "N40E044", "N40E045", "N40E046", "N40E047", "N40E048", "N40E049", "N40E050", "N41E043", "N41E044",
+      "N41E045", "N41E046", "N41E047", "N41E048", "N41E049"
+    ],
+    "by_country": {
+      "AM": {
+        "missing": 10,
+        "intersecting": 10,
+        "cells": ["N38E046", "N39E044", "N39E045", "N39E046", "N40E043", "N40E044", "N40E045", "N41E043", "N41E044", "N41E045"]
+      },
+      "AZ": {
+        "missing": 22,
+        "intersecting": 23,
+        "cells": [
+          "N38E045", "N38E046", "N38E048", "N38E049", "N39E044", "N39E045", "N39E046", "N39E047", "N39E048", "N39E049",
+          "N40E045", "N40E046", "N40E047", "N40E048", "N40E049", "N40E050", "N41E044", "N41E045", "N41E046", "N41E047",
+          "N41E048", "N41E049"
+        ]
+      },
+      "GE": {"missing": 4, "intersecting": 18, "cells": ["N41E043", "N41E044", "N41E045", "N41E046"]},
+      "IR": {
+        "missing": 8,
+        "intersecting": 198,
+        "cells": ["N38E045", "N38E046", "N38E048", "N39E044", "N39E045", "N39E046", "N39E047", "N39E048"]
+      },
+      "RU": {"missing": 3, "intersecting": 3496, "cells": ["N41E046", "N41E047", "N41E048"]},
+      "TR": {"missing": 4, "intersecting": 117, "cells": ["N39E044", "N40E043", "N40E044", "N41E043"]}
+    },
+    "recovery": "All 25 byte ranges returned HTTP 206 with TIFF headers. Validate full COP30 rasters. Avoid mixing COP30_E ellipsoidal heights. Check GLO-90 terms and label any 90 m fallback.",
+    "island_review": ["FJ", "FM", "KI"],
+    "sample_url": "https://opentopography.s3.sdsc.edu/raster/COP30/COP30_hh/Copernicus_DSM_10_N38_00_E045_00_DEM.tif"
+  },
+  "worldcover_partial_footprints": ["FJ", "FM", "GQ", "KI", "MU", "PW", "SC"],
+  "search": {
+    "territory_info": {
+      "url": "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-core/supplemental/territoryInfo.json",
+      "sha256": "c8aa7654c87de234118f14ada0e1466eb09467bed4048da7eab3e7e63ffe335d"
+    },
+    "likely_subtags": {
+      "url": "https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-core/supplemental/likelySubtags.json",
+      "sha256": "95447c75a7e54f7f9900f696ca96881aa2f6fab26d3c1f897f5f3c2a21e876fb"
+    },
+    "script": [
+      "AF", "AM", "AZ", "BA", "BH", "BN", "BT", "BY", "CN", "CY", "DJ", "DZ", "EG", "ER", "ET", "FJ",
+      "GE", "IL", "IQ", "IR", "JO", "KG", "KH", "KM", "KP", "KW", "KZ", "LA", "LB", "LY", "MA", "ME",
+      "MK", "MM", "MN", "MR", "MV", "MY", "NP", "OM", "PS", "QA", "RS", "RU", "SA", "SD", "SO", "SY",
+      "TD", "TJ", "TM", "TN", "UZ", "YE"
+    ],
+    "rtl": [
+      "AF", "BH", "BN", "CN", "DJ", "DZ", "EG", "ER", "IL", "IQ", "IR", "JO", "KM", "KW", "LB", "LY",
+      "MA", "MR", "MV", "OM", "PS", "QA", "SA", "SD", "SO", "SY", "TD", "TN", "YE"
+    ],
+    "address_cases": [
+      "BF", "BJ", "CI", "CM", "CU", "EC", "FM", "GH", "GN", "GT", "HN", "IL", "KZ", "MG", "MH", "ML",
+      "MN", "MR", "MV", "MZ", "NI", "PS", "PW", "QA", "RW", "SA", "SV", "TG", "VE"
+    ],
+    "openaddresses": "https://github.com/openaddresses/openaddresses/tree/6a208ce515a6f372fb466a9376c08dba7be10d5a/sources",
+    "openaddresses_unresolved": ["BY", "CN", "EG", "JM", "KW", "KZ", "MC", "QA", "SA", "TT"]
+  },
+  "reading_rows": "The 136 primary results split between country_overrides and the 20 primary local candidates. Shared checks apply to both. Empty checks mean no extra audit flag. The other ISO entries are separate.",
+  "separated_local_candidates": [
+    {"code": "LU", "extract": "luxembourg", "map_id": "eu-lu", "checks": [], "scope": "primary",
+      "source": "BD-Adresses",
+      "url": "https://data.public.lu/fr/datasets/adresses-georeferencees-bd-adresses/",
+      "reference": "https://download.data.public.lu/resources/adresses-georeferencees-bd-adresses/20261221-033127/addresses.csv",
+      "review": "CC0. The audit parsed 179,871 CSV rows. Several addresses can share a centroid. Test entrances and omissions."},
+    {"code": "RS", "extract": "serbia", "map_id": "eu-rs", "checks": ["boundary", "script"], "scripts": ["Cyrl", "Latn"], "scope": "primary",
+      "source": "RGZ address register",
+      "url": "https://data.gov.rs/sr/datasets/adresni-registar/",
+      "reference": "https://data.gov.rs/sr/terms/",
+      "review": "Weekly house numbers and streets. Export failed. Check both scripts, extent and the Serbian terms for credit, URL, date and changes."},
+    {"code": "LI", "extract": "liechtenstein", "map_id": "eu-li", "checks": [], "scope": "primary",
+      "source": "ATG building addresses",
+      "url": "https://service.geo.llv.li/download/",
+      "reference": "https://service.geo.llv.li/download/ogd.txt",
+      "review": "Official SHP and CSV. Confirm OGD BY credit and onward conditions on the download."},
+    {"code": "BS", "extract": "bahamas", "checks": [], "scope": "primary",
+      "source": "GBPA, Freeport",
+      "url": "https://github.com/GBPA/gis-datafiles",
+      "reference": "https://github.com/GBPA/gis-datafiles/blob/c6948ec529edba90f3d6cf8680fd7dfe7ac360b8/CSV/addresses.csv",
+      "review": "61,722 rows parsed from the CC BY 4.0 archive. It covers one city. Check the separate ArcGIS service afresh."},
+    {"code": "CY", "extract": "cyprus", "map_id": "eu-cy", "checks": ["boundary", "script"], "scripts": ["Grek", "Latn"], "scope": "primary",
+      "source": "DLS addresses",
+      "url": "https://www.data.gov.cy/en/dataset/543",
+      "review": "CC BY 4.0. The service counted 80,934 points. The publisher reports 4% geographic coverage. Check buildings and terrain separately."},
+    {"code": "IL", "extract": "israel-and-palestine", "checks": ["US-code", "address", "boundary", "clip", "script"], "scripts": ["Arab", "Hebr"], "rtl": true, "address": "entrance letters", "scope": "primary",
+      "source": "Tel Aviv–Yafo municipal addresses",
+      "url": "https://gisn.tel-aviv.gov.il/arcgis/rest/services/WM/IView2MapHebWM/MapServer/1",
+      "reference": "https://opendatasource.tel-aviv.gov.il/en/Pages/FAQ.aspx",
+      "review": "Hebrew and English streets with entrances. Schema read, count blocked. Check municipal credit and scope."},
+    {"code": "NG", "extract": "nigeria", "checks": [], "scope": "primary",
+      "source": "GRID3 settlement names",
+      "url": "https://www.arcgis.com/sharing/rest/content/items/73d8522d1c4d4c75be6c10fa790c685c/info/metadata/metadata.xml?format=default&output=html",
+      "review": "2021 points, CC BY 4.0. Distinguish names from settlement extents and the separate REA database under ODbL."},
+    {"code": "CD", "extract": "congo-democratic-republic", "checks": [], "scope": "primary",
+      "source": "GRID3 settlement names v10",
+      "url": "https://www.arcgis.com/sharing/rest/content/items/40854ce3cb21438fb456e2874e835e3e/info/metadata/metadata.xml",
+      "review": "CC BY 4.0 with separate ODC-By 1.0 obligations for IPIS inputs. Preserve their provenance."},
+    {"code": "ZM", "extract": "zambia", "checks": [], "scope": "primary",
+      "source": "GRID3 operational settlements",
+      "url": "https://www.arcgis.com/sharing/rest/content/items/a0293a6e84c143298227518eb3418d23?f=json",
+      "review": "CC BY 4.0 beta with 2010 census inputs. Check which names and positions are still current."},
+    {"code": "SL", "extract": "sierra-leone", "checks": [], "scope": "primary",
+      "source": "GRID3 settlement names v1",
+      "url": "https://www.arcgis.com/sharing/rest/content/items/ff8b35a55804402b86f9040f352b0a60?f=json",
+      "review": "CC BY 4.0. Match aliases and check point accuracy against the places already in OSM."},
+    {"code": "MT", "extract": "malta", "map_id": "eu-mt", "checks": ["US-code"], "scope": "primary",
+      "source": "Street directory",
+      "url": "https://portal.data.gov.mt/dataset/streets-dataset/resource/0fa48b58-287e-46c2-808b-0c59e2c53f4b",
+      "reference": "https://data.gov.mt/address-localities/streets",
+      "review": "CC BY 4.0. Keep zero-padded street IDs. The list has no coordinates. Check the separate building service before joining."},
+    {"code": "MH", "extract": "marshall-islands", "checks": ["address"], "address": "USPS-style routing", "scope": "primary",
+      "source": "USGS Majuro topobathymetry",
+      "url": "https://www.usgs.gov/data/one-meter-topobathymetric-digital-elevation-model-majuro-atoll-republic-marshall-islands-1944",
+      "reference": "https://data.usgs.gov/datacatalog/data/USGS:59557881e4b04e08be532c9a",
+      "review": "CC0, 1 m for one atoll. Reconcile datums and surveys from 1944–2016."},
+    {"code": "VE", "extract": "venezuela", "checks": ["address", "boundary"], "address": "cross streets", "scope": "primary",
+      "source": "Provita roads and rail",
+      "url": "https://geoportal.provita.org.ve/",
+      "reference": "https://geoportal.provita.org.ve/faq/",
+      "review": "2021 vectors. Verify which features fall under Provita’s CC BY 4.0 terms and review the boundary separately."},
+    {"code": "MY", "extract": "malaysia-singapore-brunei", "checks": ["clip", "script"], "scripts": ["Latn", "Hans", "Taml"], "scope": "primary",
+      "source": "Federal postcode directory",
+      "url": "https://data.gov.my/data-catalogue/poskod",
+      "reference": "https://storage.data.gov.my/dictionaries/postcodes.csv",
+      "review": "CC BY 4.0. Codes, cities and states without coordinates. Keep leading zeros and check gazetteer rights separately."},
+    {"code": "RU", "extract": "russia", "checks": ["AWS30", "boundary", "script"], "scripts": ["Cyrl"], "scope": "primary",
+      "source": "GAR/FIAS",
+      "url": "https://www.nalog.gov.ru/opendata/7707329152-fias/",
+      "reference": "https://www.nalog.gov.ru/opendata/",
+      "review": "Weekly address XML. Coordinates unverified. Review reuse, reprocessing, compliance and geographic scope first."},
+    {"code": "HN", "extract": "honduras", "checks": ["address"], "address": "postcode variants", "scope": "primary",
+      "source": "UNAH village polygons",
+      "url": "https://territoriosenriesgo.unah.edu.hn/layers/geonode_data%3Ageonode%3Alimite_aldeas_hn",
+      "reference": "https://www.upu.int/UPU/media/upu/documents/PostCode/General-Addressing-Issues.pdf",
+      "review": "Geocodes and names. Publisher says public domain and illustrative. Check precision and postcode variants."},
+    {"code": "NP", "extract": "nepal", "checks": ["script"], "scripts": ["Deva"], "scope": "primary",
+      "source": "Open Knowledge Nepal boundaries",
+      "url": "https://localboundries.oknp.org/download/",
+      "reference": "https://localboundries.oknp.org/about/",
+      "review": "Community CC BY 4.0 polygons. Verify dates and compare edges with COD-AB."},
+    {"code": "SR", "extract": "suriname", "checks": [], "scope": "primary",
+      "source": "MapBiomas annual land cover",
+      "url": "https://suriname.mapbiomas.org/en/veelgestelde-vragen/?tema=gegevens",
+      "reference": "https://suriname.mapbiomas.org/downloads/kaarten-downloaden-geotiff/",
+      "review": "30 m series. Confirm the CC BY-SA version and downstream terms before adapting."},
+    {"code": "TO", "extract": "tonga", "checks": [], "scope": "primary",
+      "source": "SPC 2021 census units",
+      "url": "https://pacificdata.org/data/dataset/2021_tonga_phc_admin_boundaries",
+      "review": "Check village levels against COD-AB and confirm the attribution licence version."},
+    {"code": "VU", "extract": "vanuatu", "checks": [], "scope": "primary",
+      "source": "SPC 2016 census units",
+      "url": "https://pacificdata.org/data/dataset/2016_vut_phc_admin_boundaries",
+      "review": "Reconcile island and enumeration areas with later boundaries. Attribution licence version unclear."},
+    {"code": "HK", "extract": "hong-kong", "checks": ["no-ADM0-or-COD", "script"], "scripts": ["Hant", "Latn"], "scope": "additional_iso",
+      "source": "Hong Kong ALS",
+      "url": "https://data.gov.hk/en-data/dataset/hk-dpo-als_01-als",
+      "reference": "https://data.gov.hk/en/terms-and-conditions",
+      "review": "183,984 point features parsed across 19 files with bilingual fields. Flat and floor detail varies. Check custom redistribution terms and a separate mask."},
+    {"code": "FO", "extract": "faroe-islands", "map_id": "eu-fo", "checks": [], "scope": "additional_iso",
+      "source": "Faroese house numbers",
+      "url": "https://www.foroyakort.fo/tak-datur-nidur/tak-nidur-strikukort/",
+      "reference": "https://www.foroyakort.fo/um-foeroyakort/terms-and-conditions-in-english",
+      "review": "Join points to the unit table. Check provider and date credits and the nautical-use exclusion."},
+    {"code": "GL", "extract": "greenland", "checks": [], "scope": "additional_iso",
+      "source": "Asiaq settlement maps",
+      "url": "https://www.asiaq.gl/the-technical-base-map/",
+      "reference": "https://kortforsyning.asiaq.gl/Downloads/EN_Terms%20of%20use.pdf",
+      "review": "Separate building IDs from house numbers. Check custom terms for adaptation and redistribution."},
+    {"code": "NC", "extract": "new-caledonia", "checks": ["US-code"], "scope": "additional_iso",
+      "source": "New Caledonia addresses",
+      "url": "https://data.gouv.nc/explore/dataset/adresses_nouvelle_caledonie/",
+      "reference": "https://data.gouv.nc/api/explore/v2.1/catalog/datasets/adresses_nouvelle_caledonie",
+      "review": "Licence Ouverte 2.0 in metadata. Seven municipalities represented out of 33. Check the gaps."},
+    {"code": "PF", "extract": "polynesie-francaise", "checks": [], "scope": "additional_iso",
+      "source": "Pirae addresses",
+      "url": "https://www.data.gouv.fr/datasets/base-adresses-locales",
+      "reference": "https://www.data.gouv.fr/datasets/base-de-donnees-cartographique-vectorielle",
+      "review": "Lots and metric numbers, Licence Ouverte 2.0. Verify the separate territory-wide layer’s terms."}
+  ],
+  "country_overrides": [
+    {"code": "AD", "extract": "andorra", "map_id": "eu-ad", "checks": []},
+    {"code": "AF", "extract": "afghanistan", "checks": ["script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "AG", "extract": "central-america", "checks": ["clip"]},
+    {"code": "AL", "extract": "albania", "map_id": "eu-al", "checks": ["US-code"]},
+    {"code": "AM", "extract": "armenia", "checks": ["AWS30", "boundary", "script"], "scripts": ["Armn"]},
+    {"code": "AO", "extract": "angola", "checks": []},
+    {"code": "AZ", "extract": "azerbaijan", "checks": ["AWS30", "US-code", "boundary", "script"], "scripts": ["Cyrl", "Latn"]},
+    {"code": "BA", "extract": "bosnia-herzegovina", "map_id": "eu-ba", "checks": ["boundary", "script"], "scripts": ["Cyrl", "Latn"]},
+    {"code": "BB", "extract": "central-america", "checks": ["clip"]},
+    {"code": "BF", "extract": "burkina-faso", "checks": ["address"], "address": "dotted street ID"},
+    {"code": "BH", "extract": "gcc-states", "checks": ["clip", "script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "BI", "extract": "burundi", "checks": []},
+    {"code": "BJ", "extract": "benin", "checks": ["address"], "address": "block + plot"},
+    {"code": "BN", "extract": "malaysia-singapore-brunei", "checks": ["clip", "script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "BT", "extract": "bhutan", "checks": ["script"], "scripts": ["Tibt"]},
+    {"code": "BW", "extract": "botswana", "checks": []},
+    {"code": "BY", "extract": "belarus", "map_id": "eu-by", "checks": ["OA-unresolved", "script"], "scripts": ["Cyrl"]},
+    {"code": "BZ", "extract": "belize", "checks": ["boundary"]},
+    {"code": "CF", "extract": "central-african-republic", "checks": []},
+    {"code": "CG", "extract": "congo-brazzaville", "checks": []},
+    {"code": "CI", "extract": "ivory-coast", "checks": ["address"], "address": "zone + street code"},
+    {"code": "CM", "extract": "cameroon", "checks": ["address"], "address": "dotted street ID"},
+    {"code": "CN", "extract": "china", "checks": ["OA-unresolved", "boundary", "script"], "scripts": ["Hans", "Arab", "Mong", "Tibt"], "rtl": true},
+    {"code": "CU", "extract": "cuba", "checks": ["address"], "address": "cross streets"},
+    {"code": "CV", "extract": "cape-verde", "checks": []},
+    {"code": "DJ", "extract": "djibouti", "checks": ["script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "DM", "extract": "central-america", "checks": ["clip"]},
+    {"code": "DO", "extract": "haiti-and-domrep", "checks": ["clip"]},
+    {"code": "DZ", "extract": "algeria", "checks": ["script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "EC", "extract": "ecuador", "checks": ["address"], "address": "intersection"},
+    {"code": "EG", "extract": "egypt", "checks": ["OA-unresolved", "script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "ER", "extract": "eritrea", "checks": ["script"], "scripts": ["Arab", "Ethi", "Latn"], "rtl": true},
+    {"code": "ET", "extract": "ethiopia", "checks": ["script"], "scripts": ["Ethi", "Latn"]},
+    {"code": "FJ", "extract": "fiji", "checks": ["DEM-review", "WC-review", "script"], "scripts": ["Deva", "Latn"]},
+    {"code": "FM", "extract": "micronesia", "checks": ["DEM-review", "WC-review", "address"], "address": "USPS-style routing"},
+    {"code": "GA", "extract": "gabon", "checks": ["US-code"]},
+    {"code": "GD", "extract": "central-america", "checks": ["clip"]},
+    {"code": "GE", "extract": "georgia", "map_id": "eu-ge", "checks": ["AWS30", "boundary", "script"], "scripts": ["Geor"]},
+    {"code": "GH", "extract": "ghana", "checks": ["address"], "address": "digital grid"},
+    {"code": "GM", "extract": "senegal-and-gambia", "checks": ["clip"]},
+    {"code": "GN", "extract": "guinea", "checks": ["address"], "address": "dotted street ID"},
+    {"code": "GQ", "extract": "equatorial-guinea", "checks": ["WC-review"]},
+    {"code": "GT", "extract": "guatemala", "checks": ["address", "boundary"], "address": "zone + hyphen + km"},
+    {"code": "GW", "extract": "guinea-bissau", "checks": []},
+    {"code": "HT", "extract": "haiti-and-domrep", "checks": ["clip"]},
+    {"code": "IQ", "extract": "iraq", "checks": ["script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "IR", "extract": "iran", "checks": ["AWS30", "script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "JM", "extract": "jamaica", "checks": ["OA-unresolved"]},
+    {"code": "JO", "extract": "jordan", "checks": ["script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "KG", "extract": "kyrgyzstan", "checks": ["script"], "scripts": ["Cyrl"]},
+    {"code": "KH", "extract": "cambodia", "checks": ["script"], "scripts": ["Khmr"]},
+    {"code": "KI", "extract": "kiribati", "checks": ["DEM-review", "WC-review"]},
+    {"code": "KM", "extract": "comores", "checks": ["script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "KN", "extract": "central-america", "checks": ["clip"]},
+    {"code": "KP", "extract": "north-korea", "checks": ["boundary", "script"], "scripts": ["Kore"]},
+    {"code": "KW", "extract": "gcc-states", "checks": ["OA-unresolved", "clip", "script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "KZ", "extract": "kazakhstan", "checks": ["OA-unresolved", "address", "script"], "scripts": ["Cyrl"], "address": "16-digit IDs"},
+    {"code": "LA", "extract": "laos", "checks": ["US-code", "script"], "scripts": ["Laoo"]},
+    {"code": "LB", "extract": "lebanon", "checks": ["script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "LC", "extract": "central-america", "checks": ["clip"]},
+    {"code": "LR", "extract": "liberia", "checks": []},
+    {"code": "LS", "extract": "lesotho", "checks": ["layer-terms"], "permission": ["ADM2"]},
+    {"code": "LY", "extract": "libya", "checks": ["script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "MA", "extract": "morocco", "checks": ["US-code", "boundary", "script"], "scripts": ["Arab", "Latn", "Tfng"], "rtl": true},
+    {"code": "MC", "extract": "monaco", "map_id": "eu-mc", "checks": ["OA-unresolved", "extent-review"]},
+    {"code": "MD", "extract": "moldova", "map_id": "eu-md", "checks": ["US-code", "boundary"]},
+    {"code": "ME", "extract": "montenegro", "map_id": "eu-me", "checks": ["US-code", "script"], "scripts": ["Latn", "Cyrl"]},
+    {"code": "MG", "extract": "madagascar", "checks": ["address"], "address": "parcel-based"},
+    {"code": "MK", "extract": "macedonia", "map_id": "eu-mk", "checks": ["script"], "scripts": ["Cyrl"]},
+    {"code": "ML", "extract": "mali", "checks": ["address"], "address": "dotted street ID"},
+    {"code": "MM", "extract": "myanmar", "checks": ["script"], "scripts": ["Mymr"]},
+    {"code": "MN", "extract": "mongolia", "checks": ["US-code", "address", "script"], "scripts": ["Cyrl", "Mong"], "address": "grid + admin levels"},
+    {"code": "MR", "extract": "mauritania", "checks": ["address", "script"], "scripts": ["Arab"], "rtl": true, "address": "municipality + district ID"},
+    {"code": "MU", "extract": "mauritius", "checks": ["WC-review"]},
+    {"code": "MV", "extract": "maldives", "checks": ["address", "script"], "scripts": ["Thaa"], "rtl": true, "address": "atolls"},
+    {"code": "MW", "extract": "malawi", "checks": []},
+    {"code": "MZ", "extract": "mozambique", "checks": ["address"], "address": "dotted street ID"},
+    {"code": "NA", "extract": "namibia", "checks": []},
+    {"code": "NE", "extract": "niger", "checks": ["US-code"]},
+    {"code": "NI", "extract": "nicaragua", "checks": ["address"], "address": "landmark + block offsets"},
+    {"code": "NR", "extract": "nauru", "checks": []},
+    {"code": "OM", "extract": "gcc-states", "checks": ["clip", "layer-terms", "script"], "scripts": ["Arab"], "rtl": true, "permission": ["ADM2"]},
+    {"code": "PA", "extract": "panama", "checks": ["US-code"]},
+    {"code": "PG", "extract": "papua-new-guinea", "checks": []},
+    {"code": "PS", "extract": "israel-and-palestine", "checks": ["address", "boundary", "clip", "script"], "scripts": ["Arab"], "rtl": true, "address": "postal hierarchy"},
+    {"code": "PW", "extract": "palau", "checks": ["WC-review", "address"], "address": "USPS-style routing"},
+    {"code": "QA", "extract": "gcc-states", "checks": ["OA-unresolved", "address", "clip", "script"], "scripts": ["Arab"], "rtl": true, "address": "plate fields"},
+    {"code": "RW", "extract": "rwanda", "checks": ["address"], "address": "district + numbered street"},
+    {"code": "SA", "extract": "gcc-states", "checks": ["OA-unresolved", "address", "clip", "script"], "scripts": ["Arab"], "rtl": true, "address": "short address"},
+    {"code": "SB", "extract": "solomon-islands", "checks": ["layer-terms"], "permission": ["ADM3", "ADM4"]},
+    {"code": "SC", "extract": "seychelles", "checks": ["US-code", "WC-review"]},
+    {"code": "SD", "extract": "sudan", "checks": ["US-code", "boundary", "script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "SM", "extract": "italy", "checks": ["clip"]},
+    {"code": "SN", "extract": "senegal-and-gambia", "checks": ["clip"]},
+    {"code": "SO", "extract": "somalia", "checks": ["boundary", "script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "SS", "extract": "south-sudan", "checks": ["boundary"]},
+    {"code": "ST", "extract": "sao-tome-and-principe", "checks": []},
+    {"code": "SV", "extract": "el-salvador", "checks": ["address"], "address": "directional streets"},
+    {"code": "SY", "extract": "syria", "checks": ["script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "SZ", "extract": "swaziland", "checks": []},
+    {"code": "TD", "extract": "chad", "checks": ["script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "TG", "extract": "togo", "checks": ["address"], "address": "neighbourhood + street ID"},
+    {"code": "TJ", "extract": "tajikistan", "checks": ["script"], "scripts": ["Cyrl"]},
+    {"code": "TL", "extract": "east-timor", "checks": []},
+    {"code": "TM", "extract": "turkmenistan", "checks": ["script"], "scripts": ["Latn", "Cyrl"]},
+    {"code": "TN", "extract": "tunisia", "checks": ["US-code", "script"], "scripts": ["Arab", "Latn"], "rtl": true},
+    {"code": "TT", "extract": "central-america", "checks": ["OA-unresolved", "clip"]},
+    {"code": "TV", "extract": "tuvalu", "checks": ["layer-terms"], "permission": ["ADM3"]},
+    {"code": "TZ", "extract": "tanzania", "checks": []},
+    {"code": "UG", "extract": "uganda", "checks": []},
+    {"code": "UZ", "extract": "uzbekistan", "checks": ["script"], "scripts": ["Cyrl", "Latn"]},
+    {"code": "VA", "extract": "italy", "checks": ["US-code", "clip"]},
+    {"code": "VC", "extract": "central-america", "checks": ["clip"]},
+    {"code": "WS", "extract": "samoa", "checks": []},
+    {"code": "YE", "extract": "yemen", "checks": ["script"], "scripts": ["Arab"], "rtl": true},
+    {"code": "ZW", "extract": "zimbabwe", "checks": []}
+  ],
+  "additional_iso_checks": {
+    "AI": ["clip"],
+    "AQ": ["WC-review", "no-script-profile"],
+    "AS": ["WC-review", "clip"],
+    "AW": ["clip"],
+    "AX": ["clip"],
+    "BL": ["clip"],
+    "BM": ["OA-unresolved"],
+    "BQ": ["clip"],
+    "BV": ["WC-review", "clip", "no-ADM0-or-COD", "no-script-profile"],
+    "CC": ["WC-review", "no-ADM0-or-COD"],
+    "CK": ["WC-review"],
+    "CW": ["OA-unresolved", "clip"],
+    "CX": ["no-ADM0-or-COD"],
+    "EH": ["boundary", "clip", "script"],
+    "FK": [],
+    "GF": [],
+    "GG": ["OA-unresolved", "clip"],
+    "GI": ["clip"],
+    "GP": ["DEM-review"],
+    "GS": ["clip", "no-ADM0-or-COD"],
+    "GU": ["clip"],
+    "HM": ["no-ADM0-or-COD", "no-script-profile"],
+    "IM": [],
+    "IO": ["clip", "no-ADM0-or-COD"],
+    "JE": ["clip"],
+    "KY": ["OA-unresolved", "US-code", "clip"],
+    "MF": ["clip"],
+    "MO": ["US-code", "extent-review", "no-ADM0-or-COD", "script"],
+    "MP": ["WC-review", "clip"],
+    "MQ": [],
+    "MS": ["US-code", "clip"],
+    "NF": ["WC-review", "no-ADM0-or-COD"],
+    "NU": [],
+    "PM": ["clip"],
+    "PN": [],
+    "PR": ["US-code", "US-routing"],
+    "RE": [],
+    "SH": [],
+    "SJ": [],
+    "SX": ["clip"],
+    "TC": ["clip"],
+    "TF": ["WC-review", "clip", "no-ADM0-or-COD", "no-script-profile"],
+    "TK": ["WC-review"],
+    "UM": ["WC-review", "clip"],
+    "VG": ["OA-unresolved", "clip"],
+    "VI": ["OA-unresolved"],
+    "WF": [],
+    "YT": []
+  }
+}

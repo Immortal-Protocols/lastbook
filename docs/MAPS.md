@@ -210,6 +210,11 @@ python3 tools/build_places_region.py oceania.osm.pbf --region 'New South Wales' 
     --out derived/geo/regions/au-nsw
 ```
 
+The [Chatham Islands pilot (NZ-CIT)](PILOT-NZ-CHATHAM.md) uses
+[`tools/build_pilot_nz_chatham.py`](../tools/build_pilot_nz_chatham.py) for local place search and help points.
+The New Zealand box above misses the Chathams. The pilot checks the western polygon of Stats NZ region 99
+against TA 067 and excludes Manawatāwhi / Three Kings Islands. It produces no public map download.
+
 - `--bbox` is **west,south,east,north** in degrees — longitude first, the order a Geofabrik country box and a
   GeoJSON envelope use, so a region's box can be passed straight through. Before reading the extract or
   touching output, the tool rejects non-finite numbers, longitude outside [-180,180], latitude outside [-90,90],

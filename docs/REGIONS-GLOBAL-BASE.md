@@ -10,13 +10,17 @@ changes the app, engine, builders or publication list.
 For [#31](https://github.com/Immortal-Protocols/lastbook/issues/31#issuecomment-8169019607), use one
 answer to the questions in [MAPS.md](MAPS.md) wherever the inputs and the way of building a map are the same.
 Start with one country polygon, an offline place finder and help points. Measure the result before splitting
-a large map. A different extract or search test fits in a row. A new national register needs its own
-source and licence review.
+a large map.
 
-Of **136** countries screened outside the existing plans, **96** had at least one extra check, **20** had
-none identified and **20** have local sources worth investigating separately. The first two groups make up
-the **116** rows in `country_overrides`. The last group keeps its checks in `separated_local_candidates`.
-For example, Malaysia still needs a clip even if its postcode directory is never used.
+The **150** countries in this screen include **130** in `country_overrides`. Of those, **110** need
+extra checks and **20** had none identified. The other **20** keep their checks in
+`separated_local_candidates` while their local sources are evaluated. Malaysia, for example, still
+needs a clip even if its postcode directory is never used.
+
+The 28–29 December 2026 review brings ten drafts and four empty planning folders into the same table.
+The [inventory](#what-was-already-planned) accounts for each country once. A separate proposal makes
+sense when adopting a local source would change how we build the map, for example by joining a national
+address register to entrances. A city sample, a different cut or an extra search test fits in a row.
 
 ## Shared global base, layer by layer
 
@@ -106,18 +110,19 @@ subdivision. Record the year represented as well as the release date. A catalogu
 about the shape of an island or a hole in the polygon.
 
 - **[OCHA COD-AB via HDX](https://data.humdata.org/api/3/action/package_search?q=name:cod-ab-*&rows=1000).**
-  The 28 December catalogue returned `cod-ab-<ISO3>` package-search matches for 135 of 136 (`VA` was the
+  The 28 December catalogue returned `cod-ab-<ISO3>` package-search matches for 149 of 150 (`VA` was the
   exception). Treat these as **catalogue matches requiring a per-resource and original-provider licence
   check**, not a single reusable layer licence. [HDX’s CC BY-IGO label](https://centre.humdata.org/ufaqs/data-licenses/)
   refers to [CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/), which requires clear
   credit (OCHA, the named providers, title, edition, resource URL, licence link, retained notices and
   changes) and **no suggestion of endorsement**. Verify the actual resource and original provider’s
-  terms before reuse; there is no single provider credit or blanket clearance for all 135.
+  terms before reuse; there is no single provider credit or blanket clearance for all 149.
+  The JSON uses `cod-ab-per-resource` for every match, including those in individual rows.
 - **[geoBoundaries gbOpen](https://www.geoboundaries.org/api/current/gbOpen/ALL/ALL/).**
-  The same day’s snapshot listed ADM0 for all 136, ADM1 for 135 and ADM2 for 117. `VA` had ADM0 only.
+  The same day’s snapshot listed ADM0 for all 150, ADM1 for 149 and ADM2 for 131. `VA` had ADM0 only.
   Include “geoBoundaries — https://www.geoboundaries.org/” in the credits, plus each source’s required notices.
   [Check the layer record](https://www.geoboundaries.org/api) for CC BY 4.0 or ODbL compatibility.
-  At ADM0, 63 inputs list ODbL. The source fields also include CC BY-SA 2.0 for `AO GE GN MM NE`
+  At ADM0, 67 inputs list ODbL. The source fields also include CC BY-SA 2.0 for `AO GE GN MM NE`
   and 3.0 for `GA`. Resolve those terms before reuse. Below ADM0, `LS OM SB TV` have direct-permission
   entries (`layer-terms`). Leave out any layer whose onward rights remain unclear.
 
@@ -130,7 +135,7 @@ from a parent. Hold the cut if neither works.
 [ESA WorldCover 2021 v200](https://esa-worldcover.org/en/data-access) gives 11 classes at 10 m.
 Use the [map](https://doi.org/10.5281/zenodo.7254221) for broad land cover. Cropland cannot tell someone
 which crop grows there. Keep species search unavailable. The 2,651 map objects matched the
-[3° grid](https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/esa_worldcover_grid.geojson). All 136
+[3° grid](https://esa-worldcover.s3.eu-central-1.amazonaws.com/v200/2021/esa_worldcover_grid.geojson). All 150
 outlines met a tile, but `FJ FM GQ KI MU PW SC` had partial footprints (`WC-review`). Check each island’s
 pixels. The screening overlap was only 84.3% for `KI` and 86.8% for `FM`.
 
@@ -162,10 +167,12 @@ source is selected before building.
 
 ## Clipping, territories and IDs
 
-Of the 136, **113** had a dedicated extract in the index, 112 by ISO tag and
+Of the 150, **127** had a dedicated extract in the index, 126 by ISO tag and
 [Comoros](https://download.geofabrik.de/africa/comores/comores.geojson) by name. The **23** below
 need a polygon cut from a shared file (13) or a larger region (10). The table includes `IL` and `MY`
-from the separate local list. The links show the supplier’s cuts.
+from the separate local list. The links show the supplier’s cuts. A dedicated index entry can still
+include a neighbour. For instance, [Indonesia’s extract](https://download.geofabrik.de/asia/indonesia.html)
+includes Timor-Leste. Check the actual extent even for a country with its own file.
 
 | Geofabrik extract | Countries in this screen | What to check |
 |---|---|---|
@@ -190,7 +197,8 @@ from the separate local list. The links show the supplier’s cuts.
    The [Dutch trial](REGIONS-NL.md) shows why adjoining padded boxes repeat addresses.
 3. **Version the boundary policy.** Record the source, revision, effective date, included and excluded
    areas, local names and decision for each edge with the build. Review both sides together. The
-   28 December list is `AM AZ BA BZ CN CY GE GT IL KP MA MD PS RS RU SD SO SS VE` (19).
+   28 December audit flagged `AM AZ BA BZ CN CY GE GT IL KP MA MD PS RS RU SD SO SS UA VE` (20)
+   in this screen. The individual rows also identify outlying and separately coded features to review.
    Check neighbouring jurisdictions too, including the `MA` extract’s overlap with `EH`.
    These are review flags for consistent cuts. They express no view on sovereignty.
 
@@ -206,9 +214,9 @@ still expect two capital letters for address indexes. Changing those rules is a 
 
 The table comes from parsing `STATE_CODES` with `STATE_NAMES` in
 [address_search.py](../engine/address_search.py) and `NAMES` in [state_maps.py](../packaging/state_maps.py)
-at `54e22a3`. Both have the same 52 pairs, including DC and PR. Intersecting each independently with
+at `2ec41fb`. Both have the same 52 pairs, including DC and PR. Intersecting each independently with
 the 249 assigned [ISO 3166-1 alpha-2 entries](https://raw.githubusercontent.com/pycountry/pycountry/main/src/pycountry/databases/iso3166-1.json)
-gave **27** matches, 22 in the primary list and 16 among the 136. `PR` denotes the same place in both.
+gave **27** matches, 22 in the primary list and 18 among the 150. `PR` denotes the same place in both.
 There is also a full-name collision. **Georgia** is country `GE` or state `US-GA`. Country `GA` is Gabon.
 
 | Code | ISO place | US name in both files |
@@ -243,11 +251,13 @@ There is also a full-name collision. **Georgia** is country `GE` or state `US-GA
 
 ## Search and address checks before accepting a map
 
-Of the 136, **54** need non-Latin search tests, including **29** with right-to-left (RTL) tests.
+Of the 150, **59** need non-Latin search tests, including **29** with right-to-left (RTL) tests.
 The JSON lists both sets and the scripts to try. These come from official and de facto language entries in
 [CLDR territory data](https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-core/supplemental/territoryInfo.json),
 [likely subtags](https://raw.githubusercontent.com/unicode-org/cldr-json/main/cldr-json/cldr-core/supplemental/likelySubtags.json)
-and extra local examples. They identify tests to run. The actual street labels still need sampling.
+and extra local examples. For instance, the Indonesian draft adds Balinese street signs to the Latin
+language profile. Vietnamese tone marks need tests within Latin script. The actual street labels still
+need sampling.
 
 For each flagged script, try a known place, a prefix, a local spelling, a supplied alias and a nearby
 wrong answer in the built map with the network off.
@@ -265,7 +275,7 @@ wrong answer in the built map with the network off.
   Check shaping, reading order, highlight, copy and paste on both the result list and map. Digit
   variants such as `شارع ١٢` and `شارع 12` should match the same record. Neither should match street 21.
 
-There are also **29 address cases** in the JSON, a different set from the RTL tests. These are parser
+There are also **43 address cases** in the JSON, a different set from the RTL tests. These are parser
 checks, independent of whether an address file is available.
 
 | Case | What must survive a round trip |
@@ -278,16 +288,53 @@ checks, independent of whether an address file is available.
 | [Postcodes](https://www.upu.int/UPU/media/upu/documents/PostCode/General-Addressing-Issues.pdf) | Accept missing codes. Store text, retaining letters, spaces and leading zeros without truncation. Test [FM, MH and PW routing](https://pe.usps.com/cpim/ftp/manuals/dmm300/608.pdf#page=4) independently of US state selection. |
 
 [OpenAddresses](https://github.com/openaddresses/openaddresses/tree/6a208ce515a6f372fb466a9376c08dba7be10d5a/sources)
-had 48 definitions in 17 of the 136. Seven overlap the local list. For
-`BY CN EG JM KW KZ MC QA SA TT` (`OA-unresolved`), check the publisher and redistribution terms first.
+had 100 JSON definitions in 26 of the 150. Seven overlap the local list. For the other 19
+(`OA-unresolved`), check the publisher and redistribution terms first. The count includes parcel
+recipes and multiple files for the same country. It measures files in the tree.
 A recipe or a successful count query alone grants no permission to bundle addresses.
+
+## Which cases fit in an override
+
+These ten drafts use the same layers. The JSON rows give the cuts, search examples, sources and
+measurements to check before a build. Counts come from earlier, limited trials on dated extracts.
+Place and help-point counts refer to separate tables. Summing overlapping boxes can count a point
+several times. A raw tag, especially a shelter or defibrillator tag, cannot establish availability.
+
+| Code | What changes for the shared build |
+|---|---|
+| `BD` | Keep all eight divisions together. Retain the Teknaf islands and test Bengali vowel signs, digits and aliases. Accept a village and post office without a street. |
+| `CO` | Keep country CO distinct from Colorado and Bogotá’s CO-DC from US-DC. Cut the Caribbean islands as CO-SAP. In `Calle 72 # 10-34`, 10 is the cross street and 34 the door. [Bogotá’s 1,804,478 plaques](https://datosabiertos.bogota.gov.co/dataset/placa-domiciliaria) include secondary entrances. The CC BY 4.0 file covers the city. Nationwide reuse remains unconfirmed. |
+| `GR` | Check the eastern islands against [ELSTAT](https://www.statistics.gr/digital-cartographical-data). Twelve settlement points lie east of the Natural Earth box. Match Αθήνα, Αθηνα, Athina and Athens to the same city. |
+| `ID` | Test seven island groups across 46° of longitude. Check neighbouring extracts for missing islands. Keep ID distinct from Idaho and RT/RW numbers separate from house numbers. |
+| `KE` | Match 47 counties by name and code. Check the separate Ilemi Triangle feature. A postal box and delivery office cannot locate a home. |
+| `PE` | Check San Lorenzo outside the raw Callao boxes, align the Andean elevation grid and preserve block and lot numbers. |
+| `PH` | Reconcile [18 PSA regions](https://psa.gov.ph/classification/psgc/regions) with 17 Philippine regions in each boundary file. Check offshore points and keep the barangay with its parent. |
+| `RO` | [ANCPI boundaries](https://data.gov.ro/dataset/unitati-administrativ-teritoriale-api) and [Apele Române water features](https://data.gov.ro/dataset/hidrografie) are CC BY 4.0 leads for existing layers. Keep dams, dikes and reservoirs distinct. The RENNS address sample gave no verified licence to redistribute the national register. |
+| `UA` | Cut Kyiv city out of the surrounding oblast. Test Київ and Kyiv. Only 228,073 of 1,250,266 street-and-number objects had a postcode, so search must accept its absence. |
+| `VN` | Keep former districts searchable under the two-tier system. Rank exact Vietnamese tones first and preserve nested lanes and slash numbers. |
+
+The four former placeholders had no country proposals. Their rows use the same 28–29 December
+screen and add postal examples from the UPU. Test block, entrance and floor in
+[BG](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/bgrEn.pdf),
+house–apartment pairs in [LT](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/ltuEn.pdf),
+the postcode after the locality in [LV](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/lvaEn.pdf)
+and unnumbered premises in [UY](https://www.upu.int/UPU/media/upu/PostalEntitiesFiles/addressingUnit/uryEn.pdf).
+These examples call for parser checks only.
+
+In these fourteen rows, `screen` uses the 28 December Natural Earth outlines. It records the
+Geofabrik overlap, COD-AB catalogue match, gbOpen levels and ADM0 source metadata, counts of
+intersecting Copernicus and WorldCover tiles, footprint overlap and OpenAddresses file count.
+The local trials sometimes used a different polygon, a padded box or just the cells containing
+vertices. Compare like extents before interpreting a difference as a gap.
 
 ## Local sources to consider separately
 
 Reserve a `REGIONS-<CC>.md` proposal for a layer worth adopting or a constraint that changes the build.
-These **20** local candidates sit outside the shared override table. The licence leads below are from
-the screen. Before importing anything, read the matching release terms, test the actual download and
-measure what it adds. Service counts can include duplicates. A city’s records cover only that city.
+These **20** local candidates sit outside the shared override table. The original screen set them
+aside for source review. City pilots such as Freeport and Tel Aviv still need to demonstrate a change
+to the build before they warrant standalone proposals. Before importing anything, read the matching
+release terms, test the actual download and measure what it adds. Service counts can include duplicates.
+A city’s records cover only that city.
 
 | Code | Source | Why it needs separate work |
 |---|---|---|
@@ -312,7 +359,7 @@ measure what it adds. Service counts can include duplicates. A city’s records 
 | `TO` | [SPC 2021 census units](https://pacificdata.org/data/dataset/2021_tonga_phc_admin_boundaries) | Check village levels against COD-AB and confirm the attribution licence version. |
 | `VU` | [SPC 2016 census units](https://pacificdata.org/data/dataset/2016_vut_phc_admin_boundaries) | Reconcile island and enumeration areas with later boundaries. Attribution licence version unclear. |
 
-Five more came from the additional ISO entries. They do not enter the 136.
+Five more came from the additional ISO entries. They do not enter the 150.
 
 | Code | Source | Why it needs separate work |
 |---|---|---|
@@ -324,39 +371,48 @@ Five more came from the additional ISO entries. They do not enter the 136.
 
 ## What was already planned
 
-On **29 December 2026**, [`main` at `54e22a3`](https://github.com/Immortal-Protocols/lastbook/tree/54e22a3ee454fd1fd9adfc22d3e42e76ef535609/docs)
-contained **39** `docs/REGIONS-*.md` files plus [REGIONS.md](REGIONS.md). They discuss **29**
-international codes. The audit’s earlier inventory already included CH and NO. CZ, NZ and PL moved
-from local plans into `main` after that inventory. Each counts once.
+On **29 December 2026**, [`main` at `2ec41fb`](https://github.com/Immortal-Protocols/lastbook/tree/2ec41fbaaff490e63fbc0a6e9e9342c90163e3f1/docs)
+contained **43** `docs/REGIONS-*.md` files plus [REGIONS.md](REGIONS.md). They discuss **32**
+international codes in country or regional plans. BE, FI and JP have joined CZ, NZ and PL on
+`main` since the audit. This shared document counts as a file only.
 
 | Files on that commit | Suffixes after `REGIONS-` |
 |---|---|
-| Country proposals, A–C | [AE](REGIONS-AE.md), [AR](REGIONS-AR.md), [AT](REGIONS-AT.md), [BO](REGIONS-BO.md), [BR](REGIONS-BR.md), [CH](REGIONS-CH.md), [CL](REGIONS-CL.md), [CR](REGIONS-CR.md), [CZ](REGIONS-CZ.md) |
-| Country proposals, D–I | [DE](REGIONS-DE.md), [DK](REGIONS-DK.md), [ES](REGIONS-ES.md), [FR](REGIONS-FR.md), [IE](REGIONS-IE.md), [IN](REGIONS-IN.md), [IT](REGIONS-IT.md) |
+| Country proposals, A–C | [AE](REGIONS-AE.md), [AR](REGIONS-AR.md), [AT](REGIONS-AT.md), [BE](REGIONS-BE.md), [BO](REGIONS-BO.md), [BR](REGIONS-BR.md), [CH](REGIONS-CH.md), [CL](REGIONS-CL.md), [CR](REGIONS-CR.md), [CZ](REGIONS-CZ.md) |
+| Country proposals, D–J | [DE](REGIONS-DE.md), [DK](REGIONS-DK.md), [ES](REGIONS-ES.md), [FI](REGIONS-FI.md), [FR](REGIONS-FR.md), [IE](REGIONS-IE.md), [IN](REGIONS-IN.md), [IT](REGIONS-IT.md), [JP](REGIONS-JP.md) |
 | Country proposals, L–T | [LK](REGIONS-LK.md), [MX](REGIONS-MX.md), [NL](REGIONS-NL.md), [NO](REGIONS-NO.md), [NZ](REGIONS-NZ.md), [PK](REGIONS-PK.md), [PL](REGIONS-PL.md), [PT](REGIONS-PT.md), [PY](REGIONS-PY.md), [TH](REGIONS-TH.md) |
 | Canadian provinces and Greater London | [AB](REGIONS-AB.md), [MB](REGIONS-MB.md), [GB-LONDON](REGIONS-GB-LONDON.md) |
 | Second Chilean study | [CL-DPA2023](REGIONS-CL-DPA2023.md) |
+| Shared proposal | [GLOBAL-BASE](REGIONS-GLOBAL-BASE.md) |
 | Translations | [AR.es](REGIONS-AR.es.md), [BO.es](REGIONS-BO.es.md), [BR.pt](REGIONS-BR.pt.md), [CL-DPA2023.es](REGIONS-CL-DPA2023.es.md), [CR.es](REGIONS-CR.es.md), [LK.si](REGIONS-LK.si.md), [LK.ta](REGIONS-LK.ta.md), [MX.es](REGIONS-MX.es.md), [PY.es](REGIONS-PY.es.md) |
 
 Count Canada once for Alberta, Manitoba, Ontario and British Columbia. The latter two and Guyana are in
 [REGIONS.md](REGIONS.md). The GB file covers Greater London. Count each translation and the second
 Chilean study with its original country.
 
-The planning list used 193 UN members, two observers and `TW`, **196** entries. Here is how 60 were
-set aside before screening the other 136.
+The planning list covers 193 UN members, two observers and `TW`, **196** entries. The first four
+rows account for **46**. The last two divide the **150** screened countries.
 
 | Evidence | Added | Codes |
 |---|---:|---|
 | US baseline | 1 | `US` |
-| Discussed on `main` | 29 | `AE AR AT BO BR CA CH CL CR CZ DE DK ES FR GB GY IE IN IT LK MX NL NO NZ PK PL PT PY TH` |
+| Discussed on `main` | 32 | `AE AR AT BE BO BR CA CH CL CR CZ DE DK ES FI FR GB GY IE IN IT JP LK MX NL NO NZ PK PL PT PY TH` |
 | Additional open map PRs in the audit’s list, checked 29 December | 3 | [AU #38](https://github.com/Immortal-Protocols/lastbook/pull/38), [TR #646](https://github.com/Immortal-Protocols/lastbook/pull/646), [ZA #696](https://github.com/Immortal-Protocols/lastbook/pull/696) (draft) |
-| Remaining local planning folders in the audit | 27 | `BD BE BG CO EE FI GR HR HU ID IS JP KE KR LT LV PE PH RO SE SG SI SK TW UA UY VN` |
+| Pending local proposals outside `main` | 10 | `EE HR HU IS KR SE SG SI SK TW` |
+| Local candidates in this screen | 20 | Primary rows in `separated_local_candidates` |
+| Shared overrides | 130 | All rows in `country_overrides` |
 
 [CA #39](https://github.com/Immortal-Protocols/lastbook/pull/39) and [GY #41](https://github.com/Immortal-Protocols/lastbook/pull/41)
 were open too, for countries already counted. These are examples from the audit’s five PR codes.
-A local folder reserves a place in this count even if it had no proposal file. It says nothing about a
-merge. Of 47 entries in [the European configuration](../packaging/europe-countries.json), 14 were
-still among the 136. The [country publication list](../packaging/country-publication.json) was empty.
+Of 47 entries in [the European configuration](../packaging/europe-countries.json), 20 were
+among the 150. The [country publication list](../packaging/country-publication.json) was empty.
+
+The ten pending proposals need their own source checks. National address data can change how we
+match buildings and entrances (ADS in EE, DGU in HR, HMS in IS, Lantmäteriet in SE, GURS in SI
+and the address register in SK). HU has a national elevation model to compare, SK a LiDAR option
+and SE a dam register. Shelter feeds in KR, SG and TW and defibrillator lists in SG and TW need
+separate checks on coordinates and freshness. These leads do not establish redistribution rights,
+national completeness or current facility status.
 
 Of the other **53** assigned ISO entries, 37 had checks, 11 had no extra check identified and five
 had local candidates. See `additional_iso_checks` and the `additional_iso` candidate

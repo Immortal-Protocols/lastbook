@@ -246,6 +246,10 @@ only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
 
+For **Finland, including Åland**, `tools/build_pilot_fi.py` clips the same places and help points to the
+19 statistical regions. [Finland pilot](PILOT-FI-PLACES.md) records the inputs, shoreline losses and
+Finnish, Swedish and Sámi searches. This is a local check only. There is no Setup download.
+
 ## Checking a map change
 
 - A change to a layer in `web/map.js` is a change you can see: include screenshots in light and dark mode.

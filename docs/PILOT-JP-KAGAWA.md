@@ -92,17 +92,17 @@ file hashes. Compare the rows and clipping counts too.
 
 | File | Bytes | SHA-256 |
 |---|---:|---|
-| `build.json` | 6,021 | `b615c012f977f6a76ba8e8494930f32806a3596b072aa6d411886a5390c8ec19` |
-| `Lastbook-Map-JP-37.zip` | 278,902 | `ce113858faff45cf553ccffbf3338feee02f1331c42f4176108bcf3fc0a790eb` |
-| `map-set.json` | 5,530 | `589824df75a8e3c74ce7e9d46c064e499998459c9d7052e6f49df7c435db91fa` |
-| `map.sqlite` | 32,768 | `a35298bb607fff411b2ceb520fd4ca0fb05227ae7d3426ae48f733e192eaebdf` |
+| `build.json` | 6,066 | `9cce77564b86a7b91b2323e8cb8df8c2cbb931e11faacbbd0ebfe19b6702c433` |
+| `Lastbook-Map-JP-37.zip` | 279,014 | `5d1bd48b967b4aafee180c97f19a2e99bd0524f14117cf80a152fb2c595827fa` |
+| `map-set.json` | 5,575 | `36a634716ffaa27463b1fe675d5d6e4442511f3bf5c0de8680c4266ae1b70f0b` |
+| `map.sqlite` | 32,768 | `f5caf151b38e1805af6d3c05b660b73cbc709b8c575fb3a2404663446a8e4072` |
 | `national-status.json` | 57 | `e11a4b633a6b66fff4e6caeee95060193e1867cb2e1e17cc17a1c1b060a4960b` |
-| `national.sqlite` | 536,576 | `81c69ec57a283c89e2ca25fe01ae1d1f099d0aac5d5b359798a9c3e54d2dead8` |
-| `places.sqlite` | 393,216 | `25be8e7f616dd6a9eccddceb0b70a0536c268f35a0b866d6469da7d526c828d8` |
+| `national.sqlite` | 536,576 | `83fea742688b0d053e554cb8e8d3b9afa06089c6e4d43ade192c99a85f2bbb2d` |
+| `places.sqlite` | 393,216 | `45370dc95cb83f0a93af7d54bb9f117e972098d1d55d10cc9a7a5361216bad8f` |
 | `socal-cells.json` | 2 | `4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945` |
 | `catalog.json` | 3 | `37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570` |
 
-The ZIP contains `map-set.json` and the five files in `derived/geo/` (968,149 bytes unpacked).
+The ZIP contains `map-set.json` and the five files in `derived/geo/` (968,194 bytes unpacked).
 The 1,344 `place` rows also supply 1,344 point labels in `national.sqlite`. The unmodified reader
 uses its spatial index for tiles and ranking exact island matches. It needs `map.sqlite` to open tiles,
 so that file contains the empty base schema. Only the local preview has an empty library catalog.
@@ -235,4 +235,4 @@ police, shelter and drinking water.
   In addition to the proposal's box calculation, Lastbook selected OSM points with the prefecture
   polygons. The output contains no boundary geometry.
 
-> 出典：「国土数値情報（行政区域データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html）（2026年12月28日取得）。「国土数値情報（行政区域データ）」をもとにLastbookが都道府県別の外接矩形を算出。CC BY 4.0（https://creativecommons.org/licenses/by/4.0/legalcode.ja）
+> 出典：「国土数値情報（行政区域データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html）（2026年12月28日取得）。「国土数値情報（行政区域データ）」をもとにLastbookが香川県の外接矩形を算出し、行政区域ポリゴンでOSM地点を抽出。CC BY 4.0（https://creativecommons.org/licenses/by/4.0/legalcode.ja）

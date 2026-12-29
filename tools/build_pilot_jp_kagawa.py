@@ -31,7 +31,8 @@ BUILDER = 'build_pilot_jp_kagawa'
 OSM_CREDIT = '© OpenStreetMap contributors (ODbL 1.0)'
 MLIT_CREDIT = (
     '出典：「国土数値情報（行政区域データ）」（国土交通省）（https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html）'
-    '（2026年12月28日取得）。「国土数値情報（行政区域データ）」をもとにLastbookが都道府県別の外接矩形を算出。'
+    '（2026年12月28日取得）。「国土数値情報（行政区域データ）」をもとにLastbookが香川県の外接矩形を算出し、'
+    '行政区域ポリゴンでOSM地点を抽出。'
     'CC BY 4.0（https://creativecommons.org/licenses/by/4.0/legalcode.ja）')
 CREDIT = (OSM_CREDIT + ' https://www.openstreetmap.org/copyright https://opendatacommons.org/licenses/odbl/1-0/\n'
           + MLIT_CREDIT + '\nLastbook used MLIT KSJ N03-2026 polygons to select OSM points in Kagawa.')

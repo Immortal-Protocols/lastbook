@@ -48,7 +48,7 @@ def osm_xml():
         (134.27, 34.50, dict(name='小豆島', place='island',
                               **{'name:ja_rm': 'Shōdoshima', 'name:ja-Hira': 'しょうどしま', 'name:ja-Kana': 'ショウドシマ'})),
         (134.03, 34.33, dict(amenity='shelter', shelter_type='basic_hut')),
-        (134.03, 34.33, dict(amenity='shelter', shelter_type='public_transport')),
+        (134.045, 34.345, dict(amenity='shelter', shelter_type='public_transport', name='バス停')),
         (134.03, 34.33, dict(emergency='defibrillator')),
         (134.26, 34.49, dict(amenity='clinic', name='島の医院')),
         (134.015, 34.315, dict(place='locality', name='港')),
@@ -178,6 +178,7 @@ class Pilot(unittest.TestCase):
         self.assertEqual((info['country'], info['name'], info['title']), ('JP', 'JP-37', 'Kagawa'))
         self.assertIn('© OpenStreetMap contributors (ODbL 1.0)', info['credit'])
         self.assertIn(jp.MLIT_CREDIT, info['credit'])
+        self.assertIn('行政区域ポリゴンでOSM地点を抽出', jp.MLIT_CREDIT)
         self.assertEqual(info['credit'], report['credit'])
         for word in ('amenity=shelter', '指定緊急避難場所', '指定避難所', 'eight separate', 'tsunami', 'volcanic',
                      'eligibility', 'separate IDs', 'ご利用上の注意.txt', 'municipality', 'offline copies age'):

@@ -1,0 +1,651 @@
+{
+  "country": "Germany",
+  "code": "DE",
+  "calling_code": "+49",
+  "languages": [
+    "de"
+  ],
+  "general": "112",
+  "services": [
+    {
+      "kind": "general",
+      "name": "Feuerwehr und Rettungsdienst",
+      "number": "112",
+      "how": [
+        "call",
+        "app"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.polizei-beratung.de/aktuelles/detailansicht/notruf-richtig-absetzen/",
+      "free": false,
+      "free_source": "https://www.gesetze-im-internet.de/sgb_5/__30.html",
+      "keywords": {
+        "de": [
+          "notruf",
+          "notfall",
+          "feuerwehr",
+          "brand",
+          "rettungsdienst",
+          "rettungswagen",
+          "notarzt",
+          "unfall",
+          "nora"
+        ],
+        "en": [
+          "emergency",
+          "fire",
+          "fire brigade",
+          "ambulance",
+          "medical emergency",
+          "accident",
+          "nora"
+        ]
+      },
+      "when": "Call 112 for a fire, a serious injury or a medical emergency that could be life-threatening. The call is free. Patients with statutory health insurance may have a copayment for emergency care or transport. Smartphone calls require a working SIM or active eSIM. To request help without speaking, register for the nora app in advance with your name and mobile number. Complete SMS verification and any further identity checks. The app needs internet access and location services.",
+      "source": [
+        "https://www.bbk.bund.de/DE/Warnung-Vorsorge/Vorsorge/Gesundheit-und-Hygiene/Erste-Hilfe-und-Notruf/erste-hilfe-und-notruf.html",
+        "https://www.polizei-beratung.de/aktuelles/detailansicht/notruf-richtig-absetzen/",
+        "https://www.polizei.hessen.de/service/notruf/notrufmoeglichkeiten",
+        "https://www.nora-notruf.de/de-as/fragen/faq"
+      ],
+      "url": "https://www.bbk.bund.de/DE/Warnung-Vorsorge/Vorsorge/Gesundheit-und-Hygiene/Erste-Hilfe-und-Notruf/erste-hilfe-und-notruf.html",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "police",
+      "name": "Polizeinotruf",
+      "number": "110",
+      "how": [
+        "call",
+        "app"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://im.baden-wuerttemberg.de/de/sicherheit/wichtige-rufnummern-fuer-den-notfall",
+      "free": null,
+      "keywords": {
+        "de": [
+          "polizei",
+          "polizeinotruf",
+          "notruf",
+          "gefahr",
+          "bedrohung",
+          "straftat",
+          "nora"
+        ],
+        "en": [
+          "police",
+          "emergency",
+          "danger",
+          "threat",
+          "crime",
+          "nora"
+        ]
+      },
+      "when": "Call 110 if someone is in immediate danger or needs police help because of a crime or threat. Calls are free, day or night. Smartphone calls require a working SIM or active eSIM. To request help without speaking, register for the nora app in advance with your name and mobile number. Complete SMS verification and any further identity checks. The app needs internet access and location services.",
+      "source": [
+        "https://www.polizei-beratung.de/aktuelles/detailansicht/notruf-richtig-absetzen/",
+        "https://bundesnetzagentur.de/DE/Fachthemen/Telekommunikation/Unternehmenspflichten/Notruf/110_112/110und112-node.html",
+        "https://www.polizei.hessen.de/service/notruf/notrufmoeglichkeiten",
+        "https://www.nora-notruf.de/de-as/fragen/faq"
+      ],
+      "url": "https://www.polizei.hessen.de/notruf-110/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Giftnotruf der Charité",
+      "number": "030 19240",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "de": [
+          "giftnotruf",
+          "gift",
+          "vergiftung",
+          "giftzentrale",
+          "berlin",
+          "brandenburg"
+        ],
+        "en": [
+          "poison",
+          "poisoning",
+          "poison control",
+          "berlin",
+          "brandenburg"
+        ]
+      },
+      "when": "If someone's life is in danger, call 112 immediately. In Berlin or Brandenburg, call this centre day or night if you suspect poisoning. Advice is free for members of the public.",
+      "source": [
+        "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
+        "https://giftnotruf.charite.de/leistungen/",
+        "https://gesund.bund.de/notfallnummern/"
+      ],
+      "url": "https://giftnotruf.charite.de/leistungen/",
+      "area_whole_country": false,
+      "area": "Berlin and Brandenburg",
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Informationszentrale gegen Vergiftungen Bonn",
+      "number": "0228 19240",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "de": [
+          "giftnotruf",
+          "gift",
+          "vergiftung",
+          "giftzentrale",
+          "bonn",
+          "nordrhein-westfalen",
+          "nrw"
+        ],
+        "en": [
+          "poison",
+          "poisoning",
+          "poison control",
+          "bonn",
+          "north rhine-westphalia"
+        ]
+      },
+      "when": "If someone's life is in danger, call 112 immediately. In Nordrhein-Westfalen, call this centre day or night if you suspect poisoning.",
+      "source": [
+        "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
+        "https://giftnotruf.charite.de/leistungen/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://gizbonn.de/"
+      ],
+      "url": "https://gizbonn.de/",
+      "area_whole_country": false,
+      "area": "Nordrhein-Westfalen",
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Giftnotruf Erfurt",
+      "number": "0361 730 730",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "de": [
+          "giftnotruf",
+          "gift",
+          "vergiftung",
+          "giftzentrale",
+          "erfurt",
+          "mecklenburg-vorpommern",
+          "sachsen",
+          "sachsen-anhalt",
+          "thüringen"
+        ],
+        "en": [
+          "poison",
+          "poisoning",
+          "poison control",
+          "erfurt",
+          "mecklenburg-western pomerania",
+          "saxony",
+          "saxony-anhalt",
+          "thuringia"
+        ]
+      },
+      "when": "If someone's life is in danger, call 112 immediately. In Mecklenburg-Vorpommern, Sachsen, Sachsen-Anhalt or Thüringen, call this centre day or night if you suspect poisoning.",
+      "source": [
+        "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
+        "https://giftnotruf.charite.de/leistungen/",
+        "https://gesund.bund.de/notfallnummern/"
+      ],
+      "area_whole_country": false,
+      "area": "Mecklenburg-Vorpommern, Sachsen, Sachsen-Anhalt and Thüringen",
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Vergiftungs-Informations-Zentrale Freiburg",
+      "number": "0761 19240",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "de": [
+          "giftnotruf",
+          "gift",
+          "vergiftung",
+          "giftzentrale",
+          "freiburg",
+          "baden-württemberg"
+        ],
+        "en": [
+          "poison",
+          "poisoning",
+          "poison control",
+          "freiburg",
+          "baden-württemberg"
+        ]
+      },
+      "when": "If someone's life is in danger, call 112 immediately. In Baden-Württemberg, call this centre day or night if you suspect poisoning.",
+      "source": [
+        "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
+        "https://giftnotruf.charite.de/leistungen/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://www.uniklinik-freiburg.de/giftberatung.html"
+      ],
+      "url": "https://www.uniklinik-freiburg.de/giftberatung.html",
+      "area_whole_country": false,
+      "area": "Baden-Württemberg",
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Giftinformationszentrum-Nord (GIZ-Nord)",
+      "number": "0551 19240",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "de": [
+          "giftnotruf",
+          "gift",
+          "vergiftung",
+          "giftzentrale",
+          "göttingen",
+          "giz-nord",
+          "bremen",
+          "hamburg",
+          "niedersachsen",
+          "schleswig-holstein"
+        ],
+        "en": [
+          "poison",
+          "poisoning",
+          "poison control",
+          "göttingen",
+          "bremen",
+          "hamburg",
+          "lower saxony",
+          "schleswig-holstein"
+        ]
+      },
+      "when": "If someone's life is in danger, call 112 immediately. In Bremen, Hamburg, Niedersachsen or Schleswig-Holstein, call this centre day or night if you suspect poisoning.",
+      "source": [
+        "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
+        "https://giftnotruf.charite.de/leistungen/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://www.giz-nord.de/"
+      ],
+      "url": "https://www.giz-nord.de/",
+      "area_whole_country": false,
+      "area": "Bremen, Hamburg, Niedersachsen and Schleswig-Holstein",
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Giftinformationszentrum Mainz",
+      "number": "06131 19240",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "de": [
+          "giftnotruf",
+          "gift",
+          "vergiftung",
+          "giftzentrale",
+          "mainz",
+          "rheinland-pfalz",
+          "hessen",
+          "saarland"
+        ],
+        "en": [
+          "poison",
+          "poisoning",
+          "poison control",
+          "mainz",
+          "rhineland-palatinate",
+          "hesse",
+          "saarland"
+        ]
+      },
+      "when": "If someone's life is in danger, call 112 immediately. In Rheinland-Pfalz, Hessen or Saarland, call this centre day or night if you suspect poisoning. You may have to wait for an adviser.",
+      "source": [
+        "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
+        "https://giftnotruf.charite.de/leistungen/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://www.unimedizin-mainz.de/giz/"
+      ],
+      "url": "https://www.unimedizin-mainz.de/giz/",
+      "area_whole_country": false,
+      "area": "Rheinland-Pfalz, Hessen and Saarland",
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Giftnotruf München",
+      "number": "089 19240",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "de": [
+          "giftnotruf",
+          "gift",
+          "vergiftung",
+          "giftzentrale",
+          "münchen",
+          "bayern"
+        ],
+        "en": [
+          "poison",
+          "poisoning",
+          "poison control",
+          "munich",
+          "bavaria"
+        ]
+      },
+      "when": "If someone's life is in danger, call 112 immediately. In Bayern, call this centre day or night if you suspect poisoning. Advice is free for members of the public.",
+      "source": [
+        "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
+        "https://giftnotruf.charite.de/leistungen/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://toxikologie.mri.tum.de/de/giftnotruf-muenchen"
+      ],
+      "url": "https://toxikologie.mri.tum.de/de/giftnotruf-muenchen",
+      "area_whole_country": false,
+      "area": "Bayern",
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "TelefonSeelsorge",
+      "number": "116 123",
+      "how": [
+        "call",
+        "chat"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.diakonie-dresden.de/einrichtung/oekumenische-telefonseelsorge-dresden",
+      "free": true,
+      "free_source": "https://www.telefonseelsorge.de/",
+      "keywords": {
+        "de": [
+          "telefonseelsorge",
+          "seelsorge",
+          "krise",
+          "suizid",
+          "suizidgedanken",
+          "einsamkeit",
+          "sorgen"
+        ],
+        "en": [
+          "crisis",
+          "suicide",
+          "suicidal thoughts",
+          "mental health",
+          "loneliness",
+          "helpline"
+        ]
+      },
+      "when": "Call any time, day or night, if you are in distress, feel alone or are thinking about suicide. Support is anonymous and in German. For online chat, register with an email address, username and password, then sign in to book a time or take an open slot.",
+      "source": [
+        "https://www.telefonseelsorge.de/telefon/",
+        "https://www.telefonseelsorge.de/chat/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://www.diakonie-dresden.de/einrichtung/oekumenische-telefonseelsorge-dresden"
+      ],
+      "url": "https://www.telefonseelsorge.de/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "TelefonSeelsorge",
+      "number": "0800 1110111",
+      "how": [
+        "call",
+        "chat"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.diakonie-dresden.de/einrichtung/oekumenische-telefonseelsorge-dresden",
+      "free": true,
+      "free_source": "https://www.telefonseelsorge.de/",
+      "keywords": {
+        "de": [
+          "telefonseelsorge",
+          "seelsorge",
+          "krise",
+          "suizid",
+          "suizidgedanken",
+          "einsamkeit",
+          "sorgen"
+        ],
+        "en": [
+          "crisis",
+          "suicide",
+          "suicidal thoughts",
+          "mental health",
+          "loneliness",
+          "helpline"
+        ]
+      },
+      "when": "Call any time, day or night, if you are in distress, feel alone or are thinking about suicide. Support is anonymous and in German. For online chat, register with an email address, username and password, then sign in to book a time or take an open slot.",
+      "source": [
+        "https://www.telefonseelsorge.de/telefon/",
+        "https://www.telefonseelsorge.de/chat/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://www.diakonie-dresden.de/einrichtung/oekumenische-telefonseelsorge-dresden"
+      ],
+      "url": "https://www.telefonseelsorge.de/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "TelefonSeelsorge",
+      "number": "0800 1110222",
+      "how": [
+        "call",
+        "chat"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.diakonie-dresden.de/einrichtung/oekumenische-telefonseelsorge-dresden",
+      "free": true,
+      "free_source": "https://www.telefonseelsorge.de/",
+      "keywords": {
+        "de": [
+          "telefonseelsorge",
+          "seelsorge",
+          "krise",
+          "suizid",
+          "suizidgedanken",
+          "einsamkeit",
+          "sorgen"
+        ],
+        "en": [
+          "crisis",
+          "suicide",
+          "suicidal thoughts",
+          "mental health",
+          "loneliness",
+          "helpline"
+        ]
+      },
+      "when": "Call any time, day or night, if you are in distress, feel alone or are thinking about suicide. Support is anonymous and in German. For online chat, register with an email address, username and password, then sign in to book a time or take an open slot.",
+      "source": [
+        "https://www.telefonseelsorge.de/telefon/",
+        "https://www.telefonseelsorge.de/chat/",
+        "https://gesund.bund.de/notfallnummern/",
+        "https://www.diakonie-dresden.de/einrichtung/oekumenische-telefonseelsorge-dresden"
+      ],
+      "url": "https://www.telefonseelsorge.de/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Ärztlicher Bereitschaftsdienst",
+      "number": "116 117",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline",
+        "voip"
+      ],
+      "works_from_source": "https://www.116117.de/de/haeufige-fragen.php",
+      "free": false,
+      "free_source": "https://www.116117.de/de/haeufige-fragen.php",
+      "keywords": {
+        "de": [
+          "bereitschaftsdienst",
+          "ärztlicher bereitschaftsdienst",
+          "ärztlicher notdienst",
+          "arzt",
+          "patientenservice"
+        ],
+        "en": [
+          "doctor",
+          "medical on-call service",
+          "urgent care",
+          "out-of-hours doctor"
+        ]
+      },
+      "when": "Call if you need urgent medical care that cannot wait until your doctor's office reopens. For a serious accident or life-threatening emergency, call 112. The line is open 24/7 and calls from German lines are free. Statutory health insurance covers treatment. Private patients receive a bill and reimbursement depends on their policy and deductible.",
+      "source": "https://www.116117.de/de/haeufige-fragen.php",
+      "url": "https://www.116117.de/de/index.php",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Hilfetelefon „Gewalt gegen Frauen“",
+      "number": "116 016",
+      "how": [
+        "call",
+        "chat"
+      ],
+      "works_from": [
+        "mobile"
+      ],
+      "works_from_source": "https://www.hilfetelefon.de/das-hilfetelefon/beratung/telefon-beratung/",
+      "free": true,
+      "free_source": "https://www.hilfetelefon.de/das-hilfetelefon/angebot-im-ueberblick/",
+      "keywords": {
+        "de": [
+          "hilfetelefon",
+          "gewalt gegen frauen",
+          "häusliche gewalt",
+          "frauen",
+          "missbrauch"
+        ],
+        "en": [
+          "violence against women",
+          "domestic violence",
+          "abuse",
+          "women",
+          "helpline"
+        ]
+      },
+      "when": "For women facing violence or threats, those who have experienced violence and people supporting them. Call 24/7 from within Germany. Interpreters are available in 18 languages. Online chat is in German only. Drop in daily from 12:00 to 20:00 without signing up, or register to book a chat.",
+      "source": [
+        "https://www.hilfetelefon.de/das-hilfetelefon/angebot-im-ueberblick/",
+        "https://onlineberatung.hilfetelefon.de/"
+      ],
+      "url": "https://www.hilfetelefon.de/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "Nummer gegen Kummer – Kinder- und Jugendtelefon",
+      "number": "116 111",
+      "how": [
+        "call",
+        "chat"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://www.bmbfsfj.bund.de/resource/blob/202288/743f813975cea52ddb9330ad5bd7e1e0/nummer-gegen-kummer-materialien-schulbox-flyer-kinder-und-jugendtelefon-data.pdf",
+      "free": true,
+      "free_source": "https://www.nummergegenkummer.de/kinder-und-jugendberatung/faq-kinder-und-jugendtelefon/",
+      "keywords": {
+        "de": [
+          "nummer gegen kummer",
+          "kindertelefon",
+          "jugendtelefon",
+          "kinder- und jugendtelefon",
+          "sorgen",
+          "mobbing"
+        ],
+        "en": [
+          "child helpline",
+          "children",
+          "teenagers",
+          "youth",
+          "bullying"
+        ]
+      },
+      "when": "Children and young people can talk about any worry, including bullying or problems at home or school. Call Monday to Saturday from 14:00 to 20:00. For online chat in German, register with a username and password and join the queue when live chat is open.",
+      "source": [
+        "https://www.nummergegenkummer.de/kinder-und-jugendberatung/faq-kinder-und-jugendtelefon/",
+        "https://www.nummergegenkummer.de/kinder-und-jugendberatung/faq-online-beratung/",
+        "https://www.bmbfsfj.bund.de/resource/blob/202288/743f813975cea52ddb9330ad5bd7e1e0/nummer-gegen-kummer-materialien-schulbox-flyer-kinder-und-jugendtelefon-data.pdf"
+      ],
+      "url": "https://www.nummergegenkummer.de/",
+      "area_whole_country": true,
+      "checked_on": "2026-12-29",
+      "verified": "official"
+    }
+  ]
+}

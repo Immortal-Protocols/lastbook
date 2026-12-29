@@ -148,14 +148,19 @@ The offline build checks available receipts and also accepts manually cached fil
   versus area samples. AWS uses point samples and wider longitude spacing at high latitudes.
   Zero is a valid height. Missing samples in a PNG read as sea level. Entirely missing tiles
   return HTTP 204. A build with no usable tiles leaves any existing database alone.
-- Run one writer per output. Passing `--src` requires an explicit `--out` so a custom source cannot
-  overwrite the default US terrain database. Staging filenames are keyed to input content hashes
-  (not timestamps), so rerunning an interrupted command with unchanged inputs resumes from its
-  sibling `.building` database even if file timestamps changed, and successful publication removes
-  obsolete `.building` stages in the same directory. A new regional build replaces the old file only
-  after SQLite integrity, zoom and metadata checks pass. Close readers before replacing a map on Windows.
-  The original USGS command also resumes from a published database with a `done` table.
-  Add `--finalize` to omit that build-only table and compact the result before publishing.
+- Run one writer per output. An exclusive sibling `.lock` file prevents two invocations targeting the
+  same output from interfering (remove a stale `.lock` only after confirming no build is running).
+  Passing `--src` requires an explicit `--out` so a custom source cannot overwrite the default US
+  terrain database. Staging filenames are keyed to input content hashes (not timestamps), so rerunning
+  an interrupted command with unchanged inputs resumes from its sibling `.building` database even if
+  file timestamps changed. Note that full-content hashing reads every selected GeoTIFF once at startup
+  when no verified `.tif.json` receipt exists, which adds startup I/O on very large USGS caches.
+  On successful publication, the builder removes only inactive `.building` stages carrying its own
+  stage-owner marker for that output and leaves unrelated files untouched. A new regional build
+  replaces the old file only after SQLite integrity, zoom and metadata checks pass. Close readers
+  before replacing a map on Windows. The original USGS command also resumes from a published database
+  with a `done` table. Add `--finalize` to omit that build-only table and compact the result before
+  publishing.
 - The [Copernicus surface model](https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM)
   includes vegetation and buildings. Individual summits can fall between samples.
   `--source` sets a credit for USGS or adds a label after the required Copernicus notices.

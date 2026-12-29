@@ -314,6 +314,40 @@ class BuildTests(unittest.TestCase):
         expected = 1000 + 160 * (lon[128] - 5) + 640 * (52 - lat[128])
         self.assertAlmostEqual(float(grid[128, 128]), float(expected), delta=0.2)
 
+    def test_unrelated_sibling_building_file_is_preserved(self):
+        write_dem(self.cog, 52, 5, values=np.full((32, 24), 300.0, np.float32))
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        unrelated_text = self.out.with_name(f'{self.out.name}.0123456789abcdef.building')
+        unrelated_text.write_text('do not delete\n', encoding='utf-8')
+        unrelated_db = self.out.with_name(f'{self.out.name}.fedcba9876543210.building')
+        with closing(sqlite3.connect(unrelated_db)) as db:
+            db.execute('CREATE TABLE notes(x TEXT)')
+            db.execute("INSERT INTO notes VALUES ('keep')")
+            db.commit()
+        with redirect_stdout(io.StringIO()):
+            terrain.main(self.args)
+        self.assertEqual(unrelated_text.read_text(encoding='utf-8'), 'do not delete\n')
+        with closing(sqlite3.connect(unrelated_db)) as db:
+            self.assertEqual(db.execute('SELECT x FROM notes').fetchall(), [('keep',)])
+        with closing(sqlite3.connect(self.out)) as db:
+            tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            self.assertNotIn(terrain.STAGE_TABLE, tables)
+
+    def test_concurrent_build_same_output_is_refused(self):
+        write_dem(self.cog, 52, 5)
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        lock = self.out.with_name(f'{self.out.name}.lock')
+        lock.write_text('99999\n', encoding='ascii')
+        with self.assertRaisesRegex(ValueError, 'another build is active'):
+            terrain.main(self.args)
+        self.assertTrue(lock.exists())
+        self.assertFalse(self.out.exists())
+        lock.unlink()
+        with redirect_stdout(io.StringIO()):
+            terrain.main(self.args)
+        self.assertTrue(self.out.exists())
+        self.assertFalse(lock.exists())
+
 
 @requires_dem
 class FetchTests(unittest.TestCase):

@@ -397,6 +397,34 @@ def resume_usgs(out, db):
                 old.backup(db)
 
 
+STAGE_TABLE = '_build_terrain_stage'
+STAGE_TOKEN = re.compile(r'^[0-9a-f]{16}$')
+
+
+def mark_stage(db, out_name):
+    db.execute(f'CREATE TABLE IF NOT EXISTS {STAGE_TABLE}(target TEXT PRIMARY KEY)')
+    db.execute(f'INSERT OR REPLACE INTO {STAGE_TABLE} VALUES (?)', (out_name,))
+    db.commit()
+
+
+def is_owned_stage(path, out):
+    """True only for an inactive stage database created by build_terrain for out."""
+    prefix, suffix = f'{out.name}.', '.building'
+    if not (path.is_file() and not path.is_symlink()
+            and path.name.startswith(prefix) and path.name.endswith(suffix)):
+        return False
+    token = path.name[len(prefix):-len(suffix)]
+    if not STAGE_TOKEN.fullmatch(token):
+        return False
+    try:
+        uri = path.resolve().as_uri() + '?mode=ro'
+        with closing(sqlite3.connect(uri, uri=True, timeout=0)) as db:
+            row = db.execute(f"SELECT target FROM {STAGE_TABLE} WHERE target=? LIMIT 1", (out.name,)).fetchone()
+            return bool(row)
+    except (OSError, sqlite3.Error):
+        return False
+
+
 def build(src, out, bounds, workers, label, finalize, legacy):
     mapping, keys = plan(cells(src), bounds, legacy)
     copernicus = [p for p in mapping.values() if COP_NAME.fullmatch(p.stem)]
@@ -425,35 +453,63 @@ def build(src, out, bounds, workers, label, finalize, legacy):
         inputs.append((str(path.resolve()), path.stat().st_size, digest))
     token = hashlib.sha256(repr((inputs, bounds, legacy, source)).encode()).hexdigest()[:16]
     out.parent.mkdir(parents=True, exist_ok=True)
-    stage = out.with_name(f'{out.name}.{token}.building')
-    t0 = time.time()
-    with closing(sqlite3.connect(stage)) as db:
-        tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        if legacy and out.exists() and not tables:
-            resume_usgs(out, db)
-        # A failed Windows replace can leave an already compacted stage.
-        if not (finalize and tables == {'tile', 'meta'}):
-            build_tiles(db, mapping, keys, clip, workers, source)
-            if clip:
-                db.execute("INSERT OR REPLACE INTO meta VALUES ('bbox', ?)", (','.join(map(str, bounds)),))
-                db.commit()
-            if finalize:
-                db.execute('DROP TABLE done')
-                db.commit()
-        if finalize and db.execute('PRAGMA freelist_count').fetchone()[0]:
-            db.execute('VACUUM')
-        verify(db, source)
-        count, = db.execute('SELECT count(*) FROM tile').fetchone()
-    # Do not let SQLite replay another database's journal on the new file.
-    if has_journal(out):
-        raise ValueError('close the existing terrain database and checkpoint its journal first')
-    os.replace(stage, out)  # same directory, old output remains in place on failure
-    for stale in out.parent.glob(f'{out.name}.*.building'):
+    lock = out.with_name(f'{out.name}.lock')
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError as exc:
+        raise ValueError(f'another build is active for {out} (remove stale {lock.name} only if no build is running)') from exc
+    try:
+        with os.fdopen(fd, 'w', encoding='ascii') as handle:
+            handle.write(f'{os.getpid()}\n')
+        stage = out.with_name(f'{out.name}.{token}.building')
+        t0 = time.time()
+        with closing(sqlite3.connect(stage)) as db:
+            tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if tables and STAGE_TABLE not in tables and not (tables <= {'tile', 'meta', 'done'}):
+                raise ValueError(f'refusing to use unrelated file as stage: {stage}')
+            mark_stage(db, out.name)
+            data_tables = tables - {STAGE_TABLE}
+            if legacy and out.exists() and not data_tables:
+                resume_usgs(out, db)
+            # A failed Windows replace can leave an already compacted stage.
+            if not (finalize and data_tables == {'tile', 'meta'}):
+                build_tiles(db, mapping, keys, clip, workers, source)
+                if clip:
+                    db.execute("INSERT OR REPLACE INTO meta VALUES ('bbox', ?)", (','.join(map(str, bounds)),))
+                    db.commit()
+                if finalize:
+                    db.execute('DROP TABLE done')
+                    db.commit()
+            db.execute(f'DROP TABLE IF EXISTS {STAGE_TABLE}')
+            db.commit()
+            if finalize and db.execute('PRAGMA freelist_count').fetchone()[0]:
+                db.execute('VACUUM')
+            verify(db, source)
+            count, = db.execute('SELECT count(*) FROM tile').fetchone()
+        # Do not let SQLite replay another database's journal on the new file.
+        if has_journal(out):
+            with closing(sqlite3.connect(stage)) as db:
+                mark_stage(db, out.name)
+            raise ValueError('close the existing terrain database and checkpoint its journal first')
         try:
-            stale.unlink()
+            os.replace(stage, out)  # same directory, old output remains in place on failure
+        except BaseException:
+            if stage.exists():
+                with closing(sqlite3.connect(stage)) as db:
+                    mark_stage(db, out.name)
+            raise
+        for stale in out.parent.glob(f'{out.name}.*.building'):
+            if is_owned_stage(stale, out):
+                try:
+                    stale.unlink()
+                except OSError:
+                    pass
+        print(f'done: {len(keys)} supertiles, {count:,} tiles in {time.time() - t0:.1f}s', flush=True)
+    finally:
+        try:
+            lock.unlink()
         except OSError:
             pass
-    print(f'done: {len(keys)} supertiles, {count:,} tiles in {time.time() - t0:.1f}s', flush=True)
 
 
 def main(argv=None):

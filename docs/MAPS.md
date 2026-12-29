@@ -246,6 +246,9 @@ only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
 
+For new local pilots, [shared pilot helpers](PILOT-HELPERS.md) cover pinned inputs, polygon clipping,
+SQLite checks and safe preview rebuilds. Existing builders are unchanged.
+
 ## Checking a map change
 
 - A change to a layer in `web/map.js` is a change you can see: include screenshots in light and dark mode.

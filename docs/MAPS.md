@@ -193,6 +193,9 @@ The design discussion is in #23, #25, #31 and #95.
 
 ## Building the place finder for a region outside the US
 
+The [Hungary pilot](PILOT-HU-PLACES.md) uses `tools/build_pilot_hu.py` to clip named places and help
+points to Hungary and count them once per county or capital. It builds a local preview and a map ZIP.
+
 `tools/build_places_region.py` builds the two files the app already reads — `places.sqlite` (`place` +
 `place_fts`) and the `poi` table of `national.sqlite` — from one OpenStreetMap extract, so a region does not
 need a federal gazetteer of its own. Each region writes into its own directory

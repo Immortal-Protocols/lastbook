@@ -223,14 +223,23 @@ NOTES = [
 
 
 def databases(data, reader):
-    from tools.build_places_region import open_dbs
+    from tools.build_map import MAP_SCHEMA
+    from tools.build_places_region import open_dbs, unique
 
-    places, national = open_dbs(data / 'derived/geo', False, 'Estonia')
+    geo = data / 'derived/geo'
+    if any(geo.iterdir()):
+        raise ValueError('Expected an empty pilot staging directory')
+    places, national = open_dbs(geo, False, 'Estonia')
     with closing(places), closing(national):
         places.executemany('INSERT INTO place(name,kind,detail,lat,lon,rank,source) VALUES (?,?,?,?,?,?,?)',
                            reader.places)
         places.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
         places.execute("INSERT INTO place_fts(place_fts,rank) VALUES ('integrity-check',1)")
+        # server.places ranks exact matches using feat_idx JOIN feat even in a POI-only
+        # preview. Initialize the standard empty map before loading any points. MAP_SCHEMA
+        # recreates poi, so restore the region builder's uniqueness constraint too.
+        national.executescript(MAP_SCHEMA)
+        unique(national, 'poi', 'cls,name,lon,lat')
         national.executemany('INSERT INTO poi(cls,name,lon,lat) VALUES (?,?,?,?)', reader.pois)
         for db in (places, national):
             db.executemany('INSERT OR REPLACE INTO build_meta VALUES (?,?)',
@@ -318,6 +327,11 @@ def validate(folder, audit=None):
                 raise ValueError(f'Invalid pilot database: {rel}')
             if table == 'place' and not db.execute("SELECT 1 FROM place_fts WHERE place_fts MATCH 'Tallinn'").fetchone():
                 raise ValueError('Missing Tallinn in place_fts')
+            # The first pilot predates the empty ranking tables and can still be upgraded.
+            if table == 'poi' and 'features' in audit:
+                counts = db.execute('SELECT (SELECT count(*) FROM feat), (SELECT count(*) FROM feat_idx)').fetchone()
+                if counts != (0, 0) or audit['features'] != 0:
+                    raise ValueError('The pilot must contain no map features')
     record = entry(folder)
     if json.loads((folder / 'pilot.json').read_bytes()) != record:
         raise ValueError('Local ZIP entry mismatch')
@@ -359,6 +373,7 @@ def build(pbf, counties, out):
     verify(counties, COUNTIES)
     reader = extract(pbf)
     audit = clip(reader, read_counties(counties))
+    audit['features'] = 0
     # Claim an empty directory only after the long read. Never reuse an interrupted stage.
     stage.mkdir()
     try:

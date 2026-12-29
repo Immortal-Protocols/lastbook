@@ -238,8 +238,8 @@ python3 tools/build_places_region.py oceania.osm.pbf --region 'New South Wales' 
   and drinking-water taps no longer need a name to be useful. Running the same region again adds no
   duplicates.
 - **[Estonia pilot](PILOT-EE-PLACES.md).** `tools/build_pilot_ee.py` clips named places and help points
-  from a pinned OSM extract to the boundaries of all 15 counties. The local preview has no street tiles or
-  address index. See the pilot notes for search limitations with a POI-only national database.
+  from a pinned OSM extract to the boundaries of all 15 counties. Empty `feat` and `feat_idx` tables
+  let the finder rank exact matches alongside the help points. There are no street tiles or addresses.
 
 `tools/test_build_places_region.py` checks the schema, the rank order, the `place_fts` prefix query in English
 and Chinese, the shelter filter, the meaning of the water and ambulance tags, nodes and polygons, unnamed

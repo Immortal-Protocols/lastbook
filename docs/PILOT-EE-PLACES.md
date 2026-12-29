@@ -7,7 +7,7 @@ locally. The pilot has no listing in Setup and cannot pass the full country publ
 
 ## Reproduce the build
 
-Use Python 3.11 or later with SQLite FTS5 and the same build dependency as
+Use Python 3.11 or later with SQLite FTS5 and R-tree support and the same build dependency as
 [`build_places_region.py`](../tools/build_places_region.py). The measurements below used Python
 3.13.13, SQLite 3.50.4 and `osmium==4.4.0` on Windows. The builder reads two local files and makes
 no network requests. Keep both snapshots. The Geofabrik download rotates and MaRu replaces its ZIP.
@@ -71,12 +71,12 @@ County shares its name. Tallinn has two city records at different coordinates.
 | File in `build/` | Bytes | SHA-256 |
 |---|---:|---|
 | `data/derived/geo/places.sqlite` | 1,777,664 | `6b714da6f0210af7719d4d033960e70a16fabcf17e2e101d826b5ed67e962a4e` |
-| `data/derived/geo/national.sqlite` | 552,960 | `ad0d5bc9e2159ce4cf673970f40d4a8a21080caa3fcb898654340ddb383b35e9` |
-| `data/map-set.json` | 6,924 | `2f5f86d607bcbcd485e40ee91fd2e19391e3070ec4f9876bd3a31d880cac3153` |
-| `Lastbook-Pilot-EE.zip` | 713,017 | `fcafbe9d3aa04435a3ce2a8b195e50d5dec13e2353947c12ff656676c73e6fcf` |
+| `data/derived/geo/national.sqlite` | 577,536 | `ae3c922c8c2a5a091239069943779845033259ea0a26b821d1361c2d06eaa48d` |
+| `data/map-set.json` | 6,943 | `09c230b61b596d4125d96b051eb62c8f63198d4017b84689762f080f892a7b0d` |
+| `Lastbook-Pilot-EE.zip` | 713,479 | `b755a128c84c649690fa5f2fc1da88d2bb5d342d93f5111f9e47aaa3eeb68c30` |
 
-The first build took 209.66 seconds. A 148.69-second rebuild reproduced all six files byte for byte.
-The databases total 2,330,624 bytes. Setup unpacked 2,337,548 bytes including the receipt.
+The nationwide build took 295.92 seconds. A 220.22-second rebuild reproduced all six files byte for byte.
+The databases total 2,355,200 bytes. Setup unpacked 2,362,143 bytes including the receipt.
 Both databases passed `PRAGMA integrity_check`. The empty preview library and the local
 `pilot.json` entry (`eu-ee`, `available: false`) stay outside the ZIP.
 
@@ -102,23 +102,24 @@ base geometry. Counts describe OSM records and give no assurance of completeness
 The shared FTS5 index folds diacritics. The pilot also keeps distinct `name:ru`, `name:sv` and
 `name:vro` translations in the searchable detail alongside the shared reader's first translation.
 
+When ranking exact matches below town rank, [the server](../server.py) looks up nearby map
+features. The builder uses the [standard map schema](../tools/build_map.py) in `national.sqlite`
+and leaves `feat` and its R-tree `feat_idx` empty. That lookup returns no matching feature and
+the server applies its default ranking. Only the help points carry map data. The builder checks
+that neither feature table contains rows before publishing the local preview.
+
 | Loopback queries with both databases present | Observed result |
 |---|---|
 | Tallinn, Tartu, Narva, Pärnu / Parnu, Võru / Voru, Põlva / Polva, Jõhvi / Johvi, Püssi / Pussi, Türi / Turi | The expected city or town appeared first. |
 | Нарва, Таллин, Dirslätt / Dirslatt, Ormsö / Ormso, Võro, Tarto | Found Narva, Tallinn, Aulepa, Vormsi, Võru and Tartu respectively. `Voro` ranked Voropi above Võru. |
-| Kärdla / Kardla, Kuressaare | Kärdla worked. Kardla and Kuressaare returned HTTP 500. Both queries also match hamlets. The prefix `Kuressaa` found the town first. |
-| Saaremaa, Hiiumaa, Muhu, Vormsi, Ruhnu, Kihnu, Piirissaar, Vaindloo, Nootamaa | Exact queries returned HTTP 500. Prefixes such as `Hiium` and `Vorms` worked. |
-| Förby / Forby, Garaaži / Garaazi, Dolgaja Luža / Dolgaja Luza, Mõisaküla / Moisakula | Exact spellings returned HTTP 500. The ASCII queries found the intended rows. |
+| Kärdla / Kardla, Kuressaare | Kärdla and Kuressaare returned the towns first. `Kardla` placed Kärdla third behind two exact spellings. |
+| Saaremaa, Hiiumaa, Muhu, Vormsi, Ruhnu, Kihnu, Piirissaar, Vaindloo, Nootamaa | All exact queries returned results. Saaremaa ranked the hamlet above the island. Ruhnu returned the hamlet alone because the server groups nearby same-name results. Both Ruhnu rows remain in the index. |
+| Förby / Forby, Garaaži / Garaazi, Dolgaja Luža / Dolgaja Luza, Mõisaküla / Moisakula | Both spellings found the intended rows. |
 | Š / S | The prefixes returned matching names starting with S. No retained name or detail contains š. The offline fixture tests an actual š in a name. |
 
-For some exact matches below town rank, [the server](../server.py) consults `feat_idx` and `feat`
-to order results. This pilot's national database contains only POIs and build metadata. The
-place index itself contains the missing results. Of 61 place queries, 15 returned HTTP 500 with
-both databases. All 61 returned results with the finder alone. That still leaves ranking issues.
-`Kardla` placed Kärdla third behind two exact spellings, and the server collapsed the island and
-hamlet at Ruhnu to one hamlet result. To check the finder independently, copy only
-`derived/geo/places.sqlite` and the empty `library-data/catalog.json` into a fresh preview with
-the same relative paths. This leaves help points out of that preview.
+All 61 loopback searches returned HTTP 200 with results and matched the finder-only control.
+The earlier pilot lacked the two ranking tables and returned HTTP 500 on 15 of those queries.
+The other 46 responses were unchanged.
 
 ## Safe rebuilds
 

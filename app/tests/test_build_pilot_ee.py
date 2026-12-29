@@ -8,6 +8,7 @@ import sqlite3
 import stat
 import struct
 import tempfile
+import threading
 import unittest
 from unittest import mock
 import zipfile
@@ -96,6 +97,8 @@ def fixture(osm, counties):
     for name, (kind, code) in ee.CHECKS.items():
         extra = {'name:zh': '纳尔瓦', 'name:ru': 'Нарва'} if name == 'Narva' else {}
         node(*centers[code], place=kind, name=name, **extra)
+    node(*centers['84'], place='hamlet', name='Kuressaare')
+    node(*centers['79'], place='hamlet', name='Kardla')
     node(*centers['87'], place='village', name='Sänna', **{'name:vro': 'Sännä'})
     node(*centers['56'], place='village', name='Aulepa', **{'name:sv': 'Dirslätt'})
     node(*centers['71'], place='hamlet', name='Šokolaadižürii')
@@ -144,6 +147,7 @@ class Pilot(unittest.TestCase):
         self.assertIn('347,956', str(info['notes']))
         self.assertIn('not official Rescue Board', str(info['notes']))
         audit = info['coverage']
+        self.assertEqual(audit['features'], 0)
         self.assertEqual(len(audit['counties']), 15)
         self.assertEqual(audit['checks']['Kuressaare']['kind'], 'town')
         self.assertEqual(audit['places']['outside_counties'], 1)
@@ -154,7 +158,9 @@ class Pilot(unittest.TestCase):
         with closing(sqlite3.connect(data / ee.DATABASES[1])) as db:
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchall(), [('ok',)])
             self.assertEqual(db.execute('SELECT cls,count(*) FROM poi GROUP BY cls').fetchall(), [('pharmacy', 15)])
-            self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='feat'").fetchall())
+            for table in ('feat', 'feat_idx'):
+                self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone(), (0,))
+            self.assertIn('poi_key', [row[1] for row in db.execute('PRAGMA index_list(poi)')])
         with closing(sqlite3.connect(data / ee.DATABASES[0])) as db:
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchall(), [('ok',)])
             self.assertFalse(db.execute("SELECT 1 FROM place WHERE name='Outside'").fetchall())
@@ -167,6 +173,21 @@ class Pilot(unittest.TestCase):
                     self.assertIn((name,), rows, term)
         self.build()
         self.assertEqual(ee.snapshot(self.live), self.before)
+
+    def test_server_ranks_exact_matches_with_poi_only_national_database(self):
+        import server
+
+        data = self.live / 'data'
+        # Isolate the server's cached connection and close it before Windows removes the fixture.
+        with mock.patch.multiple(server, HERE=data, PLACEDB=data / ee.DATABASES[0],
+                                 WATERDB=data / 'no-water.sqlite', _tls=threading.local(), _pack={}):
+            with closing(server.national_mapdb()) as national:
+                self.assertIsNotNone(national)
+                for query, name, kind in [('Muhu', 'Muhu', 'island'), ('Kuressaare', 'Kuressaare', 'town'),
+                                          ('Kardla', 'Kärdla', 'town'), ('Mööda', 'Mööda', 'hamlet')]:
+                    with self.subTest(query=query):
+                        hits = server.places(query, near=(58.5, 23))
+                        self.assertIn((name, kind), [(hit['name'], hit['kind']) for hit in hits])
 
     def test_database_zip_and_swap_failures(self):
         rename = Path.rename

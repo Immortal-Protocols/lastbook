@@ -1,7 +1,9 @@
 # A shared base for detailed maps outside the US
 
-**This is a proposal for discussion. All country screening results are provisional.** Check the sources,
-licences and a build for each country before publishing it. No code reads
+**This shared spec is planning-only, and all per-country and per-source checks are provisional.**
+Before building any country map, acquire inputs explicitly, verify each source’s release and licence,
+retain exact dated snapshots (URL, cutoff/edition, byte count, SHA-256 and required notices), and run
+every actual build and search offline. No code reads
 [regions-global-overrides-proposed.json](regions-global-overrides-proposed.json). Nothing here ships or
 changes the app, engine, builders or publication list.
 
@@ -18,10 +20,12 @@ For example, Malaysia still needs a clip even if its postcode directory is never
 
 ## Shared global base, layer by layer
 
-The **28 December 2026** screen compared catalogues, extract outlines and tile lists. The JSON gives the
-URLs and SHA-256 values of the main index responses. Those date the evidence only. For each build, keep
-the exact input URL, edition or data cutoff, download date, file hash, terms, credit and changes with the
-map. Make the notices readable offline and keep them with copies.
+The **28 December 2026** screen compared catalogues, extract outlines and tile lists; all per-country
+and per-source results remain provisional. The JSON gives the URLs and SHA-256 values of the main index
+responses. Those date the screening evidence only. Before building, acquire each input explicitly and
+retain the exact dated snapshot with its URL, edition or data cutoff, download date, byte count,
+SHA-256, terms, credit and changes. Keep every build and search offline, make the notices readable
+offline and keep them with copies.
 
 ### Roads, buildings, 2D water, help points and places
 
@@ -102,11 +106,13 @@ subdivision. Record the year represented as well as the release date. A catalogu
 about the shape of an island or a hole in the polygon.
 
 - **[OCHA COD-AB via HDX](https://data.humdata.org/api/3/action/package_search?q=name:cod-ab-*&rows=1000).**
-  The 28 December catalogue listed an exact `cod-ab-<ISO3>` package with vectors for 135 of 136.
-  `VA` was the exception. [HDX’s CC BY-IGO label](https://centre.humdata.org/ufaqs/data-licenses/) refers to
-  [CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/). Check the resource and original
-  provider’s terms. Copy the supplied credit with OCHA, the named providers, title, edition, resource
-  URL, licence link and changes. There is no single provider credit for all 135.
+  The 28 December catalogue returned `cod-ab-<ISO3>` package-search matches for 135 of 136 (`VA` was the
+  exception). Treat these as **catalogue matches requiring a per-resource and original-provider licence
+  check**, not a single reusable layer licence. [HDX’s CC BY-IGO label](https://centre.humdata.org/ufaqs/data-licenses/)
+  refers to [CC BY 3.0 IGO](https://creativecommons.org/licenses/by/3.0/igo/), which requires clear
+  credit (OCHA, the named providers, title, edition, resource URL, licence link, retained notices and
+  changes) and **no suggestion of endorsement**. Verify the actual resource and original provider’s
+  terms before reuse; there is no single provider credit or blanket clearance for all 135.
 - **[geoBoundaries gbOpen](https://www.geoboundaries.org/api/current/gbOpen/ALL/ALL/).**
   The same day’s snapshot listed ADM0 for all 136, ADM1 for 135 and ADM2 for 117. `VA` had ADM0 only.
   Include “geoBoundaries — https://www.geoboundaries.org/” in the credits, plus each source’s required notices.
@@ -136,18 +142,23 @@ record changes and carry the publisher’s map credit.
 ### Optional extra buildings
 
 First measure omissions and duplicates against OSM. Retain the source ID for each added footprint.
-A footprint alone supplies neither an entrance nor an address.
+A footprint alone supplies neither an entrance nor an address. Keep Microsoft’s direct dataset release
+and Overture’s compiled Buildings theme clearly separate; do not mix their terms or credits, and
+verify the individual inputs, licences and required credits (on a retained dated snapshot) for whichever
+source is selected before building.
 
-- [Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints),
-  direct release of 12 November 2026, removes buildings smaller than 10 m².
-  [CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/) §2.1 requires the agreement text with
-  redistributed data, including modifications. Suggested credit, with no fixed wording required,
-  is “Microsoft Global ML Building Footprints, 2026-11-12”.
-- [Overture Maps 2026-12-16.0](https://docs.overturemaps.org/blog/2026/12/16/release-notes/) is a separate
-  route. Its [Buildings credits](https://docs.overturemaps.org/attribution/#buildings) list ODbL for the
-  theme and for Microsoft’s input there. Start with “© OpenStreetMap contributors, Overture Maps Foundation”
-  and add the applicable source notices. Verify the release, layer and each input licence before use.
-  Neither supplement was tested in a country build here.
+- **[Microsoft Global ML Building Footprints](https://github.com/microsoft/GlobalMLBuildingFootprints)
+  (direct release, 12 November 2026):** removes buildings smaller than 10 m². Microsoft’s direct
+  dataset documentation specifies [CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/), whose §2.1
+  requires the agreement text with redistributed data, including modifications. Suggested credit, with
+  no fixed wording required, is “Microsoft Global ML Building Footprints, 2026-11-12”.
+- **[Overture Maps compiled Buildings theme](https://docs.overturemaps.org/blog/2026/12/16/release-notes/)
+  (`2026-12-16.0`):** a separate compiled distribution that combines OSM, Microsoft and other sources.
+  Its [Buildings attribution page](https://docs.overturemaps.org/attribution/#buildings) lists ODbL 1.0
+  for the compiled theme and for Microsoft’s input as redistributed there. Start with
+  “© OpenStreetMap contributors, Overture Maps Foundation” and verify each individual upstream input,
+  licence and required credit for the chosen release and region before use. Neither supplement was
+  tested in a country build here.
 
 ## Clipping, territories and IDs
 
@@ -365,8 +376,11 @@ They count positive intersections and compare area in longitude and latitude aga
 A raster footprint below 99.999% triggered review. Generalisation, latitude and small islands affect
 those figures. They cannot establish pixel coverage or settle a boundary.
 
-**No full country map was built for this proposal.** Before publishing, reproduce the cut on pinned
-inputs, inspect border and island samples, run the search cases offline and compare feature counts by
-layer and district. Check SQLite integrity, installed size, credits and gaps on an installed copy.
-If a layer fails, describe the gap and leave it out. Keep the map off the publication list until it
-meets the [detailed coverage checks](../packaging/state_maps.py) and the user can see what is included.
+**This shared spec is planning-only; no full country map was built for this proposal.** Every actual
+build and search remains offline after explicit source acquisition. Before publishing, retain exact
+dated snapshots of all pinned inputs, verify per-country and per-source licences afresh, reproduce the
+cut on those snapshots, inspect border and island samples, run the search cases offline and compare
+feature counts by layer and district. Check SQLite integrity, installed size, credits and gaps on an
+installed copy. If a layer fails, describe the gap and leave it out. Keep the map off the publication
+list until it meets the [detailed coverage checks](../packaging/state_maps.py) and the user can see
+what is included.

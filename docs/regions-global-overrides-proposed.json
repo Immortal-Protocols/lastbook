@@ -1,8 +1,9 @@
 {
   "status": "proposal",
+  "planning_only": true,
   "provisional": true,
   "checked": "2026-12-28",
-  "about": "Shared inputs for offline detailed maps, for discussion in REGIONS-GLOBAL-BASE.md. No code reads this file. Check each source, licence, territory and trial build before publication.",
+  "about": "Planning-only proposal for discussion in REGIONS-GLOBAL-BASE.md. No code reads this file. All per-country and per-source checks are provisional; retain exact dated snapshots before building, and run every actual build and search offline after explicit source acquisition.",
   "inventory": {
     "checked": "2026-12-29",
     "main": "54e22a3ee454fd1fd9adfc22d3e42e76ef535609",
@@ -67,17 +68,19 @@
       "url": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
       "distribution": "https://portal.opentopography.org/datasetMetadata?otCollectionID=OT.032021.4326.1",
       "datum": "WGS 84 horizontal, EGM2008 heights in metres (EPSG:3855). Surface model.",
-      "use": "Use one release and datum. Validate land pixels and seams before encoding. Withhold unresolved terrain. Never replace missing land with sea level."
+      "use": "Use one release and datum. Retain exact dated snapshots, validate land pixels and seams before encoding. Withhold unresolved terrain. Never replace missing land with sea level."
     },
     "administrative_boundaries": {
       "cod_ab": {
         "source": "OCHA COD-AB via HDX",
         "version": "2026-12-28 package search",
+        "screening_kind": "catalogue_matches",
         "catalogue": {
           "url": "https://data.humdata.org/api/3/action/package_search?q=name:cod-ab-*&rows=1000",
           "sha256": "7cfe7138486759d57a9376ceb93968e801513f33f97f344893c819d26a2dd754"
         },
-        "licence": "CC-BY-IGO",
+        "licence": "cod-ab-per-resource",
+        "licence_note": "Catalogue matches only, not a single reusable layer licence. Perform a per-resource and original-provider licence check before reuse.",
         "missing_in_screen": ["VA"],
         "matched": 135
       },
@@ -93,7 +96,7 @@
         "guidance": "https://www.geoboundaries.org/api",
         "matched": {"ADM0": 136, "ADM1": 135, "ADM2": 117}
       },
-      "use": "Pin the actual resource, publisher, administrative level, year represented, revision and licence evidence. Check onward terms and the boundary policy before clipping."
+      "use": "Provisional catalogue matches only. Retain the exact dated snapshot of the actual resource, publisher, administrative level, year represented, revision and verified per-resource/provider licence evidence. Check onward terms and the boundary policy before clipping."
     },
     "land_cover": {
       "source": "ESA WorldCover",
@@ -111,20 +114,23 @@
     },
     "optional_buildings": {
       "microsoft": {
-        "source": "Microsoft Global ML Building Footprints",
+        "source": "Microsoft Global ML Building Footprints (direct release)",
+        "distribution": "direct Microsoft release, distinct from Overture's compiled Buildings theme",
         "version": "2026-11-12",
         "url": "https://github.com/microsoft/GlobalMLBuildingFootprints",
         "licence": "CDLA-Permissive-2.0"
       },
       "overture": {
-        "source": "Overture Maps Buildings",
+        "source": "Overture Maps compiled Buildings theme",
+        "distribution": "compiled theme combining OSM, Microsoft and other sources; distinct from Microsoft's direct CDLA-Permissive-2.0 release",
         "version": "2026-12-16.0",
         "url": "https://docs.overturemaps.org/blog/2026/12/16/release-notes/",
         "credits": "https://docs.overturemaps.org/attribution/#buildings",
         "licence": "ODbL-1.0",
-        "example_credit": "© OpenStreetMap contributors, Overture Maps Foundation"
+        "example_credit": "© OpenStreetMap contributors, Overture Maps Foundation",
+        "input_check": "Verify individual upstream inputs, licences and required credits for the chosen release and region before reuse."
       },
-      "use": "Check release, theme, source rights and credits before use. Compare to OSM, preserve source IDs and remove duplicates. No address inference."
+      "use": "Keep Microsoft's direct release (CDLA-Permissive-2.0) clearly separate from Overture's compiled Buildings theme (ODbL-1.0). Retain exact dated snapshots and verify individual inputs, licences and credits for any selected source before building. Compare to OSM, preserve source IDs and remove duplicates. No address inference."
     }
   },
   "licences": {
@@ -142,11 +148,12 @@
       "liability": "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30",
       "conditions": "Article 6. Include the applicable credit and liability notice, pass the obligations on and imply no endorsement."
     },
-    "CC-BY-IGO": {
-      "name": "CC BY 3.0 IGO",
+    "cod-ab-per-resource": {
+      "scope": "catalogue-matches-only (not a single reusable layer licence)",
+      "common_catalogue_label": "HDX CC BY-IGO (CC BY 3.0 IGO)",
       "url": "https://creativecommons.org/licenses/by/3.0/igo/",
       "hdx": "https://centre.humdata.org/ufaqs/data-licenses/",
-      "conditions": "Catalogue label only. Credit OCHA and named providers, title, version, resource and licence URLs, retained notices and changes. Check each resource."
+      "conditions": "Catalogue matches require a per-resource and original-provider licence check before reuse. Where CC BY 3.0 IGO applies, give clear credit to OCHA and named providers (title, edition, resource and licence URLs, retained notices and changes) and make no suggestion of endorsement."
     },
     "gbOpen-per-layer": {
       "url": "https://www.geoboundaries.org/",
@@ -160,8 +167,9 @@
     },
     "CDLA-Permissive-2.0": {
       "url": "https://cdla.dev/permissive-2-0/",
+      "applies_to": "Microsoft Global ML Building Footprints direct release (distinct from Overture's compiled Buildings theme under ODbL-1.0)",
       "suggested_credit": "Microsoft Global ML Building Footprints, 2026-11-12",
-      "conditions": "Include agreement text with redistributed data, including modifications. No fixed credit."
+      "conditions": "Include agreement text with redistributed data, including modifications. No fixed credit; verify the selected release documentation and snapshot before building."
     }
   },
   "namespace": "Keep country and subdivision explicit. Preserve legacy US and mapped eu-xx keys. Never infer country from a bare pair of letters.",
@@ -311,7 +319,7 @@
     "openaddresses": "https://github.com/openaddresses/openaddresses/tree/6a208ce515a6f372fb466a9376c08dba7be10d5a/sources",
     "openaddresses_unresolved": ["BY", "CN", "EG", "JM", "KW", "KZ", "MC", "QA", "SA", "TT"]
   },
-  "reading_rows": "The 136 primary results split between country_overrides and the 20 primary local candidates. Shared checks apply to both. Empty checks mean no extra audit flag. The other ISO entries are separate.",
+  "reading_rows": "All per-country and per-source checks in this file are provisional screening notes for a planning-only spec. Retain exact dated snapshots and verify licences before building, and run every actual build and search offline after explicit source acquisition. The 136 primary results split between country_overrides and the 20 primary local candidates. Shared checks apply to both. Empty checks mean no extra audit flag. The other ISO entries are separate.",
   "separated_local_candidates": [
     {"code": "LU", "extract": "luxembourg", "map_id": "eu-lu", "checks": [], "scope": "primary",
       "source": "BD-Adresses",

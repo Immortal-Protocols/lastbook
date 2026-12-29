@@ -22,8 +22,9 @@ requests, and adds a few read-only endpoints:
 
 Nothing in library-data is written. Caches go to derived/cache.
 """
-import argparse, functools, html, io, ipaddress, json, math, os, re, sqlite3, struct, sys, threading, time, traceback, urllib.parse, zlib
+import argparse, functools, html, io, ipaddress, json, math, os, re, sqlite3, struct, sys, threading, time, traceback, unicodedata, urllib.parse, zlib
 from array import array
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 
 if __name__ == '__main__':  # --data must be known before the paths below are worked out
@@ -429,9 +430,98 @@ def find(q, kind='all', limit=30):
     return {'q': q, 'mode': mode, 'expanded': expanded, 'results': results}
 
 
+def _hangul_type(c):
+    if '\u1100' <= c <= '\u115f' or '\ua960' <= c <= '\ua97c':
+        return 'L'
+    if '\u1160' <= c <= '\u11a7' or '\ud7b0' <= c <= '\ud7c6':
+        return 'V'
+    if '\u11a8' <= c <= '\u11ff' or '\ud7cb' <= c <= '\ud7fb':
+        return 'T'
+    if '\uac00' <= c <= '\ud7a3':
+        return 'LV' if (ord(c) - 0xac00) % 28 == 0 else 'LVT'
+
+
+_HANGUL_NEXT = {'L': ('L', 'V', 'LV', 'LVT'), 'LV': ('V', 'T'), 'V': ('V', 'T'), 'LVT': ('T',), 'T': ('T',)}
+
+
+def _grapheme_ends(text):
+    """Cluster ends for search highlights. Keep offsets in the original spelling, including decomposed text."""
+    i = 0
+    while i < len(text):
+        base = text[i]
+        i += 1
+        if '\U0001f1e6' <= base <= '\U0001f1ff':
+            if i < len(text) and '\U0001f1e6' <= text[i] <= '\U0001f1ff':
+                i += 1  # a pair of regional indicators forms one flag
+        elif '\u1100' <= base <= '\ud7fb':
+            syllable = _hangul_type(base)
+            while syllable and i < len(text):
+                following = _hangul_type(text[i])
+                if following not in _HANGUL_NEXT[syllable]:
+                    break
+                syllable = following
+                i += 1
+
+        linker = None
+        while i < len(text):
+            c = text[i]
+            category = unicodedata.category(c)
+            if unicodedata.combining(c) == 9 and c != '\u103a':  # virama/halant/coeng, not Myanmar asat
+                linker = unicodedata.name(c).split()[0]
+            elif c == '\u200c':  # ZWNJ stays with the base but prevents a conjunct
+                linker = None
+            elif (category.startswith('M') or c in '\u200d\u0e33\u0eb3' or
+                  '\U0001f3fb' <= c <= '\U0001f3ff' or '\U000e0020' <= c <= '\U000e007f'):
+                pass  # marks (including variation selectors), ZWJ, Thai/Lao AM, emoji modifiers and tags
+            elif linker and category.startswith('L') and unicodedata.name(c, '').startswith(linker + ' '):
+                linker = None
+            elif (text[i - 1] == '\u200d' and unicodedata.category(base) == 'So' and
+                  (category == 'So' or c in '\u2194\u2195')):
+                pass  # joined emoji, including the head-shaking arrows
+            else:
+                break
+            i += 1
+        yield i
+
+
 def clean_snip(s):
-    s = html.escape(re.sub(r'\s+', ' ', s or '')).replace('\u0001', '<mark>').replace('\u0002', '</mark>')
-    return s
+    """FTS5 marks tokens, which can end inside a grapheme. Only emit markup for balanced, nonempty pairs."""
+    chars, spans = [], []
+    depth = 0
+    for c in re.sub(r'\s+', ' ', s or ''):
+        if c == '\x01':
+            if not depth:
+                start = len(chars)
+            depth += 1
+        elif c == '\x02':
+            if depth:
+                depth -= 1
+                if not depth and start < len(chars):
+                    spans.append((start, len(chars)))
+        elif c != ' ' or not chars or chars[-1] != ' ':
+            chars.append(c)
+    text = ''.join(chars)
+    if not spans:
+        return html.escape(text)
+
+    # Whitespace (including CRLF) is already collapsed, so every ASCII offset is a boundary.
+    bounds = None if text.isascii() else [0, *_grapheme_ends(text)]
+    merged = []
+    for start, end in spans:
+        if bounds:
+            start = bounds[bisect_right(bounds, start) - 1]
+            end = bounds[bisect_left(bounds, end)]
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], end)
+        else:
+            merged.append((start, end))
+
+    parts, pos = [], 0
+    for start, end in merged:
+        parts.extend((html.escape(text[pos:start]), '<mark>', html.escape(text[start:end]), '</mark>'))
+        pos = end
+    parts.append(html.escape(text[pos:]))
+    return ''.join(parts)
 
 
 # ------------------------------------------------------------------ shelves ----

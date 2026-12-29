@@ -83,7 +83,7 @@ def open_national(path, descriptor=None):
     try:
         _check(db.execute('PRAGMA application_id').fetchone() == (0,), 'unknown or untrusted format')
         # A compact file with a cleared header must not masquerade as an original.
-        conflict = db.execute("SELECT 1 FROM sqlite_schema WHERE lower(name) IN ('boxes','page','styles','rankplace') "
+        conflict = db.execute("SELECT 1 FROM sqlite_master WHERE lower(name) IN ('boxes','page','styles','rankplace') "
                               "OR (type='view' AND lower(name) IN ('feat','feat_idx')) LIMIT 1").fetchone()
         _check(not conflict, 'conflicting format markers')
         return db
@@ -112,7 +112,7 @@ def _schema(db, descriptor):
         "CREATE VIEW feat AS SELECT id,'place' AS layer,cls,name FROM rankplace",
         'CREATE VIEW feat_idx AS SELECT id,minx,miny,minz FROM rankplace',
     }
-    for sql, in db.execute("SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND "
+    for sql, in db.execute("SELECT sql FROM sqlite_master WHERE sql IS NOT NULL AND "
                            "name NOT IN ('boxes_node','boxes_parent','boxes_rowid')"):
         _check(sql in expected, 'unexpected schema')
         expected.remove(sql)

@@ -875,16 +875,18 @@ def data_version():
 
 
 def map_tile(z, x, y):
-    national_mapdb()  # Reject unrecognized files even on a cache hit for an older library.
+    if NATIONAL_DESCRIPTOR is not None:
+        national_mapdb()  # Recheck the pinned file's identity even on a cache hit.
     version = data_version()
+    cache_key = (HERE, version)  # Scope the in-memory cache to the same library as the disk cache.
     if z > 9 or national_status().get('state') != 'complete':
-        return _map_tile(z, x, y, version)
+        return _map_tile(z, x, y, cache_key)
     # zoomed-out tiles cover huge areas and are slow to assemble: keep them on disk once the data has settled
     path = HERE / f'derived/geo/tilecache/{version}/{z}/{x}/{y}.json'
     try:
         return path.read_bytes()
     except OSError:
-        data = _map_tile(z, x, y, version)
+        data = _map_tile(z, x, y, cache_key)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(f'.{threading.get_ident()}.tmp')
@@ -912,13 +914,16 @@ def _map_tile(z, x, y, version):
     rows = db.execute('SELECT f.layer,f.cls,f.name,f.geom FROM feat_idx i JOIN feat f ON f.id=i.id '
                       'WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=? ORDER BY f.id',
                       (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)).fetchall()
-    national = national_mapdb()
-    if national is not None and z >= 11:
+    # A fully covered detail tile needs no national rows. Only build the
+    # coverage grid for libraries that have a national layer.
+    use_national = True
+    if z >= 11 and (NATIONAL_DESCRIPTOR is not None or (HERE / 'derived/geo/national.sqlite').exists()):
         c = SOCAL_CELL
         cells = socal_cells()
         if all(i * 100000 + j in cells for i in range(int((lon0 + 180) / c), int((lon1 + 180) / c) + 1)
                for j in range(int((lat0 + 90) / c), int((lat1 + 90) / c) + 1)):
-            national = None  # fully covered by the detailed SoCal map
+            use_national = False
+    national = national_mapdb() if use_national else None
     if isinstance(national, compact_national.Reader):
         bounds = (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)
         rows.extend((layer, cls, name, geom) for _, layer, cls, name, _, geom in national.rows(bounds))

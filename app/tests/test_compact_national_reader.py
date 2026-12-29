@@ -91,6 +91,24 @@ class NationalReader(unittest.TestCase):
         self.assertEqual(server.map_contents()['layers'], ['clinic'])
         self.assertFalse(hasattr(server._tls, 'national_map'))
 
+    def test_schema_lookups_use_sqlite_master(self):
+        connect = sqlite3.connect
+        statements = []
+
+        def traced(*args, **kwargs):
+            db = connect(*args, **kwargs)
+            db.set_trace_callback(statements.append)
+            return db
+
+        compact._verify.cache_clear()  # Exercise the compact schema check even after a previous open.
+        with patch.object(sqlite3, 'connect', traced):
+            for path, descriptor in ((self.original, None), (self.path, self.trusted)):
+                statements.clear()
+                with self.subTest(path=path), closing(compact.open_national(path, descriptor)):
+                    sql = '\n'.join(s for s in statements if not s.startswith('--')).lower()
+                    self.assertIn('from sqlite_master', sql)
+                    self.assertNotRegex(sql, r'\b(sqlite_schema|table_xinfo|returning|strict)\b')
+
     def test_legacy_reopens_after_failed_candidate(self):
         key = tile(12)
         with patch.multiple(server, HERE=self.legacy, NATIONAL_DESCRIPTOR=None):
@@ -125,6 +143,37 @@ class NationalReader(unittest.TestCase):
             self.close_server()
             with self.assertRaises(compact.NationalError):
                 server.map_tile(*key)
+
+    def test_disabled_reader_keeps_cached_base_tiles_with_incomplete_national_file(self):
+        base = self.root / 'base'
+        geo = base / 'derived/geo'
+        geo.mkdir(parents=True)
+        (geo / 'national-status.json').write_text('{"state":"complete"}')
+        path = geo / 'national.sqlite'
+        # Use the generated features as the detailed map, with no national layer.
+        with patch.multiple(server, HERE=base, NATIONAL_DESCRIPTOR=None, mapdb=lambda: self.old):
+            detail = server.map_tile(*tile(12))
+            overview = server.map_tile(*tile(8))
+            covered = tile(16, 10.27, 40.27)  # Inside one detailed cell around the generated town.
+            town = server.map_tile(*covered)
+            self.assertTrue(json.loads(detail)['layers'])
+            self.assertTrue(json.loads(overview)['layers'])
+            self.assertTrue(json.loads(town)['layers'])
+
+            with patch.object(server, 'national_mapdb', wraps=server.national_mapdb) as national:
+                self.assertEqual(server.map_tile(*tile(12)), detail)
+                path.write_bytes(self.good[:32])  # Incomplete SQLite header.
+                self.assertEqual(server.map_tile(*tile(12)), detail)
+                server._map_tile.cache_clear()  # Force the overview to come from disk.
+                self.assertEqual(server.map_tile(*tile(8)), overview)
+                server._socal['cells'] = None  # Recompute coverage for an uncached detail tile.
+                self.assertEqual(server.map_tile(*covered), town)
+                national.assert_not_called()
+
+            path.write_bytes(self.good)
+            with self.assertRaises(compact.NationalError):
+                server.map_tile(*tile(9))  # A miss must still reject unpinned ZR01.
+            self.assertFalse(hasattr(server._tls, 'national_map'))
 
     def test_support_query_interruption_closes_reader(self):
         for fetch in (list, lambda c: c.fetchone(), lambda c: c.fetchall()):

@@ -16,6 +16,13 @@ inventory for that exact file. The producer must have checked the spatial index
 against the source features and verified the support data. No inventory ships
 here. Never derive trust from the candidate, a neighboring receipt or its header.
 
+With the descriptor disabled, a tile cache hit or a tile fully covered by the
+detailed map needs no national database. A cache miss that needs national rows
+still checks the application ID and looks for conflicting markers in
+`sqlite_master`. An unpinned ZR01 file fails that check. With a descriptor,
+the digest is part of the tile version and the server checks the file identity
+before serving even a cached tile.
+
 Use a closed, immutable, self-contained file in storage protected from concurrent
 writers. On first use the reader checks the length and hashes the entire file in
 1 MiB chunks before parsing it with SQLite. It then verifies the schema, styles,
@@ -31,6 +38,39 @@ They cannot secure a directory against a writer who can race opens or forge meta
 | Handle | SQLite cache target 2 MiB, SQLite value/row limit 2 MiB + 1 KiB, no decoded page cache |
 | Page | 2 MiB compressed, 16 MiB inflated, 128 features, 1 MiB per geometry |
 | Tile | 4,096 candidate pages, 32 MiB compressed and inflated combined, 100,000 hits, 12 MiB returned geometry |
+
+## Verification at state scale
+
+The first compact open blocks the requesting thread. A process restart, a
+changed file or eviction from the single-entry cache requires both passes
+again. Later opens reuse the verified metadata and each tile checks only the
+compressed pages it selects.
+
+The original Texas database held 9,852,024 features in 2,728,189,952 bytes.
+The local ZR01 build used 743,817,216 bytes (709 MiB). Its 76,973 geometry
+pages need 2.35 MiB of SHA-256 digests. This fits both `MAX_FILE` (1 GiB)
+and `MAX_PAGES` (131,072). Check both limits for each region.
+
+On Windows x64 with Python 3.13.13 and SQLite 3.50.4, five fresh processes
+took **2.28 s median** (2.22–2.74 s) to open and verify Texas. The separate
+medians were 0.74 s for the file hash and 1.60 s for schema, index and
+page checks. Reopening in the same process took 0.51 ms median. Timings
+exclude tile queries and process startup. The OS file cache was warm.
+
+For slow storage, a 900 MB file at 50–100 MB/s would take **9–18 seconds**
+just to read for SHA-256. A second uncached pass over nearly as many bytes
+could bring the I/O alone to roughly 18–36 seconds. These are estimates in
+decimal MB. Seeks, CPU time and filesystem caching can change the total.
+
+Before any rollout, measure cold and repeated opens, first tiles and peak
+memory on a slow removable drive. A future installer could authenticate the
+region's descriptor, stream the whole-file hash while staging, then validate
+the schema and index and build the page digests before publishing the file.
+Store the verified metadata with the descriptor in protected storage bound to
+that immutable installation. On open, check the binding and file identity.
+Reverify or refuse on any mismatch. Keep checking each selected page before
+inflation. Multi-GiB files remain out of scope until the file, page-count
+and digest memory limits have been sized and tested together.
 
 ## ZR01 layout
 

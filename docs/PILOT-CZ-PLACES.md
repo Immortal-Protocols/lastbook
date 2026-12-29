@@ -130,8 +130,12 @@ empty library under `build.new`, then verifies integrity, searches, region assig
 It inspects the existing `build` before extraction and again before replacement. Unexpected entries,
 links, a changed library or changed database stop replacement. The previous directory moves to
 `build.old` and is restored if the second rename fails. A cleanup warning with `retained_old` and
-`cleanup_error` means the new build is live. Inspect any leftover `build.old` or `build.new` and move
-it aside before retrying.
+`cleanup_error` means the new `build` is live; verify `build` before moving `build.old` aside or
+removing it. If an interrupted swap leaves only `build.old` with no live `build`, the builder refuses
+and leaves `build.old` untouched because it may be the only intact previous result: inspect `build.old`
+and restore it to `build` to preserve the previous result, or intentionally discard it only after
+verification before retrying. Inspect any leftover `build.new` and move it aside or remove it before
+retrying.
 
 Use a fresh **copy** for the server or desktop because opening a library can add indexes and logs.
 Choose one launch command at a time.

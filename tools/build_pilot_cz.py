@@ -267,9 +267,18 @@ def ascii_text(message):
 def build(root, pbf, boundary):
     root.mkdir(parents=True, exist_ok=True)
     live, stage, old = (root / name for name in ('build', 'build.new', 'build.old'))
-    for path in (old, stage):
-        if os.path.lexists(path):
-            raise ValueError(f'inspect and remove {path} before rebuilding')
+    if os.path.lexists(old):
+        if not os.path.lexists(live):
+            raise ValueError(
+                f'{live} is missing while {old} exists; inspect {old} and restore it to {live} '
+                f'to preserve the only previous build, or discard it intentionally only after '
+                f'verification before rebuilding'
+            )
+        raise ValueError(
+            f'inspect {old} and move it aside or remove it after verifying {live} before rebuilding'
+        )
+    if os.path.lexists(stage):
+        raise ValueError(f'inspect and move aside or remove {stage} before rebuilding')
     previous = preview(live)
     verify(pbf, OSM)
     verify(boundary, ADM1)

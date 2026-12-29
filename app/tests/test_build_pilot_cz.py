@@ -261,6 +261,30 @@ class Pilot(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'build.old'):
             self.build()
 
+    def test_interrupted_swap_sole_old_preserves_and_guides_restore(self):
+        self.build()
+        original = self.contents(self.live)
+        self.live.rename(self.old)
+        self.assertFalse(self.live.exists())
+        self.reader.reset_mock()
+        with self.assertRaises(ValueError) as ctx:
+            self.build()
+        message = str(ctx.exception)
+        self.assertTrue(message.isascii())
+        self.assertIn(str(self.old), message)
+        self.assertIn(str(self.live), message)
+        self.assertIn('restore', message)
+        self.assertIn('preserve', message)
+        self.assertIn('discard', message)
+        self.assertIn('verification', message)
+        self.assertNotIn('inspect and remove', message)
+        self.reader.assert_not_called()
+        self.assertFalse(self.live.exists())
+        self.assertFalse(self.stage.exists())
+        self.assertEqual(self.contents(self.old), original)
+        self.old.rename(self.live)
+        self.assertEqual(cz.preview(self.live)['counts']['place']['rows'], 16)
+
 
 class Sources(unittest.TestCase):
     def test_pins_match_proposal(self):

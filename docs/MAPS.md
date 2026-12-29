@@ -246,6 +246,10 @@ only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
 
+The [Opolskie pilot](PILOT-PL-OPOLSKIE.md) uses [build_pilot_pl_opolskie.py](../tools/build_pilot_pl_opolskie.py)
+to keep places and help points inside Poland's official PRG boundary for `PL-16`. This local preview includes
+Polish and ASCII place search. It adds no addresses, base map or Setup download.
+
 ## Checking a map change
 
 - A change to a layer in `web/map.js` is a change you can see: include screenshots in light and dark mode.

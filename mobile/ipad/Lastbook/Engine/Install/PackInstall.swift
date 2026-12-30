@@ -39,11 +39,23 @@ enum PackInstall {
     nonisolated(unsafe) static var testStat: ((URL) -> CarryFileStat?)? = nil
     nonisolated(unsafe) static var testCarryRecordWrite: ((URL, [String: Any]) throws -> Void)? = nil
 
-    private static func hasPendingSwitch(for target: URL, settings: URL) -> Bool {
-        guard let d = ZipInstall.readJSON(pendingFile(settings)),
-              d["kind"] as? String == "pack",
-              let t = d["target"] as? String else { return false }
-        return ZipInstall.realPath(t) == ZipInstall.realPath(target.path)
+    private enum PendingState {
+        case none
+        case otherTarget
+        case completedSwitch([String: Any])
+        case pendingRecovery([String: Any]?)
+    }
+
+    private static func pendingState(for target: URL, settings: URL) -> PendingState {
+        let pending = pendingFile(settings)
+        guard FileManager.default.fileExists(atPath: pending.path) else { return .none }
+        guard let d = ZipInstall.readJSON(pending) else { return .pendingRecovery(nil) }
+        guard d["kind"] as? String == "pack", let t = d["target"] as? String else { return .pendingRecovery(d) }
+        guard ZipInstall.realPath(t) == ZipInstall.realPath(target.path) else { return .otherTarget }
+        if d["switched"] as? Bool == true && MapInstall.isLibrary(target) {
+            return .completedSwitch(d)
+        }
+        return .pendingRecovery(d)
     }
 
     // ------------------------------------------------------------------ stage ----
@@ -52,7 +64,7 @@ enum PackInstall {
     static func stage(zip: URL, target: URL, entry: CatalogEntry?, includeVideoCopies: Bool,
                       settings: URL = MapInstall.defaultSettings,
                       progress: (Int64, Int64) -> Void = { _, _ in }, isCancelled: () -> Bool = { false }) throws -> Staged {
-        if hasPendingSwitch(for: target, settings: settings) {
+        if case .pendingRecovery = pendingState(for: target, settings: settings) {
             throw InstallError.activate("A previous library switch has not finished recovering yet. Restart Lastbook before installing another library.")
         }
         let z = try ZipInstall.open(zip, what: "pack")
@@ -445,19 +457,42 @@ enum PackInstall {
         }
         rec["switched"] = true
         try? ZipInstall.writeJSON(pending, rec)
-        let outcome = verifyOrRestore(target: s.target, old: old)
+        let outcome = verifyOrRestore(target: s.target, old: old, pending: pending, record: rec)
         changed()
         return outcome
     }
 
-    private static func verifyOrRestore(target: URL, old: URL?) -> Outcome {
+    private static func verifyOrRestore(target: URL, old: URL?, pending: URL, record: [String: Any]) -> Outcome {
+        let fm = FileManager.default
         if MapInstall.isLibrary(target) { return .switched(old: old) }
-        guard let old, FileManager.default.fileExists(atPath: old.path) else { return .restored("The new library did not open.") }
+        guard let old, fm.fileExists(atPath: old.path) else { return .restored("The new library did not open.") }
         let broken = target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + ".failed")
-        try? FileManager.default.removeItem(at: broken)
-        try? ZipInstall.move(target, broken)
-        try? ZipInstall.move(old, target)
-        carryOver(broken, target)
+        try? fm.removeItem(at: broken)
+        if fm.fileExists(atPath: target.path) {
+            try? ZipInstall.move(target, broken)
+        }
+        if !fm.fileExists(atPath: target.path) {
+            try? ZipInstall.move(old, target)
+        }
+        if !MapInstall.isLibrary(target) {
+            var next = record
+            next["switched"] = false
+            if fm.fileExists(atPath: broken.path) { next["new"] = broken.path }
+            try? ZipInstall.writeJSON(pending, next)
+            return .restored("The new library did not open, and the previous library could not be put back yet.")
+        }
+        if fm.fileExists(atPath: broken.path) {
+            var back: [String] = []
+            do {
+                try carryOverChecked(broken, target, moved: &back)
+            } catch {
+                var next = record
+                next["switched"] = false
+                next["new"] = broken.path
+                try? ZipInstall.writeJSON(pending, next)
+                return .restored("The new library did not open, and some files could not be moved back yet.")
+            }
+        }
         return .restored("The new library did not open, so Lastbook put the old one back.")
     }
 
@@ -467,12 +502,18 @@ enum PackInstall {
     static func recoverIfNeeded(target: URL, settings: URL = MapInstall.defaultSettings) -> Outcome? {
         let fm = FileManager.default
         let pending = pendingFile(settings)
-        guard let d = ZipInstall.readJSON(pending) else { return nil }
+        guard fm.fileExists(atPath: pending.path), let d = ZipInstall.readJSON(pending) else { return nil }
+        if d["kind"] as? String == "pack", let t = d["target"] as? String,
+           ZipInstall.realPath(t) != ZipInstall.realPath(target.path) {
+            return nil
+        }
         let work = ZipInstall.workFolder(target)
         let old = (d["old"] as? String).map { URL(fileURLWithPath: $0) }
+        let unpackNew = ZipInstall.realPath(work.appendingPathComponent("unpack/\(ZipInstall.dataName)").path)
+        let failedNew = ZipInstall.realPath(target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + ".failed").path)
         guard d["kind"] as? String == "pack", let t = d["target"] as? String, let n = d["new"] as? String,
               ZipInstall.realPath(t) == ZipInstall.realPath(target.path),
-              ZipInstall.realPath(n) == ZipInstall.realPath(work.appendingPathComponent("unpack/\(ZipInstall.dataName)").path),
+              ZipInstall.realPath(n) == unpackNew || ZipInstall.realPath(n) == failedNew,
               old == nil || (ZipInstall.realPath(old!.deletingLastPathComponent().path) == ZipInstall.realPath(target.deletingLastPathComponent().path)
                              && old!.lastPathComponent.hasPrefix(target.lastPathComponent + ".old-")) else {
             try? fm.removeItem(at: pending)
@@ -480,7 +521,7 @@ enum PackInstall {
         }
         let outcome: Outcome
         if d["switched"] as? Bool == true {
-            outcome = verifyOrRestore(target: target, old: old)
+            outcome = verifyOrRestore(target: target, old: old, pending: pending, record: d)
         } else {
             let newURL = URL(fileURLWithPath: n)
             if !fm.fileExists(atPath: target.path) {
@@ -510,14 +551,15 @@ enum PackInstall {
         return outcome
     }
 
-    /// The library opened: the pending file and the work folder go. The old library stays until the person deletes it.
+    /// The library opened: the pending file and the work folder go ONLY when pack-pending.json proves a completed switch
+    /// for this target. Pending recovery (or a record for another target) is left untouched.
     static func cleanupAfterOpen(target: URL, settings: URL = MapInstall.defaultSettings) {
-        let pending = pendingFile(settings)
-        guard FileManager.default.fileExists(atPath: pending.path) else { return }
-        try? FileManager.default.removeItem(at: pending)
+        guard case .completedSwitch = pendingState(for: target, settings: settings) else { return }
+        let fm = FileManager.default
+        try? fm.removeItem(at: pendingFile(settings))
         let work = ZipInstall.workFolder(target)
-        for sub in ["downloads", "unpack"] { try? FileManager.default.removeItem(at: work.appendingPathComponent(sub)) }
-        if let rest = try? FileManager.default.contentsOfDirectory(atPath: work.path), rest.isEmpty { try? FileManager.default.removeItem(at: work) }
+        for sub in ["downloads", "unpack"] { try? fm.removeItem(at: work.appendingPathComponent(sub)) }
+        if let rest = try? fm.contentsOfDirectory(atPath: work.path), rest.isEmpty { try? fm.removeItem(at: work) }
     }
 
     /// Earlier libraries kept beside this one (LastbookData.old-<date>), with their size.
@@ -528,9 +570,20 @@ enum PackInstall {
             .map { (parent.appendingPathComponent($0), ZipInstall.treeSize(parent.appendingPathComponent($0))) }
     }
 
-    static func deleteOld(_ u: URL, target: URL) throws {
-        guard oldLibraries(target).contains(where: { $0.url.standardizedFileURL == u.standardizedFileURL }) else {
+    static func deleteOld(_ u: URL, target: URL, settings: URL = MapInstall.defaultSettings) throws {
+        let uPath = ZipInstall.realPath(u.path)
+        guard oldLibraries(target).contains(where: { ZipInstall.realPath($0.url.path) == uPath }) else {
             throw InstallError.refused("That is not an old library Lastbook kept.")
+        }
+        if case .pendingRecovery(let d) = pendingState(for: target, settings: settings) {
+            if let d {
+                let refs = [d["old"] as? String, d["new"] as? String].compactMap { $0 }.map(ZipInstall.realPath)
+                if refs.contains(uPath) {
+                    throw InstallError.refused("That folder is still needed to finish recovering an interrupted library switch.")
+                }
+            } else {
+                throw InstallError.refused("That folder is still needed to finish recovering an interrupted library switch.")
+            }
         }
         try FileManager.default.removeItem(at: u)
     }

@@ -65,7 +65,7 @@ enum Installer {
         switch kind {
         case .pack:
             let staged = try PackInstall.stage(zip: file, target: packTarget, entry: entry, includeVideoCopies: needsH264,
-                                               progress: up, isCancelled: isCancelled)
+                                               settings: settings, progress: up, isCancelled: isCancelled)
             progress(.switching, 0, 0)
             switch try PackInstall.activate(staged, settings: settings) {
             case .switched(let old):

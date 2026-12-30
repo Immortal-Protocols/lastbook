@@ -1005,6 +1005,237 @@ do {
               failedCleanly && preservedInUnpack && retryOK && finalStageOK,
               "fail=\(failedCleanly) blocked=\(preservedInUnpack) retry=\(retryOK) stage=\(finalStageOK) target=\(addrNames(target)) new=\(addrNames(s1.newLib))")
     }
+
+    // 11a: Exact #754 scenario — failed recoverIfNeeded (full carry AND partial carry) -> normal launch Installer.afterOpen
+    //      & PackInstall.cleanupAfterOpen -> stage & Installer.install refuse -> retry recovers -> afterOpen -> next stage
+    do {
+        var ok = true, detail = ""
+        for partial in [false, true] {
+            let tag = partial ? "afteropen-partial" : "afteropen-full"
+            let target = try library(tag, pack: "small", map: "base")
+            let settings = here.appendingPathComponent("\(tag)-settings")
+            try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+            for spec in pairSpecs {
+                try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+                try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            }
+            let s1 = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+            let pending = try writePendingRecord(settings: settings, target: target, newLib: s1.newLib)
+
+            if partial {
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent == "DE-BE.sqlite" { throw PackInstall.SimulatedCrash() }
+                    try ZipInstall.move(from, to)
+                }
+                var moved: [String] = []
+                do { try PackInstall.carryOverChecked(target, s1.newLib, moved: &moved) } catch is PackInstall.SimulatedCrash {}
+                PackInstall.testCarryMove = nil
+                // Fail returning DE-BE.json during recoverIfNeeded
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent == "DE-BE.json" { throw CocoaError(.fileWriteNoPermission) }
+                    try ZipInstall.move(from, to)
+                }
+            } else {
+                var moved: [String] = []
+                try PackInstall.carryOverChecked(target, s1.newLib, moved: &moved)
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent == "DE-BE.sqlite" { throw CocoaError(.fileWriteNoPermission) }
+                    try ZipInstall.move(from, to)
+                }
+            }
+            defer { PackInstall.testCarryMove = nil; Installer.packTargetOverride = nil }
+
+            let failOut = PackInstall.recoverIfNeeded(target: target, settings: settings)
+            PackInstall.testCarryMove = nil
+            var failRestored = false
+            if case .restored? = failOut { failRestored = true }
+
+            // Normal app launch opens the old library and runs Installer.afterOpen + PackInstall.cleanupAfterOpen.
+            Library.shared.useForTesting(target)
+            Installer.packTargetOverride = target
+            Installer.afterOpen(settings: settings)
+            PackInstall.cleanupAfterOpen(target: target, settings: settings)
+
+            let expectedInUnpack = partial ? ["DE-BE.carry", "DE-BE.json"] : ["DE-BE.json", "DE-BE.sqlite"]
+            let survivedCleanup = failRestored
+                && fm.fileExists(atPath: pending.path)
+                && addrNames(s1.newLib) == expectedInUnpack
+                && ((try? String(contentsOf: s1.newLib.appendingPathComponent("derived/geo/addresses/DE-BE.json"), encoding: .utf8)) == pairSpecs[1].receiptJSON)
+                && (partial
+                    ? readPrefix(target.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), count: origPrefix.count) == origPrefix
+                    : readPrefix(s1.newLib.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), count: origPrefix.count) == origPrefix)
+
+            var stageRefused = false
+            do { _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
+            catch InstallError.activate { stageRefused = true }
+            var installerRefused = false
+            do { _ = try Installer.install(file: zip2, state: nil, allowUnlisted: true, settings: settings) }
+            catch InstallError.activate { installerRefused = true }
+            let refusedAndIntact = stageRefused && installerRefused && fm.fileExists(atPath: pending.path) && addrNames(s1.newLib) == expectedInUnpack
+
+            let retryOut = PackInstall.recoverIfNeeded(target: target, settings: settings)
+            var retryRestored = false
+            if case .restored? = retryOut { retryRestored = true }
+            Installer.afterOpen(settings: settings)
+            let s2 = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+            let retryAndStageOK = retryRestored && !fm.fileExists(atPath: pending.path) && s2.pack == "medium" && pairsIntact(in: target)
+
+            if !(survivedCleanup && refusedAndIntact && retryAndStageOK) {
+                ok = false
+                detail += "\(tag): cleanup=\(survivedCleanup) refused=\(refusedAndIntact) retry=\(retryAndStageOK) unpack=\(addrNames(s1.newLib)) target=\(addrNames(target)); "
+            }
+        }
+        check("after failed recovery, Installer.afterOpen and cleanupAfterOpen preserve pending/unpack, stage & Installer.install refuse, and retry recovers cleanly", ok, detail)
+    }
+
+    // 11b: Normal completed switch (switched == true) allows sequential stage before cleanupAfterOpen, and cleanupAfterOpen removes pending + unpack
+    do {
+        let target = try library("completed-cleanup", pack: "small", map: "base")
+        let settings = here.appendingPathComponent("completed-cleanup-settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        for spec in pairSpecs {
+            try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+        }
+        let s1 = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let out = try PackInstall.activate(s1, settings: settings)
+        var switchedOK = false
+        if case .switched = out { switchedOK = true }
+        let pending = PackInstall.pendingFile(settings)
+        // Sequential stage before cleanupAfterOpen succeeds when switched == true && isLibrary(target)
+        let s2 = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let unpackDir = ZipInstall.workFolder(target).appendingPathComponent("unpack")
+        let stagedBeforeCleanup = s2.pack == "medium" && fm.fileExists(atPath: pending.path) && fm.fileExists(atPath: unpackDir.path)
+        PackInstall.cleanupAfterOpen(target: target, settings: settings)
+        let cleanedOK = !fm.fileExists(atPath: pending.path) && !fm.fileExists(atPath: unpackDir.path) && pairsIntact(in: target)
+        check("completed switch (switched == true) permits sequential stage and cleanupAfterOpen removes pending and unpack while keeping CA and DE-BE",
+              switchedOK && stagedBeforeCleanup && cleanedOK,
+              "switched=\(switchedOK) seqStage=\(stagedBeforeCleanup) cleaned=\(cleanedOK)")
+    }
+
+    // 11c: Broken new library (verifyOrRestore -> .failed) with failed return from .failed -> pending rewritten to switched=false,
+    //      cleanupAfterOpen preserves pending, deleteOld & stage refuse, retry recovers DE-BE from .failed, then deleteOld & stage succeed
+    do {
+        let base = here.appendingPathComponent("failed-recovery")
+        try? fm.removeItem(at: base)
+        let target = base.appendingPathComponent("LastbookData")
+        let old = base.appendingPathComponent("LastbookData.old-20261230")
+        let failed = base.appendingPathComponent("LastbookData.failed")
+        let settings = base.appendingPathComponent("settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        // Old valid library aside
+        try write(old.appendingPathComponent("pack.json"), "{\"name\": \"small\", \"size\": \"small\", \"map\": \"base\"}")
+        try write(old.appendingPathComponent("library-data/catalog.json"), "[]")
+        try write(old.appendingPathComponent("derived/geo/map.sqlite"), "map of base")
+        // Broken new library at target (missing catalog.json) holding carried CA and DE-BE
+        try write(target.appendingPathComponent("pack.json"), "{\"name\": \"medium\", \"size\": \"medium\", \"map\": \"CA\"}")
+        for spec in pairSpecs {
+            try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+        }
+        let unpackLib = ZipInstall.workFolder(target).appendingPathComponent("unpack/LastbookData")
+        let pending = PackInstall.pendingFile(settings)
+        try ZipInstall.writeJSON(pending, [
+            "kind": "pack", "new": unpackLib.path, "target": target.path,
+            "old": old.path, "switched": true, "written": Date().timeIntervalSince1970,
+        ])
+
+        PackInstall.testCarryMove = { from, to in
+            if from.lastPathComponent == "DE-BE.sqlite" { throw CocoaError(.fileWriteNoPermission) }
+            try ZipInstall.move(from, to)
+        }
+        defer { PackInstall.testCarryMove = nil }
+        let out1 = PackInstall.recoverIfNeeded(target: target, settings: settings)
+        PackInstall.testCarryMove = nil
+        var restored1 = false
+        if case .restored? = out1 { restored1 = true }
+        let rewritten = ZipInstall.readJSON(pending)
+        let rewrittenOK = restored1
+            && (rewritten?["switched"] as? Bool) == false
+            && (rewritten?["new"] as? String).map(ZipInstall.realPath) == ZipInstall.realPath(failed.path)
+            && addrNames(failed) == ["DE-BE.json", "DE-BE.sqlite"]
+            && addrNames(target) == ["CA.json", "CA.sqlite"]
+
+        PackInstall.cleanupAfterOpen(target: target, settings: settings)
+        let afterCleanupOK = fm.fileExists(atPath: pending.path) && addrNames(failed) == ["DE-BE.json", "DE-BE.sqlite"]
+
+        var deleteRefused = false
+        do { try PackInstall.deleteOld(failed, target: target, settings: settings) }
+        catch InstallError.refused(let m) where m.contains("still needed to finish recovering") { deleteRefused = true }
+        var stageRefused = false
+        do { _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
+        catch InstallError.activate { stageRefused = true }
+
+        let out2 = PackInstall.recoverIfNeeded(target: target, settings: settings)
+        var restored2 = false
+        if case .restored? = out2 { restored2 = true }
+        let recoveredOK = restored2 && !fm.fileExists(atPath: pending.path) && pairsIntact(in: target) && addrNames(failed).isEmpty
+
+        try PackInstall.deleteOld(failed, target: target, settings: settings)
+        let s2 = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let postOK = !fm.fileExists(atPath: failed.path) && s2.pack == "medium" && pairsIntact(in: target)
+
+        check("broken new library (.failed) failed return rewrites pending, blocks cleanup/deleteOld/stage, and recovers on retry",
+              rewrittenOK && afterCleanupOK && deleteRefused && stageRefused && recoveredOK && postOK,
+              "rewritten=\(rewrittenOK) cleanup=\(afterCleanupOK) delRef=\(deleteRefused) stgRef=\(stageRefused) rec=\(recoveredOK) post=\(postOK)")
+    }
+
+    // 11d: Pending recovery with target missing protects old in deleteOld; corrupt pack-pending.json fails closed
+    do {
+        let base = here.appendingPathComponent("missing-target-guard")
+        try? fm.removeItem(at: base)
+        let target = base.appendingPathComponent("LastbookData")
+        let old = base.appendingPathComponent("LastbookData.old-20261230")
+        let settings = base.appendingPathComponent("settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        try write(old.appendingPathComponent("pack.json"), "{\"name\": \"small\", \"size\": \"small\", \"map\": \"base\"}")
+        try write(old.appendingPathComponent("library-data/catalog.json"), "[]")
+        let unpackLib = ZipInstall.workFolder(target).appendingPathComponent("unpack/LastbookData")
+        let pending = PackInstall.pendingFile(settings)
+        try ZipInstall.writeJSON(pending, [
+            "kind": "pack", "new": unpackLib.path, "target": target.path,
+            "old": old.path, "switched": false, "written": Date().timeIntervalSince1970,
+        ])
+        var oldRefused = false
+        do { try PackInstall.deleteOld(old, target: target, settings: settings) }
+        catch InstallError.refused(let m) where m.contains("still needed to finish recovering") { oldRefused = true }
+
+        // Corrupt pack-pending.json fails closed across cleanupAfterOpen, stage, and deleteOld
+        try write(unpackLib.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), "stranded")
+        try write(pending, "{corrupt json")
+        PackInstall.cleanupAfterOpen(target: target, settings: settings)
+        let corruptPreserved = fm.fileExists(atPath: pending.path) && fm.fileExists(atPath: unpackLib.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite").path)
+        var corruptStageRefused = false
+        do { _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
+        catch InstallError.activate { corruptStageRefused = true }
+        var corruptDeleteRefused = false
+        do { try PackInstall.deleteOld(old, target: target, settings: settings) }
+        catch InstallError.refused(let m) where m.contains("still needed to finish recovering") { corruptDeleteRefused = true }
+
+        check("deleteOld protects old when target is missing, and corrupt pack-pending.json fails closed across cleanup, stage, and deleteOld",
+              oldRefused && corruptPreserved && corruptStageRefused && corruptDeleteRefused,
+              "oldRef=\(oldRefused) preserved=\(corruptPreserved) stageRef=\(corruptStageRefused) delRef=\(corruptDeleteRefused)")
+    }
+
+    // 11e: Foreign pack-pending.json (for target A) is not deleted by cleanupAfterOpen(B) or recoverIfNeeded(B) and does not block stage(B)
+    do {
+        let targetA = try library("foreign-a", pack: "small", map: "base")
+        let targetB = try library("foreign-b", pack: "small", map: "base")
+        let settings = here.appendingPathComponent("foreign-settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        let unpackA = ZipInstall.workFolder(targetA).appendingPathComponent("unpack/LastbookData")
+        try write(unpackA.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), "targetA-index")
+        let pending = try writePendingRecord(settings: settings, target: targetA, newLib: unpackA, switched: false)
+
+        PackInstall.cleanupAfterOpen(target: targetB, settings: settings)
+        let recB = PackInstall.recoverIfNeeded(target: targetB, settings: settings)
+        let sB = try PackInstall.stage(zip: zip2, target: targetB, entry: nil, includeVideoCopies: true, settings: settings)
+        let foreignUntouched = fm.fileExists(atPath: pending.path)
+            && fm.fileExists(atPath: unpackA.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite").path)
+            && recB == nil && sB.pack == "medium"
+        check("foreign pack-pending.json is untouched by cleanupAfterOpen/recoverIfNeeded for another target and does not block its stage",
+              foreignUntouched, "pending=\(fm.fileExists(atPath: pending.path)) recB=\(String(describing: recB))")
+    }
 }
 
 print("")

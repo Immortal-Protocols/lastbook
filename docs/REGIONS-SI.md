@@ -60,8 +60,13 @@ The padded national rectangle spans 3.53° by 1.76°. Geofabrik already supplies
 The Surveying and Mapping Authority (GURS) served the full
 [Register prostorskih enot, STATISTICNE_REGIJE](https://ipi.eprostor.gov.si/wfs-si-gurs-rpe/wfs?service=WFS&version=2.0.0&request=GetFeature&typeNames=SI.GURS.RPE:STATISTICNE_REGIJE&srsName=EPSG:4326&outputFormat=application/json)
 as GeoJSON on 28 December at 22:50:05 UTC (**opened**, CC BY 4.0, 4,008,611 bytes, SHA-256
-`91427186…44b6e10a`). The JSON records the full digest. Retain the response itself. A new WFS response
-includes a new timestamp even when no vertex changes.
+`91427186…44b6e10a`). A repeat anonymous fetch on 30 December 2026 at 17:27:49 UTC returned the same
+4,008,611 bytes (raw SHA-256 `9d0de4f7…3f9a1c725`, differing only in the WFS `timeStamp` header) and
+all 12 identical eight-decimal bounds. `docs/regions-si-proposed.json` (`bbox_source`) records both
+full response hashes, the timestamp-independent canonical `features` SHA-256 (`79b62a89…9881eeb4`,
+4,008,357 bytes), and a 12-feature receipt (`feature_id`, `rpe_sifra`, `datum_sys`, vertex count,
+per-feature hash prefix and bounds) so reviewers can verify the snapshot even when live WFS access is
+blocked by a proxy.
 
 Take the extrema of all 155,305 coordinate pairs, including ring closures, in the returned EPSG:4326 longitude,
 latitude order. The country row spans all 12 features without dissolving them. Subtract 0.15° on the west and
@@ -94,7 +99,8 @@ this final rounding.
   within 0.026° on the west and 0.008° elsewhere (both **opened**). Use GURS for the cut.
 - **Existing window.** [Geofabrik's clipping polygon](https://download.geofabrik.de/europe/slovenia/slovenia.geojson)
   (**opened**) gives 13.30509, 45.42081, 16.60034, 46.87956. Rounded to four decimals it agrees with
-  `eu-si`, which reaches farther west offshore. The GURS window and the packager's window serve different
+  `eu-si` (`13.3051° E` west edge), which reaches `0.0704°` farther west offshore relative to the GURS
+  national envelope (`13.3755° E`). The GURS window and the packager's window serve different
   purposes. Neither supplies missing coverage outside an extract.
 - **Borders.** The country box reaches into Italy, Austria, Hungary and Croatia and includes part of the Adriatic.
   No separate overseas or detached regional box is needed. The two interior rings in `SI037` lie near
@@ -227,10 +233,13 @@ a street or settlement, the house suffix, optional unit and local aliases.
 - **GURS, CC BY 4.0, no share-alike.** [Public terms](https://www.e-prostor.gov.si/dostopi/javni-dostop/),
   [Slovenian deed](https://creativecommons.org/licenses/by/4.0/deed.sl) and [legal code](https://creativecommons.org/licenses/by/4.0/legalcode.en)
   **opened**. The requested source line is “Geodetska uprava Republike Slovenije, vrsta podatka in čas, na katerega se podatki nanašajo oziroma datum stanja zbirke podatkov”.
-  Fill in the dataset and date. For these boxes use “Geodetska uprava Republike Slovenije, Register prostorskih
-  enot – statistične regije, stanje 28. 12. 2026. CC BY 4.0. Calculated envelopes and margins.”
+  Fill in the dataset and date. Because the WFS response records retrieval time and per-feature system
+  timestamps (`DATUM_SYS`, `2024-03-14` to `2025-10-09`) rather than a verified dataset-wide legal
+  effective date, label `28. 12. 2026` explicitly as the retrieval date: “Geodetska uprava Republike
+  Slovenije, Register prostorskih enot – statistične regije, prevzeto 28. 12. 2026 (retrieved 2026-12-28
+  UTC; dataset effective date not verified on WFS response). CC BY 4.0. Calculated envelopes and margins.”
   Link the response and licence. Retain supplied notices, describe changes and record the data epoch separately
-  from retrieval time. The DTM and DTK 50 records point to the public terms but say
+  from retrieval time (update to the official effective date if verified against a published archive). The DTM and DTK 50 records point to the public terms but say
   *Licenca ni opredeljena* in their own licence fields. Treat those files as **not usable as found** until
   the terms on the actual downloads are confirmed.
 - **DRSV, CC BY 4.0, no share-alike.** The [OPSI terms](https://podatki.gov.si/pogoji-uporabe) and

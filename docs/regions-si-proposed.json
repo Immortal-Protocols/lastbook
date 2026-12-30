@@ -441,10 +441,34 @@
     "publisher": "Geodetska uprava Republike Slovenije",
     "licence": "CC-BY-4.0-GURS",
     "verified": "opened full anonymous WFS 2.0 GeoJSON response, 12 matched and returned",
+    "retrieved_utc": "2026-12-28T22:50:05.618Z",
     "served_at": "2026-12-28T22:50:05.618Z",
+    "effective_date_status": "Dataset-wide legal effective date was not independently verified on the WFS response; individual features carry GURS system timestamps (DATUM_SYS) between 2024-03-14T16:58:04Z and 2025-10-09T15:09:28Z. Label 28. 12. 2026 strictly as the retrieval date.",
+    "repeat_fetch_receipt": {
+      "retrieved_utc": "2026-12-30T17:27:49.051Z",
+      "bytes": 4008611,
+      "sha256": "9d0de4f77a48dc65107a0ea72594922d223f6f52d0c19d27dea35d83f9a1c725",
+      "canonical_features_bytes": 4008357,
+      "canonical_features_sha256": "79b62a892a2606ac3acb10bd8f665dc8584b2ce9a571454c97500fa79881eeb4",
+      "canonical_hash_rule": "SHA-256 of UTF-8 json.dumps(features, sort_keys=True, separators=(',', ':')) excluding the per-request WFS timeStamp header; reproduces identical bytes and all 12 eight-decimal bounds across the 2026-12-28 and 2026-12-30 fetches."
+    },
+    "feature_receipts": [
+      {"code": "SI031", "rpe_sifra": 1, "feature_id": "STATISTICNE_REGIJE.110900000214281329", "name_sl": "Pomurska", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 12562, "canonical_feature_sha256_16": "9c7d763855eb303b", "bbox": [15.78664872, 46.46624495, 16.59670033, 46.87666753]},
+      {"code": "SI032", "rpe_sifra": 2, "feature_id": "STATISTICNE_REGIJE.110900000214281592", "name_sl": "Podravska", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 15423, "canonical_feature_sha256_16": "957b3faec7c95a82", "bbox": [15.31120712, 46.2543682, 16.30786931, 46.70755932]},
+      {"code": "SI033", "rpe_sifra": 3, "feature_id": "STATISTICNE_REGIJE.110900000214281675", "name_sl": "Koroška", "datum_sys": "2025-10-02T18:21:07Z", "coordinate_pairs": 6837, "canonical_feature_sha256_16": "2e4b5634cd4be5d6", "bbox": [14.67487596, 46.38666904, 15.44803725, 46.65984027]},
+      {"code": "SI034", "rpe_sifra": 4, "feature_id": "STATISTICNE_REGIJE.110900000214281758", "name_sl": "Savinjska", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 14935, "canonical_feature_sha256_16": "c29d5cecf1068558", "bbox": [14.56505055, 45.99612847, 15.80157702, 46.48021004]},
+      {"code": "SI035", "rpe_sifra": 5, "feature_id": "STATISTICNE_REGIJE.110900000214281832", "name_sl": "Zasavska", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 6450, "canonical_feature_sha256_16": "02855837c2335ed1", "bbox": [14.711712, 45.96304534, 15.1888784, 46.20782671]},
+      {"code": "SI036", "rpe_sifra": 6, "feature_id": "STATISTICNE_REGIJE.110900000214281915", "name_sl": "Posavska", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 11577, "canonical_feature_sha256_16": "a47e3c97882715a7", "bbox": [15.06610528, 45.79119592, 15.73248305, 46.09364897]},
+      {"code": "SI037", "rpe_sifra": 7, "feature_id": "STATISTICNE_REGIJE.110900000214282053", "name_sl": "Jugovzhodna Slovenija", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 16831, "canonical_feature_sha256_16": "d267e1269a69bc01", "bbox": [14.53750971, 45.42143004, 15.40646165, 46.02219722]},
+      {"code": "SI038", "rpe_sifra": 10, "feature_id": "STATISTICNE_REGIJE.110900000214282301", "name_sl": "Primorsko-notranjska", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 7779, "canonical_feature_sha256_16": "07131a2ab3214146", "bbox": [14.04255107, 45.46927133, 14.57903628, 45.89417547]},
+      {"code": "SI041", "rpe_sifra": 8, "feature_id": "STATISTICNE_REGIJE.110900000214282137", "name_sl": "Osrednjeslovenska", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 13403, "canonical_feature_sha256_16": "157da62b82cd37ea", "bbox": [14.09792923, 45.72660558, 14.94916061, 46.36780109]},
+      {"code": "SI042", "rpe_sifra": 9, "feature_id": "STATISTICNE_REGIJE.110900000214282210", "name_sl": "Gorenjska", "datum_sys": "2024-03-14T16:58:04Z", "coordinate_pairs": 20324, "canonical_feature_sha256_16": "f96c9dc7e7e2ebf8", "bbox": [13.67630216, 46.00338153, 14.57405873, 46.52346308]},
+      {"code": "SI043", "rpe_sifra": 11, "feature_id": "STATISTICNE_REGIJE.110900000214282483", "name_sl": "Goriška", "datum_sys": "2024-03-14T16:58:04Z", "coordinate_pairs": 16868, "canonical_feature_sha256_16": "0475758560757e5e", "bbox": [13.3754641, 45.7614953, 14.14607113, 46.44670572]},
+      {"code": "SI044", "rpe_sifra": 12, "feature_id": "STATISTICNE_REGIJE.110900000214282566", "name_sl": "Obalno-kraška", "datum_sys": "2025-10-09T15:09:28Z", "coordinate_pairs": 12316, "canonical_feature_sha256_16": "20c215031fe29303", "bbox": [13.56294688, 45.42512601, 14.13113745, 45.86341772]}
+    ],
     "crs": "EPSG:4326, longitude then latitude in the returned GeoJSON",
-    "method": "Minima and maxima over all rings of each feature and of all 12 together, 155305 coordinate pairs including closure. Subtract 0.15 degrees west and south, add 0.15 east and north, then floor lower and ceil upper limits to 0.01 degree. Hash covers the decoded HTTP body including timeStamp, so retain the original response.",
-    "attribution": "Geodetska uprava Republike Slovenije, Register prostorskih enot – statistične regije, stanje 28. 12. 2026. CC BY 4.0. Calculated envelopes and margins.",
+    "method": "Minima and maxima over all rings of each feature and of all 12 together, 155305 coordinate pairs including closure. Subtract 0.15 degrees west and south, add it on the east and north, then floor lower and ceil upper limits to 0.01 degree. Raw response SHA-256 covers the decoded HTTP body including timeStamp; use canonical_features_sha256 to verify identical feature geometry across WFS fetches.",
+    "attribution": "Geodetska uprava Republike Slovenije, Register prostorskih enot – statistične regije, prevzeto 28. 12. 2026 (retrieved 2026-12-28 UTC; dataset effective date not verified on WFS response). CC BY 4.0. Calculated envelopes and margins.",
     "catalogue": "https://podatki.gov.si/dataset/register-prostorskih-enot"
   },
   "country": {
@@ -944,7 +968,7 @@
       "url": "https://download.geofabrik.de/europe/slovenia/slovenia.geojson",
       "bytes": 7464,
       "sha256": "97851a11ff6bbede4e8a2ca3b6b8fb0b4f9ea18f1e7b064579d3556fb2f94050",
-      "verified": "opened, one polygon. Its western tip extends offshore. No separate licence verified for this clipping polygon. Comparison only, not usable as found for redistribution.",
+      "verified": "opened, one polygon. Relative to the GURS national envelope (west 13.3755 E), eu-si (west 13.3051 E) extends 0.0704 degrees farther west offshore. No separate licence verified for this clipping polygon. Comparison only, not usable as found for redistribution.",
       "licence": "not-specified",
       "bbox": {
         "west": 13.30509,

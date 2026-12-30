@@ -259,7 +259,10 @@ When setup switches to a new library, `install.carry_over` moves every `.sqlite`
 `derived/geo/addresses/` whose name before the suffix matches the rule, and leaves other files in the old library. The
 rule is one constant, `ADDRESS_INDEX_ID` in `engine/setup/manifest.py`, which both use. An index and its receipt move
 together: when the new library already has that index, both stay in the old library; when it has only a receipt, the
-person's index and receipt replace it. If the switch stops between the two moves, the next start joins them again.
+person's index and receipt replace it. Before the first of the two moves, `<id>.carry` beside them records the size and
+modification time of both. If the switch stops between the moves, or putting them back does, the next start joins the two
+files the record names and removes it. An index in one library and a receipt in the other without such a record may be
+from different builds: both stay where they are.
 
 A desktop app built before this rule (1.1.18 among them) takes two letters only. It refuses a fetched manifest that lists
 a regional index whole, keeps the copy it was built with and does not see options published after it. The iPad app

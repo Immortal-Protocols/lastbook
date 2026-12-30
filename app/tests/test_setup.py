@@ -2140,11 +2140,11 @@ class Switching(Base):
 
     HALVES = ('DE-BE.sqlite', 'DE-BE.json')
 
-    def with_index_pair(self, staged=()):
-        """The library in use has a regional index and its receipt; the new library already holds the `staged` halves of
-        another build of that index."""
+    def with_index_pair(self, staged=(), mine=HALVES):
+        """The library in use has a regional index and its receipt (or only the `mine` half); the new library already holds
+        the `staged` halves of another build of that index."""
         cur, new = self.with_files()
-        for lib, names, whose in ((cur, self.HALVES, 'mine'), (new, staged, 'staged')):
+        for lib, names, whose in ((cur, mine, 'mine'), (new, staged, 'staged')):
             (lib / 'derived' / 'geo' / 'addresses').mkdir(parents=True, exist_ok=True)
             for name in names:
                 (lib / 'derived' / 'geo' / 'addresses' / name).write_text(whose)
@@ -2153,6 +2153,22 @@ class Switching(Base):
     def halves(self, lib):
         folder = Path(lib) / 'derived' / 'geo' / 'addresses'
         return {name: (folder / name).read_text() for name in self.HALVES if (folder / name).exists()}
+
+    def records(self, lib):
+        return sorted(p.name for p in (Path(lib) / 'derived' / 'geo' / 'addresses').iterdir() if p.name not in self.HALVES and p.name != 'NJ.sqlite')
+
+    def stop_between_the_halves(self, cur, new):
+        """carry_over, with the process gone after the first of the two files moved."""
+        real, moves = os.replace, []
+
+        def stops(a, b, *x, **k):
+            if Path(a).name in self.HALVES:
+                if moves:
+                    raise KeyboardInterrupt            # not an OSError: nothing is undone, as when the power goes
+                moves.append(a)
+            return real(a, b, *x, **k)
+        with mock.patch.object(os, 'replace', stops), self.assertRaises(KeyboardInterrupt):
+            install.carry_over(cur, new)
 
     def test_a_stray_receipt_in_the_new_library_gives_way_to_the_persons_index_and_receipt(self):
         """Review of #754: the index moved but the new library's receipt stayed, so the two no longer belonged together."""
@@ -2190,21 +2206,69 @@ class Switching(Base):
             for back in (False, True):
                 with self.subTest(staged=staged, back=back):
                     cur, new = self.with_index_pair(staged=staged)
-                    real, moves = os.replace, []
-
-                    def stops(a, b, *x, **k):
-                        if Path(a).name in self.HALVES:
-                            if moves:
-                                raise KeyboardInterrupt            # not an OSError: nothing is undone, as when the power goes
-                            moves.append(a)
-                        return real(a, b, *x, **k)
-                    with mock.patch.object(os, 'replace', stops), self.assertRaises(KeyboardInterrupt):
-                        install.carry_over(cur, new)
+                    self.stop_between_the_halves(cur, new)
                     self.assertEqual(len(self.halves(cur)), 1)     # one half is still here
                     source, dest = (new, cur) if back else (cur, new)
                     install.carry_over(source, dest)
                     self.assertEqual(self.halves(dest), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
                     self.assertEqual(self.halves(source), {})
+                    self.assertEqual(self.records(source) + self.records(dest), [])     # the record goes once they are together
+
+    def test_halves_that_were_never_a_pair_are_not_joined(self):
+        """#486 review: a lone receipt here and a lone index in the new library (or the reverse) look like a carry that
+        stopped part-way, but nothing recorded one. Both stay where they are, and neither is lost."""
+        for mine, staged in (self.HALVES, self.HALVES[::-1]):
+            with self.subTest(mine=mine, staged=staged):
+                cur, new = self.with_index_pair(staged=[staged], mine=[mine])
+                old = install.switch(new, cur)
+                self.assertEqual(self.halves(cur), {staged: 'staged'})
+                self.assertEqual(self.halves(old), {mine: 'mine'})
+
+    def test_a_half_replaced_after_a_stop_is_not_joined(self):
+        """The record of a stopped carry holds for the two files it was written for, not for any two of that name."""
+        for back in (False, True):
+            with self.subTest(back=back):
+                cur, new = self.with_index_pair()
+                self.stop_between_the_halves(cur, new)
+                index = cur / 'derived' / 'geo' / 'addresses' / 'DE-BE.sqlite'
+                index.unlink()
+                index.write_text('another build')
+                source, dest = (new, cur) if back else (cur, new)
+                install.carry_over(source, dest)
+                self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'another build'})
+                self.assertEqual(self.halves(new), {'DE-BE.json': 'mine'})
+
+    def test_a_refused_switch_that_returns_only_one_half_is_joined_at_the_next_start(self):
+        """Putting the files back can fail part-way too. The halves are still a recorded pair, so the next try joins them."""
+        for stuck in self.HALVES:
+            with self.subTest(stuck=stuck):
+                cur, new = self.with_index_pair()
+                with self.fail_replace(lambda a, b: a == cur or (a.name == stuck and new in a.parents)):
+                    with self.assertRaises(install.Refused) as refused:
+                        install.switch(new, cur)
+                self.assertIn(stuck, refused.exception.message)
+                self.assertEqual(self.halves(new), {stuck: 'mine'})
+                install.switch(new, cur)
+                self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+                self.assertEqual(self.records(cur), [])
+
+    def test_a_joined_pair_goes_back_whole_when_the_switch_is_then_refused(self):
+        """The first half moved in the run that stopped, the second in this one: a refusal now returns both."""
+        cur, new = self.with_index_pair()
+        self.stop_between_the_halves(cur, new)
+        with self.fail_replace(lambda a, b: a == cur):
+            with self.assertRaises(install.Refused):
+                install.switch(new, cur)
+        self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+        self.assertEqual(self.halves(new), {})
+
+    def test_a_pair_whose_record_cannot_be_written_does_not_move(self):
+        cur, new = self.with_index_pair()
+        with self.fail_replace(lambda a, b: b.suffix == '.carry'):
+            with self.assertRaises(install.Refused):
+                install.switch(new, cur)
+        self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+        self.assertEqual(self.halves(new), {})
 
     def test_a_model_that_cannot_be_set_aside_is_left_where_it_is(self):
         """Maintainer on #195: when the model could not move either, it was deleted and the message still said it was kept."""
@@ -4319,6 +4383,31 @@ class AddressIndexes(Maps):
         self.assertEqual((addresses / 'DE-BE.sqlite').read_bytes(), berlin)
         self.assertEqual(self.setup('manage', current=library, manifest=mf).current_info()['address_indexes'], ['CA', 'DE-BE'])
         self.assertEqual(sorted(p.name for p in (old / 'derived/geo/addresses').iterdir()), [])
+
+    def test_an_unrelated_index_of_the_same_size_is_not_reported_installed_after_an_upgrade(self):
+        """#486 review: setup checks an installed index by its size and its receipt. A receipt that meets another build's
+        index of the same size would certify it, so an upgrade never brings the two together."""
+        mf, ca = self.address_manifest()
+        berlin, berlin_receipt = self.add_index(mf, 'DE-BE', 'Berlin')
+        receipts = {'CA': {f['name']: f['sha256'] for f in mf.current['address_indexes'][0]['files']}, 'DE-BE': berlin_receipt}
+        for index_id, payload in (('CA', ca), ('DE-BE', berlin)):
+            for index_in_use in (False, True):
+                with self.subTest(index_id=index_id, index_in_use=index_in_use):
+                    where = self.tmp / f'{index_id}-{index_in_use}'
+                    cur, new = where / 'LastbookData', where / 'staged' / 'LastbookData'
+                    for lib in (cur, new):
+                        (lib / 'library-data').mkdir(parents=True)
+                        (lib / 'library-data/catalog.json').write_text('{}')
+                        (lib / 'derived/geo/addresses').mkdir(parents=True)
+                    with_index, with_receipt = (cur, new) if index_in_use else (new, cur)
+                    other_build = b'x' * len(payload)
+                    (with_index / f'derived/geo/addresses/{index_id}.sqlite').write_bytes(other_build)
+                    (with_receipt / f'derived/geo/addresses/{index_id}.json').write_text(json.dumps({'files': receipts[index_id]}))
+                    old = install.switch(new, cur)
+                    self.assertEqual(self.setup('manage', current=cur, manifest=mf).current_info()['address_indexes'], [])
+                    kept = [lib / f'derived/geo/addresses/{index_id}{half}' for lib in (cur, old) for half in ('.sqlite', '.json')]
+                    self.assertEqual([p.read_bytes() for p in kept if p.suffix == '.sqlite' and p.exists()], [other_build])
+                    self.assertEqual([json.loads(p.read_text()) for p in kept if p.suffix == '.json' and p.exists()], [{'files': receipts[index_id]}])
 
     def test_upgrade_carries_only_files_named_by_an_address_index_id(self):
         """carry_over moves an index and its receipt when the name before .sqlite or .json is an address-index id, and

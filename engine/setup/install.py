@@ -442,6 +442,61 @@ def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256
     return d
 
 
+INDEX_HALVES = ('.json', '.sqlite')     # an address index's receipt and the index, in the order they move
+CARRY_RECORD = '.carry'                 # beside them while they move: which two files belong together
+
+
+def _carry_index(src, dest, index_id, moved):
+    """Move an address index and its receipt from `src` to `dest` together or not at all, so neither ends up beside another
+    build's: setup takes a receipt beside an index of the right size as proof of what the index is.
+
+    An index already in `dest` stays. A receipt there without its index describes nothing, and a whole pair replaces it.
+    One half here and the other there is joined only when a record says those two files were moving as a pair; without one
+    they may be from different builds, and both stay where they are."""
+    here = [h for h in INDEX_HALVES if (src / (index_id + h)).is_file()]
+    there = [h for h in INDEX_HALVES if (dest / (index_id + h)).exists()]
+    if len(here) == 2 and '.sqlite' not in there:
+        _record_carry(src, dest, index_id)
+    elif len(here) == 1 and len(there) == 1 and here != there and _carry_recorded(src, dest, index_id, here[0]):
+        moved.append(dest / (index_id + there[0]))      # moved before the stop: if this switch is refused, it goes back too
+    elif len(here) != 1 or there:
+        here = []
+    for h in here:
+        os.replace(src / (index_id + h), dest / (index_id + h))
+        moved.append(dest / (index_id + h))
+    _drop_carry_record(src, dest, index_id)
+
+
+def _file_stamp(path):
+    st = path.stat()
+    return [st.st_size, st.st_mtime_ns]       # a rename keeps both; hashing an index would read all of it
+
+
+def _record_carry(src, dest, index_id):
+    """Written before the first of the two moves, so a stop between them is known for what it is."""
+    _write_json(dest / (index_id + CARRY_RECORD), {h: _file_stamp(src / (index_id + h)) for h in INDEX_HALVES})
+
+
+def _carry_recorded(src, dest, index_id, here):
+    """Does a record in either folder name exactly these two files: the half `here` in `src`, the other one in `dest`?"""
+    now = {h: _file_stamp((src if h == here else dest) / (index_id + h)) for h in INDEX_HALVES}
+    for folder in (src, dest):
+        try:
+            if json.loads((folder / (index_id + CARRY_RECORD)).read_text(encoding='utf-8')) == now:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _drop_carry_record(src, dest, index_id):
+    for folder in (src, dest):
+        try:
+            (folder / (index_id + CARRY_RECORD)).unlink(missing_ok=True)
+        except OSError:
+            pass         # it names two files by size and time, so one left behind joins nothing else
+
+
 def carry_over(old, new, moved=None):
     """What belongs to the person, not the pack, goes with them: the model file, address indexes, and the AI's on/off setting.
     Each move is added to `moved` as it happens, so a caller still knows what moved when a later move raises."""
@@ -459,18 +514,9 @@ def carry_over(old, new, moved=None):
     if addresses.is_dir():
         dest_dir = new / 'derived' / 'geo' / 'addresses'
         dest_dir.mkdir(parents=True, exist_ok=True)
-        for index_id in sorted({f.stem for f in addresses.iterdir() if f.suffix in ('.sqlite', '.json') and ADDRESS_INDEX_ID.fullmatch(f.stem)}):
-            # An index and its receipt go together or not at all, so neither ends up beside another build's. An index already
-            # there stays. A receipt there without its index describes nothing, and the person's own replaces it. One half
-            # here and the other there is a carry that stopped part-way: it is finished. The receipt goes first, so a stop
-            # between the two never leaves the index beside a receipt that is not its own.
-            halves = [f for f in (addresses / (index_id + '.json'), addresses / (index_id + '.sqlite')) if f.is_file()]
-            if not halves or (dest_dir / halves[-1].name).exists():
-                continue
-            for source in halves:
-                dest = dest_dir / source.name
-                os.replace(source, dest)
-                moved.append(dest)
+        ids = {f.stem for folder in (addresses, dest_dir) for f in folder.iterdir() if f.suffix in (*INDEX_HALVES, CARRY_RECORD)}
+        for index_id in sorted(i for i in ids if ADDRESS_INDEX_ID.fullmatch(i)):
+            _carry_index(addresses, dest_dir, index_id, moved)
     state = old / 'derived' / 'llm' / 'state.json'
     if state.is_file():      # copied, not moved: copied again over one a refused switch left, as the person may have changed it since
         (new / 'derived' / 'llm').mkdir(parents=True, exist_ok=True)
@@ -517,13 +563,20 @@ def _refuse_carried_back(carried, new_lib, target, message):
     """Undo carry_over after a failed step, so the library that stays in place keeps its model and address indexes.
     A file that cannot go back stays where it is, and the message says where."""
     stuck = []
+    pairs = [m.with_suffix('') for m in carried if m.suffix == '.sqlite' and m.with_suffix('.json') in carried]
     for moved in carried:
         back = target / moved.relative_to(new_lib)
         try:
             if moved.is_file() and not back.exists():
+                if moved.with_suffix('') in pairs and all(moved.with_suffix(h).is_file() for h in INDEX_HALVES):
+                    _record_carry(moved.parent, back.parent, moved.stem)      # one of the two may not make it back
                 os.replace(moved, back)
         except OSError:
             stuck.append(str(moved))
+    for pair in pairs:
+        back = target / pair.relative_to(new_lib)
+        if all(back.with_suffix(h).is_file() for h in INDEX_HALVES):
+            _drop_carry_record(pair.parent, back.parent, pair.name)
     if stuck:
         message += ' These files could not be moved back and are still here: ' + ', '.join(stuck)
     raise Refused('activate', message)

@@ -543,7 +543,7 @@
     "url": "https://haleconnect.com/ows/services/org.1261.27899a9f-4361-4e9c-a73e-148512500919_wfs?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=au:AdministrativeUnit&COUNT=100&SRSNAME=EPSG:4326&OUTPUTFORMAT=application%2Fgeo%2Bjson",
     "bytes": 4622147,
     "sha256": "3519cc543ef2794bb8904bf5dc60d636027184d2e2518ff74aa8675a03cf6810",
-    "verified": "opened",
+    "verified": "opened — repeat anonymous GET on 2026-12-30 reproduced byte-identical 4,622,147 bytes and SHA-256 (no per-request WFS timestamp drift)",
     "licence": "CC-BY-4.0",
     "licence_check": "WFS Fees noConditionsApply and ISO metadata no conditions to access and use, no limitations to public access. Retain the CC BY 4.0 credit. Catalogue opened (full web-reader copy, direct GET 403). Current origin text not checked.",
     "feature_type": "au:AdministrativeUnit",
@@ -662,6 +662,7 @@
       "MT-68"
     ],
     "polygons_in_source": 72,
+    "bbox_scope": "Raw 68-council WFS envelope (omits the southern islets Filfla and Filflett, which are retained by bbox_with_margin and the pilot box).",
     "bbox": {
       "west": 14.183597466522052,
       "south": 35.80639002609598,

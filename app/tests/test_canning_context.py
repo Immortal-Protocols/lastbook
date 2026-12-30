@@ -343,6 +343,29 @@ class Context(unittest.TestCase):
                 self.assertIn(f'Simmer the soup {c} minutes before serving.', got)
                 self.assertIn('Store the jars for 18 months.', got)
 
+    def test_raw_text_does_not_depend_on_the_order_of_its_fields(self):
+        # generated values: a heading or another field between processing fields, a time before its instruction, and a
+        # hyphenated time; cooking, other facts and other subjects keep theirs (#698)
+        m, n, p = 53, 59, 17
+        for said in (f'PROCESSING\nPints: {m} minutes\nHEADSPACE\nLeave 1 inch.\nQuarts: {n} minutes at {p} pounds pressure.',
+                     f'Process the jars.\n\nNote: wipe the rims.\n\nTime: {m} min. Pressure: {p} psi.',
+                     f'{m} minutes at {p} pounds pressure. That is how long to process pint jars.',
+                     f'Allow {m} minutes. Wipe the rims. Then process the jars at {p} psi.',
+                     f'Give pints a {m}-minute process at {p}-pound pressure, quarts {n}-min.'):
+            with self.subTest(said=said):
+                self.hits = [hit(None, 'guide04', kind='video',
+                                 excerpt=f'{said} Simmer the soup 33 minutes before serving. Store the jars for 18 months.')]
+                got = self.ask('How do I can carrots?')
+                for v in (m, n, p):
+                    self.assertNotIn(str(v), got)
+                self.assertIn('Simmer the soup 33 minutes before serving.', got)
+                self.assertIn('Store the jars for 18 months.', got)
+                self.assertIn(f'{m}', self.ask('How do I treat a burn?'))   # only canning questions
+        self.hits = [hit(None, 'guide04', kind='video', excerpt=f'Roast the carrots {m} minutes. Rest them {n}-minutes.')]
+        got = self.ask('How do I can carrots?')
+        self.assertIn(f'{m} minutes', got)   # nothing here says to process
+        self.assertIn(f'{n}-minutes', got)
+
     def test_other_sources_do_not_bring_times_back(self):
         said = 'Process pint jars for 25 minutes at 10 pounds pressure. Wash the jars first.'
         self.hits = [hit(None, 'guide04', kind='video', excerpt=said)]

@@ -452,40 +452,37 @@ _AMOUNT_OF_TIME = re.compile(
 
 
 # Text from outside the library's canning pages (a video's transcript, an article, a search excerpt) is not laid out as
-# a guide is: the instruction can be a sentence after the one naming the jars, abbreviated ("Proc. 25 min. at 10 lb.",
-# "PROC. 25 MIN."), in a decimal, wrapped across lines, or the time can follow in a sentence of its own ("Process in a
-# pressure canner. Allow 25 minutes."). So a sentence that says to process loses its times and pressures, and so does
-# each sentence after it that gives one, up to one that gives none; other numbers (a date, "10 easy steps") stay. A cooking sentence ("Simmer the soup 30
-# minutes") keeps its time and ends the run.
+# a guide is: the time can be abbreviated ("Proc. 25 min. at 10 lb.", "PROC. 25 MIN."), a decimal, hyphenated ("a
+# 25-minute process"), wrapped across lines, or in a field of its own, before or after the instruction or with another
+# field between. So it does not depend on the order: when any of the text says to process, every time and pressure in
+# it is left out. A cooking sentence ("Simmer the soup 30 minutes") that does not say to process keeps its time, and
+# other numbers (a date, "10 easy steps") stay.
 _ABBREVIATED = r'\b(?:proc|mins?|hrs?|lbs?|approx|ft|pts?|qts?|oz|ca)\.'
 _RAW_SPAN = re.compile(rf'(?:{_ABBREVIATED}(?=[ \t\n]*(?-i:[a-z0-9]))|(?<=\d)\.(?=\d)|[^.!?\n]|\n(?!\s*\n))+[.!?]?', re.I)
 _RAW_PROCESSING = re.compile(r'\b(?:process\w*|proc\.|pressure[- ]can\w*|water[- ]bath\w*|canners?)', re.I)
 _NUMBER = r'\d+(?:[.,]\d+)*(?:\s*(?:to|-|–|or)\s*\d+(?:[.,]\d+)*)?'
 # a time or pressure: pounds of pressure, not of food ("14 pounds of cucumbers")
 _RAW_AMOUNT = re.compile(
-    rf'\b{_NUMBER}\s*(?:minutes?|mins?|hours?|hrs?|psi|kpa)\b'
-    rf'|(?<=\bat\s){_NUMBER}\s*(?:pounds?|lbs?)\b'
-    rf'|\b{_NUMBER}\s*(?:pounds?|lbs?)(?=\.?\s+(?:of\s+)?(?:pressure|psi)\b)', re.I)
+    rf'\b{_NUMBER}[\s-]*(?:minutes?|mins?|hours?|hrs?|psi|kpa)\b'
+    rf'|(?<=\bat\s){_NUMBER}[\s-]*(?:pounds?|lbs?)\b'
+    rf'|\b{_NUMBER}[\s-]*(?:pounds?|lbs?)(?=\.?\s+(?:of\s+)?(?:pressure|psi)\b)', re.I)
 _COOKING = re.compile(r'\b(?:simmer\w*|boil(?!ing[- ]water)\w*|cook\w*|bak(?:e|es|ed|ing)|roast\w*|fry\w*|fried|saut\w*|'
-                      r'(?:re)?heat\w*|soak\w*|blanch\w*|serv(?:e|es|ed|ing)|marinat\w*)\b', re.I)
+                      r'(?:re)?(?:heat|soak)\w*|blanch\w*|serv(?:e|es|ed|ing)|marinat\w*)\b', re.I)
 
 
 def without_times(text, raw=False):
     """Text without the times and pressures of its processing instructions ("Process pints 25 minutes at 10 pounds
     pressure"); cooking times ("simmer 5 minutes") and general facts stay. raw: text from outside the library's canning
-    pages, where any sentence that says to process loses its times and pressures."""
+    pages, which loses every time and pressure outside a cooking sentence when any of it says to process."""
     if raw:
-        after = False   # in the run of sentences after one that says to process
+        if not _RAW_PROCESSING.search(text or ''):
+            return text
 
         def scrub(m):
-            nonlocal after
             s = m.group()
-            if _RAW_PROCESSING.search(s):
-                after = True
-                return _RAW_AMOUNT.sub('[left out]', s)
-            after = after and not _COOKING.search(s) and bool(_RAW_AMOUNT.search(s))
-            return _RAW_AMOUNT.sub('[left out]', s) if after else s
-        return _RAW_SPAN.sub(scrub, text or '')
+            cooking = _COOKING.search(s) and not _RAW_PROCESSING.search(s)
+            return s if cooking else _RAW_AMOUNT.sub('[left out]', s)
+        return _RAW_SPAN.sub(scrub, text)
 
     def scrub(m):
         s = m.group()

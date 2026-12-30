@@ -1207,7 +1207,9 @@ do {
         let corruptPreserved = fm.fileExists(atPath: pending.path) && fm.fileExists(atPath: unpackLib.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite").path)
         var corruptStageRefused = false
         do { _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
-        catch InstallError.activate { corruptStageRefused = true }
+        catch InstallError.activate(let m) where m.contains("pack-pending.json") && m.contains("unpack") && !m.contains("Restart Lastbook") {
+            corruptStageRefused = true
+        }
         var corruptDeleteRefused = false
         do { try PackInstall.deleteOld(old, target: target, settings: settings) }
         catch InstallError.refused(let m) where m.contains("still needed to finish recovering") { corruptDeleteRefused = true }
@@ -1235,6 +1237,105 @@ do {
             && recB == nil && sB.pack == "medium"
         check("foreign pack-pending.json is untouched by cleanupAfterOpen/recoverIfNeeded for another target and does not block its stage",
               foreignUntouched, "pending=\(fm.fileExists(atPath: pending.path)) recB=\(String(describing: recB))")
+    }
+
+    // 11f: Corrupt pack-pending.json with valid library and NO stranded data (no work/unpack AND empty work/unpack) ->
+    //      launch #1 quarantines record with note, launch #2 is quiet, and PackInstall.stage succeeds
+    do {
+        var ok = true, detail = ""
+        for withEmptyUnpack in [false, true] {
+            let tag = withEmptyUnpack ? "corrupt-empty-unpack" : "corrupt-no-work"
+            let target = try library(tag, pack: "small", map: "base")
+            let settings = here.appendingPathComponent("\(tag)-settings")
+            try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+            for spec in pairSpecs {
+                try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+                try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            }
+            if withEmptyUnpack {
+                try fm.createDirectory(at: ZipInstall.workFolder(target).appendingPathComponent("unpack/LastbookData/derived/geo/addresses"), withIntermediateDirectories: true)
+            }
+            let rawCorrupt = "{corrupt-pending-record-\(tag)"
+            let pending = PackInstall.pendingFile(settings)
+            try write(pending, rawCorrupt)
+
+            Installer.packTargetOverride = target
+            Library.shared.useForTesting(target)
+            defer { Installer.packTargetOverride = nil }
+
+            let notes1 = Installer.atLaunch(settings: settings)
+            Installer.afterOpen(settings: settings)
+            let quarantined = ((try? fm.contentsOfDirectory(atPath: settings.path)) ?? [])
+                .filter { $0.hasPrefix("pack-pending.corrupt-") && $0.hasSuffix(".json") }
+            let quarantinedBytes = quarantined.first.flatMap { try? String(contentsOf: settings.appendingPathComponent($0), encoding: .utf8) }
+            let launch1OK = notes1.count == 1
+                && notes1[0].contains("pack-pending.corrupt-")
+                && !fm.fileExists(atPath: pending.path)
+                && quarantined.count == 1
+                && quarantinedBytes == rawCorrupt
+                && pairsIntact(in: target)
+
+            let notes2 = Installer.atLaunch(settings: settings)
+            Installer.afterOpen(settings: settings)
+            let s = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+            let launch2AndStageOK = notes2.isEmpty && s.pack == "medium" && pairsIntact(in: target)
+
+            if !(launch1OK && launch2AndStageOK) {
+                ok = false
+                detail += "\(tag): l1=\(launch1OK) l2=\(launch2AndStageOK) notes1=\(notes1) notes2=\(notes2) q=\(quarantined); "
+            }
+        }
+        check("corrupt pack-pending.json with valid library and no stranded data is quarantined on launch, quiet on second launch, and unblocks stage", ok, detail)
+    }
+
+    // 11g: Corrupt pack-pending.json WITH stranded files in work/unpack -> repeated launches return actionable guidance
+    //      naming pack-pending.json and unpack (never "Restart Lastbook"), preserve stranded files, refuse stage/deleteOld,
+    //      and unblock stage once manually cleared
+    do {
+        let target = try library("corrupt-with-stranded", pack: "small", map: "base")
+        let old = target.deletingLastPathComponent().appendingPathComponent("LastbookData.old-20261230")
+        try write(old.appendingPathComponent("pack.json"), "{\"name\": \"small\", \"size\": \"small\", \"map\": \"base\"}")
+        try write(old.appendingPathComponent("library-data/catalog.json"), "[]")
+        let settings = here.appendingPathComponent("corrupt-with-stranded-settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        let stranded = ZipInstall.workFolder(target).appendingPathComponent("unpack/LastbookData/derived/geo/addresses/DE-BE.sqlite")
+        try write(stranded, "stranded-berlin-bytes")
+        let pending = PackInstall.pendingFile(settings)
+        try write(pending, "{corrupt-stranded")
+
+        Installer.packTargetOverride = target
+        Library.shared.useForTesting(target)
+        defer { Installer.packTargetOverride = nil }
+
+        let notes1 = Installer.atLaunch(settings: settings)
+        Installer.afterOpen(settings: settings)
+        let notes2 = Installer.atLaunch(settings: settings)
+        Installer.afterOpen(settings: settings)
+
+        let notesOK = [notes1, notes2].allSatisfy { ns in
+            ns.count == 1 && ns[0].contains("pack-pending.json") && ns[0].contains("unpack") && !ns[0].contains("Restart Lastbook")
+        }
+        let filesPreserved = (try? String(contentsOf: pending, encoding: .utf8)) == "{corrupt-stranded"
+            && (try? String(contentsOf: stranded, encoding: .utf8)) == "stranded-berlin-bytes"
+
+        var stageGuidanceOK = false
+        do { _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
+        catch InstallError.activate(let m) where m.contains("pack-pending.json") && m.contains("unpack") && !m.contains("Restart Lastbook") {
+            stageGuidanceOK = true
+        }
+        var deleteOldRefused = false
+        do { try PackInstall.deleteOld(old, target: target, settings: settings) }
+        catch InstallError.refused(let m) where m.contains("still needed to finish recovering") {
+            deleteOldRefused = true
+        }
+
+        try fm.removeItem(at: pending)
+        let s = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let unblockedAfterManualClear = s.pack == "medium"
+
+        check("corrupt pack-pending.json with stranded files returns actionable guidance across repeated launches, preserves files, and unblocks after manual removal",
+              notesOK && filesPreserved && stageGuidanceOK && deleteOldRefused && unblockedAfterManualClear,
+              "notes=\(notesOK) files=\(filesPreserved) stage=\(stageGuidanceOK) del=\(deleteOldRefused) clear=\(unblockedAfterManualClear) n1=\(notes1) n2=\(notes2)")
     }
 }
 

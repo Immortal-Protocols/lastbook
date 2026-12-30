@@ -43,16 +43,84 @@ enum PackInstall {
         case none
         case otherTarget
         case completedSwitch([String: Any])
-        case pendingRecovery([String: Any]?)
+        case pendingRecovery([String: Any])
+        case corruptRecord
+    }
+
+    private static func directoryHasFiles(_ dir: URL) -> Bool {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: dir.path, isDirectory: &isDir) else { return false }
+        if !isDir.boolValue { return true }
+        guard let en = fm.enumerator(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else { return true }
+        for case let u as URL in en {
+            let isSubDir = (try? u.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            if !isSubDir { return true }
+        }
+        return false
+    }
+
+    private static func dependentRecoveryItems(for target: URL) -> [String] {
+        let fm = FileManager.default
+        var items: [String] = []
+        let unpackDir = ZipInstall.workFolder(target).appendingPathComponent("unpack")
+        if directoryHasFiles(unpackDir) { items.append(unpackDir.path) }
+        let failedDir = target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + ".failed")
+        if fm.fileExists(atPath: failedDir.path) { items.append(failedDir.path) }
+        if !MapInstall.isLibrary(target) { items.append("missing library at \(target.path)") }
+        return items
+    }
+
+    private static func hasDependentRecoveryData(for target: URL) -> Bool {
+        !dependentRecoveryItems(for: target).isEmpty
+    }
+
+    private static func corruptPendingGuidance(pending: URL, target: URL) -> String {
+        let items = dependentRecoveryItems(for: target)
+        if items.isEmpty {
+            return "Lastbook found an unreadable library switch record at \(pending.path). Move or remove it before installing another library."
+        }
+        return "Lastbook found an unreadable library switch record at \(pending.path) while recovery data still exists (\(items.joined(separator: ", "))). Inspect or rescue any files there before removing \(pending.path)."
+    }
+
+    private static func quarantinePending(_ pending: URL) throws -> URL {
+        let fm = FileManager.default
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+        let dir = pending.deletingLastPathComponent()
+        let stem = "pack-pending.corrupt-\(f.string(from: Date()))"
+        var dest = dir.appendingPathComponent("\(stem).json")
+        var i = 2
+        while fm.fileExists(atPath: dest.path) {
+            dest = dir.appendingPathComponent("\(stem)-\(i).json")
+            i += 1
+        }
+        try ZipInstall.move(pending, dest)
+        return dest
     }
 
     private static func pendingState(for target: URL, settings: URL) -> PendingState {
         let pending = pendingFile(settings)
         guard FileManager.default.fileExists(atPath: pending.path) else { return .none }
-        guard let d = ZipInstall.readJSON(pending) else { return .pendingRecovery(nil) }
-        guard d["kind"] as? String == "pack", let t = d["target"] as? String else { return .pendingRecovery(d) }
+        guard let d = ZipInstall.readJSON(pending) else { return .corruptRecord }
+        guard d["kind"] as? String == "pack", let t = d["target"] as? String else { return .corruptRecord }
         guard ZipInstall.realPath(t) == ZipInstall.realPath(target.path) else { return .otherTarget }
-        if d["switched"] as? Bool == true && MapInstall.isLibrary(target) {
+        let work = ZipInstall.workFolder(target)
+        let unpackNew = ZipInstall.realPath(work.appendingPathComponent("unpack/\(ZipInstall.dataName)").path)
+        let failedNew = ZipInstall.realPath(target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + ".failed").path)
+        guard let n = d["new"] as? String,
+              ZipInstall.realPath(n) == unpackNew || ZipInstall.realPath(n) == failedNew,
+              let swNum = d["switched"] as? NSNumber, CFGetTypeID(swNum) == CFBooleanGetTypeID() else {
+            return .corruptRecord
+        }
+        if let rawOld = d["old"] {
+            guard let oldStr = rawOld as? String else { return .corruptRecord }
+            let oldURL = URL(fileURLWithPath: oldStr)
+            guard ZipInstall.realPath(oldURL.deletingLastPathComponent().path) == ZipInstall.realPath(target.deletingLastPathComponent().path),
+                  oldURL.lastPathComponent.hasPrefix(target.lastPathComponent + ".old-") else {
+                return .corruptRecord
+            }
+        }
+        if swNum.boolValue && MapInstall.isLibrary(target) {
             return .completedSwitch(d)
         }
         return .pendingRecovery(d)
@@ -64,8 +132,13 @@ enum PackInstall {
     static func stage(zip: URL, target: URL, entry: CatalogEntry?, includeVideoCopies: Bool,
                       settings: URL = MapInstall.defaultSettings,
                       progress: (Int64, Int64) -> Void = { _, _ in }, isCancelled: () -> Bool = { false }) throws -> Staged {
-        if case .pendingRecovery = pendingState(for: target, settings: settings) {
+        switch pendingState(for: target, settings: settings) {
+        case .pendingRecovery:
             throw InstallError.activate("A previous library switch has not finished recovering yet. Restart Lastbook before installing another library.")
+        case .corruptRecord:
+            throw InstallError.activate(corruptPendingGuidance(pending: pendingFile(settings), target: target))
+        case .none, .otherTarget, .completedSwitch:
+            break
         }
         let z = try ZipInstall.open(zip, what: "pack")
         let (members, total) = try ZipInstall.checkZip(z, installedBytes: entry?.installedBytes)
@@ -496,59 +569,71 @@ enum PackInstall {
         return .restored("The new library did not open, so Lastbook put the old one back.")
     }
 
-    /// At launch, before the library opens: an interrupted switch is put right. A pending file that does not match what
-    /// activate writes for this library is removed, not obeyed (install._pending_ok).
+    /// At launch, before the library opens: an interrupted switch is put right. Unreadable records with no dependent
+    /// recovery files are quarantined aside without touching library data; those with dependent files fail closed with
+    /// actionable guidance.
     @discardableResult
     static func recoverIfNeeded(target: URL, settings: URL = MapInstall.defaultSettings) -> Outcome? {
         let fm = FileManager.default
         let pending = pendingFile(settings)
-        guard fm.fileExists(atPath: pending.path), let d = ZipInstall.readJSON(pending) else { return nil }
-        if d["kind"] as? String == "pack", let t = d["target"] as? String,
-           ZipInstall.realPath(t) != ZipInstall.realPath(target.path) {
+        switch pendingState(for: target, settings: settings) {
+        case .none, .otherTarget:
             return nil
-        }
-        let work = ZipInstall.workFolder(target)
-        let old = (d["old"] as? String).map { URL(fileURLWithPath: $0) }
-        let unpackNew = ZipInstall.realPath(work.appendingPathComponent("unpack/\(ZipInstall.dataName)").path)
-        let failedNew = ZipInstall.realPath(target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + ".failed").path)
-        guard d["kind"] as? String == "pack", let t = d["target"] as? String, let n = d["new"] as? String,
-              ZipInstall.realPath(t) == ZipInstall.realPath(target.path),
-              ZipInstall.realPath(n) == unpackNew || ZipInstall.realPath(n) == failedNew,
-              old == nil || (ZipInstall.realPath(old!.deletingLastPathComponent().path) == ZipInstall.realPath(target.deletingLastPathComponent().path)
-                             && old!.lastPathComponent.hasPrefix(target.lastPathComponent + ".old-")) else {
-            try? fm.removeItem(at: pending)
-            return nil
-        }
-        let outcome: Outcome
-        if d["switched"] as? Bool == true {
-            outcome = verifyOrRestore(target: target, old: old, pending: pending, record: d)
-        } else {
-            let newURL = URL(fileURLWithPath: n)
-            if !fm.fileExists(atPath: target.path) {
-                if let old {
-                    if fm.fileExists(atPath: old.path) {
-                        try? ZipInstall.move(old, target)
-                    }
-                    if !fm.fileExists(atPath: target.path) {
-                        changed()
-                        return .restored("The library switch was interrupted, and the previous library could not be put back yet.")
-                    }
-                }
-            }
-            if fm.fileExists(atPath: target.path) && fm.fileExists(atPath: newURL.path) {
-                var back: [String] = []
+        case .corruptRecord:
+            if !hasDependentRecoveryData(for: target) {
                 do {
-                    try carryOverChecked(newURL, target, moved: &back)
+                    let q = try quarantinePending(pending)
+                    changed()
+                    return .restored("Lastbook found an unreadable library switch record with no unfinished files to recover, moved it aside as \(q.lastPathComponent), and kept your library.")
                 } catch {
                     changed()
-                    return .restored("The library switch was interrupted, and some files could not be moved back yet.")
+                    return .restored(corruptPendingGuidance(pending: pending, target: target))
                 }
             }
-            try? fm.removeItem(at: pending)
-            outcome = .restored("The library switch was interrupted, so Lastbook kept the library you had.")
+            changed()
+            return .restored(corruptPendingGuidance(pending: pending, target: target))
+        case .completedSwitch(let d):
+            let old = (d["old"] as? String).map { URL(fileURLWithPath: $0) }
+            let outcome = verifyOrRestore(target: target, old: old, pending: pending, record: d)
+            changed()
+            return outcome
+        case .pendingRecovery(let d):
+            let old = (d["old"] as? String).map { URL(fileURLWithPath: $0) }
+            let outcome: Outcome
+            if d["switched"] as? Bool == true {
+                outcome = verifyOrRestore(target: target, old: old, pending: pending, record: d)
+            } else {
+                guard let n = d["new"] as? String else {
+                    changed()
+                    return .restored(corruptPendingGuidance(pending: pending, target: target))
+                }
+                let newURL = URL(fileURLWithPath: n)
+                if !fm.fileExists(atPath: target.path) {
+                    if let old {
+                        if fm.fileExists(atPath: old.path) {
+                            try? ZipInstall.move(old, target)
+                        }
+                        if !fm.fileExists(atPath: target.path) {
+                            changed()
+                            return .restored("The library switch was interrupted, and the previous library could not be put back yet.")
+                        }
+                    }
+                }
+                if fm.fileExists(atPath: target.path) && fm.fileExists(atPath: newURL.path) {
+                    var back: [String] = []
+                    do {
+                        try carryOverChecked(newURL, target, moved: &back)
+                    } catch {
+                        changed()
+                        return .restored("The library switch was interrupted, and some files could not be moved back yet.")
+                    }
+                }
+                try? fm.removeItem(at: pending)
+                outcome = .restored("The library switch was interrupted, so Lastbook kept the library you had.")
+            }
+            changed()
+            return outcome
         }
-        changed()
-        return outcome
     }
 
     /// The library opened: the pending file and the work folder go ONLY when pack-pending.json proves a completed switch
@@ -575,15 +660,16 @@ enum PackInstall {
         guard oldLibraries(target).contains(where: { ZipInstall.realPath($0.url.path) == uPath }) else {
             throw InstallError.refused("That is not an old library Lastbook kept.")
         }
-        if case .pendingRecovery(let d) = pendingState(for: target, settings: settings) {
-            if let d {
-                let refs = [d["old"] as? String, d["new"] as? String].compactMap { $0 }.map(ZipInstall.realPath)
-                if refs.contains(uPath) {
-                    throw InstallError.refused("That folder is still needed to finish recovering an interrupted library switch.")
-                }
-            } else {
+        switch pendingState(for: target, settings: settings) {
+        case .pendingRecovery(let d):
+            let refs = [d["old"] as? String, d["new"] as? String].compactMap { $0 }.map(ZipInstall.realPath)
+            if refs.contains(uPath) {
                 throw InstallError.refused("That folder is still needed to finish recovering an interrupted library switch.")
             }
+        case .corruptRecord:
+            throw InstallError.refused("That folder is still needed to finish recovering an interrupted library switch.")
+        case .none, .otherTarget, .completedSwitch:
+            break
         }
         try FileManager.default.removeItem(at: u)
     }

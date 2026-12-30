@@ -9,6 +9,7 @@ renamed when whole, so an unpack that stops (a crash, power) carries on where it
 An upgrade first moves the old library aside to LastbookData.old-<date>; when the app restarts it opens the new one, and only if
 that fails to open is the old one put back (apply_pending, called by app/main.py before the engine starts).
 """
+import hashlib
 import io
 import json
 import os
@@ -442,7 +443,7 @@ def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256
     return d
 
 
-INDEX_HALVES = ('.json', '.sqlite')     # an address index's receipt and the index, in the order they move
+INDEX_HALVES = ('.json', '.sqlite')     # an address index's receipt and the index, in the order they move, there and back
 CARRY_RECORD = '.carry'                 # beside them while they move: which two files belong together
 
 
@@ -467,26 +468,29 @@ def _carry_index(src, dest, index_id, moved):
     _drop_carry_record(src, dest, index_id)
 
 
-def _file_stamp(path):
-    st = path.stat()
-    return [st.st_size, st.st_mtime_ns]       # a rename keeps both; hashing an index would read all of it
+def _carry_stamp(receipt, index):
+    """What tells these two files from any others, without reading the index. The receipt moves first and is small: its
+    content. The index has not moved yet: a file put in its place, or written to, can be given its size and modification
+    time, but not its file number and its change time. (On Windows the last is the creation time, and the number tells.)
+    When either differs for another reason, such as a disk that numbers its files anew, the two are not joined."""
+    st = index.stat()
+    return {'receipt': hashlib.sha256(receipt.read_bytes()).hexdigest(),
+            'index': [st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino]}
 
 
 def _record_carry(src, dest, index_id):
-    """Written before the first of the two moves, so a stop between them is known for what it is."""
-    _write_json(dest / (index_id + CARRY_RECORD), {h: _file_stamp(src / (index_id + h)) for h in INDEX_HALVES})
+    """Written where the pair is going, before the first of the two moves, so a stop between them is known for what it is."""
+    _write_json(dest / (index_id + CARRY_RECORD), _carry_stamp(src / (index_id + '.json'), src / (index_id + '.sqlite')))
 
 
 def _carry_recorded(src, dest, index_id, here):
-    """Does a record in either folder name exactly these two files: the half `here` in `src`, the other one in `dest`?"""
-    now = {h: _file_stamp((src if h == here else dest) / (index_id + h)) for h in INDEX_HALVES}
-    for folder in (src, dest):
-        try:
-            if json.loads((folder / (index_id + CARRY_RECORD)).read_text(encoding='utf-8')) == now:
-                return True
-        except (OSError, ValueError):
-            continue
-    return False
+    """Does the record name exactly these two files: the half `here` in `src`, the other one in `dest`? It is beside the
+    receipt, which had moved when the carry stopped."""
+    receipt, index = [(src if h == here else dest) / (index_id + h) for h in INDEX_HALVES]
+    try:
+        return json.loads(receipt.with_suffix(CARRY_RECORD).read_text(encoding='utf-8')) == _carry_stamp(receipt, index)
+    except (OSError, ValueError):
+        return False
 
 
 def _drop_carry_record(src, dest, index_id):
@@ -494,7 +498,7 @@ def _drop_carry_record(src, dest, index_id):
         try:
             (folder / (index_id + CARRY_RECORD)).unlink(missing_ok=True)
         except OSError:
-            pass         # it names two files by size and time, so one left behind joins nothing else
+            pass         # it names those two files only, so one left behind joins nothing else
 
 
 def carry_over(old, new, moved=None):
@@ -564,12 +568,16 @@ def _refuse_carried_back(carried, new_lib, target, message):
     A file that cannot go back stays where it is, and the message says where."""
     stuck = []
     pairs = [m.with_suffix('') for m in carried if m.suffix == '.sqlite' and m.with_suffix('.json') in carried]
-    for moved in carried:
+    for moved in sorted(carried, key=lambda m: m.suffix == '.sqlite'):      # a receipt before its index, as they came
         back = target / moved.relative_to(new_lib)
         try:
             if moved.is_file() and not back.exists():
-                if moved.with_suffix('') in pairs and all(moved.with_suffix(h).is_file() for h in INDEX_HALVES):
-                    _record_carry(moved.parent, back.parent, moved.stem)      # one of the two may not make it back
+                if moved.with_suffix('') in pairs:
+                    if moved.suffix == '.json' and moved.with_suffix('.sqlite').is_file():
+                        _record_carry(moved.parent, back.parent, moved.stem)      # the index may not make it back
+                    elif str(moved.with_suffix('.json')) in stuck:
+                        stuck.append(str(moved))                    # together or not at all, this way too
+                        continue
                 os.replace(moved, back)
         except OSError:
             stuck.append(str(moved))

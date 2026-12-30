@@ -445,6 +445,7 @@ def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256
 
 INDEX_HALVES = ('.json', '.sqlite')     # an address index's receipt and the index, in the order they move, there and back
 CARRY_RECORD = '.carry'                 # beside them while they move: which two files belong together
+CHANGE_TIME = os.name != 'nt'           # st_ctime is when a file last changed; on Windows it is when it was created
 
 
 def _carry_index(src, dest, index_id, moved):
@@ -469,18 +470,25 @@ def _carry_index(src, dest, index_id, moved):
 
 
 def _carry_stamp(receipt, index):
-    """What tells these two files from any others, without reading the index. The receipt moves first and is small: its
-    content. The index has not moved yet: a file put in its place, or written to, can be given its size and modification
-    time, but not its file number and its change time. (On Windows the last is the creation time, and the number tells.)
-    When either differs for another reason, such as a disk that numbers its files anew, the two are not joined."""
+    """What tells these two files from any others, without reading the index; None where nothing does. The receipt moves
+    first and is small: its content. The index has not moved yet: a file put in its place, or written to, can be given its
+    size and modification time, but not its change time, nor (for another file) its number.
+
+    Windows has no change time here, and exFAT and FAT disks report the modification time as one, on any system. A write
+    into the index would leave no trace there, so a carry that stopped is not joined. Nor is it when the change time or
+    the number differs for another reason, such as a disk that numbers its files anew."""
     st = index.stat()
+    if not CHANGE_TIME or st.st_ctime_ns == st.st_mtime_ns:
+        return None
     return {'receipt': hashlib.sha256(receipt.read_bytes()).hexdigest(),
             'index': [st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino]}
 
 
 def _record_carry(src, dest, index_id):
     """Written where the pair is going, before the first of the two moves, so a stop between them is known for what it is."""
-    _write_json(dest / (index_id + CARRY_RECORD), _carry_stamp(src / (index_id + '.json'), src / (index_id + '.sqlite')))
+    stamp = _carry_stamp(src / (index_id + '.json'), src / (index_id + '.sqlite'))
+    if stamp:
+        _write_json(dest / (index_id + CARRY_RECORD), stamp)
 
 
 def _carry_recorded(src, dest, index_id, here):
@@ -488,7 +496,8 @@ def _carry_recorded(src, dest, index_id, here):
     receipt, which had moved when the carry stopped."""
     receipt, index = [(src if h == here else dest) / (index_id + h) for h in INDEX_HALVES]
     try:
-        return json.loads(receipt.with_suffix(CARRY_RECORD).read_text(encoding='utf-8')) == _carry_stamp(receipt, index)
+        stamp = _carry_stamp(receipt, index)
+        return stamp is not None and json.loads(receipt.with_suffix(CARRY_RECORD).read_text(encoding='utf-8')) == stamp
     except (OSError, ValueError):
         return False
 

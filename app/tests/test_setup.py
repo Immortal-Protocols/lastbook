@@ -1901,9 +1901,11 @@ class Jobs(Base):
 class Switching(Base):
     def setUp(self):
         super().setUp()
-        p = mock.patch.object(install, 'RENAME_WAITS', (0,))       # a rename refused for good is not waited on here
-        p.start()
-        self.addCleanup(p.stop)
+        for name, value in (('RENAME_WAITS', (0,)),                 # a rename refused for good is not waited on here
+                            ('CHANGE_TIME', True)):                 # a stopped carry is joined again, on Windows too
+            p = mock.patch.object(install, name, value)
+            p.start()
+            self.addCleanup(p.stop)
 
     def lib(self, where, marker):
         (where / 'library-data').mkdir(parents=True)
@@ -2148,7 +2150,10 @@ class Switching(Base):
         for lib, names, whose in ((cur, mine, 'mine'), (new, staged, 'staged')):
             (lib / 'derived' / 'geo' / 'addresses').mkdir(parents=True, exist_ok=True)
             for name in names:
-                (lib / 'derived' / 'geo' / 'addresses' / name).write_text(whose)
+                half = lib / 'derived' / 'geo' / 'addresses' / name
+                half.write_text(whose)
+                hour_ago = time.time_ns() - 3600 * 10**9        # as after an install: renamed into place later than written
+                os.utime(half, ns=(hour_ago, hour_ago))
         return cur, new
 
     def halves(self, lib):
@@ -2238,6 +2243,19 @@ class Switching(Base):
                 install.carry_over(source, dest)
                 self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'another build'})
                 self.assertEqual(self.halves(new), {'DE-BE.json': 'mine'})
+
+    def test_without_a_change_time_a_whole_pair_still_moves_and_still_goes_back(self):
+        """Only joining after a stop needs the change time. An ordinary upgrade, and undoing a refused one, do not."""
+        with mock.patch.object(install, 'CHANGE_TIME', False):
+            cur, new = self.with_index_pair()
+            with self.fail_replace(lambda a, b: a == cur):
+                with self.assertRaises(install.Refused):
+                    install.switch(new, cur)
+            self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+            old = install.switch(new, cur)
+            self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+            self.assertEqual(self.halves(old), {})
+            self.assertEqual(self.records(cur), [])
 
     def test_a_receipt_replaced_after_a_stop_is_not_joined(self):
         """The receipt is told by its content: one of the same size and time from another build does not match."""
@@ -4424,69 +4442,89 @@ class AddressIndexes(Maps):
                     self.assertEqual([p.read_bytes() for p in kept if p.suffix == '.sqlite' and p.exists()], [other_build])
                     self.assertEqual([json.loads(p.read_text()) for p in kept if p.suffix == '.json' and p.exists()], [{'files': receipts[index_id]}])
 
-    def test_an_index_replaced_after_a_stop_with_its_size_and_time_kept_is_not_certified(self):
-        """#486 review: a copy can keep the size and the modification time, so those two do not show it is the same file. The
-        receipt of the index that was there must not certify the one that took its place, whichever way the next start carries."""
-        mf, ca = self.address_manifest()
-        berlin, berlin_receipt = self.add_index(mf, 'DE-BE', 'Berlin')
-        receipts = {'CA': {f['name']: f['sha256'] for f in mf.current['address_indexes'][0]['files']}, 'DE-BE': berlin_receipt}
-        real = os.replace
+    def stopped_carry(self, index_id, payload, receipt, how, back, disk):
+        """A carry that stops once the receipt has moved. The index is then replaced `how`, with its size and modification time
+        kept, and the next start carries on, or `back`. `disk` is what the change time of a file is there. Returns the ids
+        setup lists as installed, and checks that no file was lost."""
+        real, real_stat = os.replace, Path.stat
 
         def stops(a, b, *x, **k):
             if Path(a).suffix == '.sqlite':
-                raise KeyboardInterrupt            # the receipt has moved, the index has not
+                raise KeyboardInterrupt
             return real(a, b, *x, **k)
-        real_stat = Path.stat
 
-        def stat_without_change_time(path, **k):
+        def stat_there(path, **k):
             st = real_stat(path, **k)
-            return SimpleNamespace(st_mode=st.st_mode, st_size=st.st_size, st_mtime_ns=st.st_mtime_ns, st_atime_ns=st.st_atime_ns, st_ino=st.st_ino, st_ctime_ns=0)
-        for index_id, payload in (('CA', ca), ('DE-BE', berlin)):
-            for how in ('left alone', 'renamed over', 'renamed over, no change time', 'deleted first', 'written to'):
+            change = {'frozen': 1, 'creation time': 1, 'modification time': st.st_mtime_ns}.get(disk, st.st_ctime_ns)
+            return SimpleNamespace(st_mode=st.st_mode, st_size=st.st_size, st_mtime_ns=st.st_mtime_ns, st_atime_ns=st.st_atime_ns, st_ino=st.st_ino, st_ctime_ns=change)
+        where = self.tmp / f'{index_id}-{how}-{back}-{disk}'
+        cur, new = where / 'LastbookData', where / 'staged' / 'LastbookData'
+        for lib in (cur, new):
+            (lib / 'library-data').mkdir(parents=True)
+            (lib / 'library-data/catalog.json').write_text('{}')
+        index = cur / f'derived/geo/addresses/{index_id}.sqlite'
+        index.parent.mkdir(parents=True)
+        index.write_bytes(payload)
+        hour_ago = time.time_ns() - 3600 * 10**9
+        os.utime(index, ns=(hour_ago, hour_ago))
+        index.with_suffix('.json').write_text(json.dumps({'files': receipt}))
+        content = payload
+        with mock.patch.object(Path, 'stat', stat_there), mock.patch.object(install, 'CHANGE_TIME', disk != 'creation time'):
+            with mock.patch.object(os, 'replace', stops), self.assertRaises(KeyboardInterrupt):
+                install.carry_over(cur, new)
+            if how != 'left alone':
+                content, was = b'x' * len(payload), index.stat()
+                other = index if how == 'written to' else index.with_name('other')
+                time.sleep(0.05)                   # past the step of a coarse disk clock
+                if how == 'deleted first':         # a disk may then give the new file the old one's number
+                    index.unlink()
+                other.write_bytes(content)
+                os.utime(other, ns=(was.st_atime_ns, was.st_mtime_ns))
+                if other != index:
+                    os.replace(other, index)
+                now = index.stat()
+                self.assertEqual((now.st_size, now.st_mtime_ns), (was.st_size, was.st_mtime_ns))
+            if back:
+                install.carry_over(new, cur)
+                libs = (cur, new)
+            else:
+                libs = (cur, install.switch(new, cur))
+        files = [lib / f'derived/geo/addresses/{index_id}{half}' for lib in libs for half in ('.sqlite', '.json')]
+        self.assertEqual([f.read_bytes() for f in files if f.suffix == '.sqlite' and f.exists()], [content])
+        self.assertEqual([json.loads(f.read_text()) for f in files if f.suffix == '.json' and f.exists()], [{'files': receipt}])
+        return cur
+
+    def two_indexes(self):
+        mf, ca = self.address_manifest()
+        berlin, receipt = self.add_index(mf, 'DE-BE', 'Berlin')
+        return mf, (('CA', ca, {f['name']: f['sha256'] for f in mf.current['address_indexes'][0]['files']}), ('DE-BE', berlin, receipt))
+
+    def test_an_index_replaced_after_a_stop_with_its_size_and_time_kept_is_not_certified(self):
+        """#486 review: a copy can keep the size and the modification time, so those two do not show it is the same file. The
+        receipt of the index that was there must not certify the one that took its place, whichever way the next start carries."""
+        mf, indexes = self.two_indexes()
+        cases = [(how, 'its own') for how in ('left alone', 'renamed over', 'deleted first', 'written to')] + [('renamed over', 'frozen')]
+        if os.name == 'nt':        # no change time to tell a write by, and carry_over does not rely on one there: the next test
+            cases.remove(('written to', 'its own'))
+        for index_id, payload, receipt in indexes:
+            for how, disk in cases:
                 for back in (False, True):
-                    with self.subTest(index_id=index_id, how=how, back=back):
-                        where = self.tmp / f'{index_id}-{how}-{back}'
-                        cur, new = where / 'LastbookData', where / 'staged' / 'LastbookData'
-                        for lib in (cur, new):
-                            (lib / 'library-data').mkdir(parents=True)
-                            (lib / 'library-data/catalog.json').write_text('{}')
-                        index = cur / f'derived/geo/addresses/{index_id}.sqlite'
-                        index.parent.mkdir(parents=True)
-                        index.write_bytes(payload)
-                        index.with_suffix('.json').write_text(json.dumps({'files': receipts[index_id]}))
-                        if how.endswith('no change time'):     # as on Windows, where only the file number tells them apart
-                            same = mock.patch.object(Path, 'stat', stat_without_change_time)
-                            same.start()
-                            self.addCleanup(same.stop)
-                        with mock.patch.object(os, 'replace', stops), self.assertRaises(KeyboardInterrupt):
-                            install.carry_over(cur, new)
-                        content = payload
-                        if how != 'left alone':
-                            content, was = b'x' * len(payload), index.stat()
-                            other = index.with_name('other')
-                            time.sleep(0.05)                   # past the step of a coarse disk clock
-                            if how == 'deleted first':         # a disk may then give the new file the old one's number
-                                index.unlink()
-                            if how == 'written to':            # the same file with other content
-                                other = index
-                            other.write_bytes(content)
-                            os.utime(other, ns=(was.st_atime_ns, was.st_mtime_ns))
-                            if other != index:
-                                os.replace(other, index)
-                            now = index.stat()
-                            self.assertEqual((now.st_size, now.st_mtime_ns), (was.st_size, was.st_mtime_ns))
-                        if back:
-                            install.carry_over(new, cur)
-                            libs = (cur, new)
-                        else:
-                            libs = (cur, install.switch(new, cur))
-                        if how.endswith('no change time'):
-                            same.stop()
+                    with self.subTest(index_id=index_id, how=how, back=back, disk=disk):
+                        cur = self.stopped_carry(index_id, payload, receipt, how, back, disk)
                         listed = self.setup('manage', current=cur, manifest=mf).current_info()['address_indexes']
                         self.assertEqual(listed, [index_id] if how == 'left alone' else [])
-                        files = [lib / f'derived/geo/addresses/{index_id}{half}' for lib in libs for half in ('.sqlite', '.json')]
-                        self.assertEqual([f.read_bytes() for f in files if f.suffix == '.sqlite' and f.exists()], [content])
-                        self.assertEqual([json.loads(f.read_text()) for f in files if f.suffix == '.json' and f.exists()], [{'files': receipts[index_id]}])
+
+    def test_without_a_change_time_a_stopped_carry_is_not_joined(self):
+        """#486 review: Windows gives the creation time as st_ctime, and exFAT and FAT disks give the modification time on any
+        system. A write into the index then leaves no trace, so the receipt and the index stay apart, untouched or not."""
+        mf, indexes = self.two_indexes()
+        for index_id, payload, receipt in indexes:
+            for how in ('left alone', 'renamed over', 'written to'):
+                for disk in ('creation time', 'modification time'):
+                    for back in (False, True):
+                        with self.subTest(index_id=index_id, how=how, back=back, disk=disk):
+                            cur = self.stopped_carry(index_id, payload, receipt, how, back, disk)
+                            self.assertEqual(self.setup('manage', current=cur, manifest=mf).current_info()['address_indexes'], [])
 
     def test_upgrade_carries_only_files_named_by_an_address_index_id(self):
         """carry_over moves an index and its receipt when the name before .sqlite or .json is an address-index id, and

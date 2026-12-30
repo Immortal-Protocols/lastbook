@@ -265,6 +265,11 @@ not read. If the switch stops between the moves, or putting them back does, the 
 names and removes it. An index in one library and a receipt in the other without such a record, or with one that no longer
 matches, may be from different builds: both stay where they are.
 
+The change time is what shows a write into the index. Windows does not give one (`st_ctime` is the creation time there),
+and exFAT and FAT disks report the modification time in its place on any system. No record is written there, and after a
+stop between the two moves the index stays in the old library and has to be added again. A move that fails, rather than
+stops, is still undone as above.
+
 A desktop app built before this rule (1.1.18 among them) takes two letters only. It refuses a fetched manifest that lists
 a regional index whole, keeps the copy it was built with and does not see options published after it. The iPad app
 fetches nothing: its list is generated from the published manifest (`mobile/ipad/tools/gen_install_catalog.py`) and

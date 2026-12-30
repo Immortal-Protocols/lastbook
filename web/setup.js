@@ -84,7 +84,7 @@
   let shortfall = null;   // the answer to a start that had no room: {need_bytes, free_bytes}
   let pollT = 0;
   let confirmCancel = false, confirmRemove = false, confirmOld = false, cancelling = false;
-  let note = '', noteOk = false;
+  let note = '', noteOk = false, noteI18n = null;
   let emptyTries = 0;     // times state was asked again because the manifest came back with no libraries
   let shown = '';         // the state answer the screen last drew: a background answer the same as it draws nothing
   let repair = null;      // a repair under way: {fixed} turns true once it had to download something; {sure}: this page saw it from the start
@@ -156,8 +156,8 @@
   const modelFits = id => !!(id ? modelFit(id).fits : (S.hardware && S.hardware.ai && S.hardware.ai.fits));
   const aiFits = () => (models().length > 1 ? models().some(m => modelFits(m.id)) : !!(S.hardware && S.hardware.ai && S.hardware.ai.fits));
   const bestFittingModel = () => {
-    const rec = (S.recommend || {}).model;
-    if (rec && modelById(rec) && modelFits(rec)) return rec;
+    const rec = (S.recommend || {}).model, rm = rec ? modelById(rec) : null;
+    if (rm && rm.available !== false && modelFits(rec)) return rec;
     const fit = models().filter(m => modelFits(m.id));
     return fit.length ? fit.slice().sort((a, b) => (b.memory_bytes || b.size || 0) - (a.memory_bytes || a.size || 0))[0].id : null;
   };
@@ -271,7 +271,7 @@
     const back = sel && main.querySelector(sel);
     if (back && !back.disabled) back.focus({ preventScroll: true });
   }
-  function go(v) { view = v; confirmCancel = confirmRemove = confirmOld = false; note = ''; srv.open = false; srv.note = ''; if (v === 'manage' || v === 'choose') repair = null; render(true) }
+  function go(v) { view = v; confirmCancel = confirmRemove = confirmOld = false; note = ''; noteI18n = null; srv.open = false; srv.note = ''; if (v === 'manage' || v === 'choose') repair = null; render(true) }
 
   /* ---- this computer */
   function computer() {
@@ -289,11 +289,40 @@
     const r = S.recommend || {}, p = packById(r.pack);
     if (!p) return r.why ? `<p class="s-rec bad">${ico('warn')}<span>${esc(r.why)}</span></p>` : '';
     const recM = modelById(r.model) || modelById(bestFittingModel());
-    const ai = r.ai && (recM ? modelFits(recM.id) : aiFits());
+    const ai = r.ai && (recM ? recM.available !== false && modelFits(recM.id) : aiFits());
     const multi = allModels().length > 1 && ai && recM;
     const what = `${esc(p.title)}${multi ? ' with ' + esc(recM.title) : ai ? ' with the local AI' : ''}`;
-    const i18nAttr = multi ? '' : i18n(ai ? 'setup.suggestedWithAi' : 'setup.suggestedLibrary', { library: p.title });
+    const i18nAttr = multi ? i18n('setup.suggestedWithModel', { library: p.title, model: recM.title })
+      : i18n(ai ? 'setup.suggestedWithAi' : 'setup.suggestedLibrary', { library: p.title });
     return `<p class="s-rec">${ico('ok')}<span><b${i18nAttr}>Suggested: ${what}.</b> ${esc(r.why || '')}</span></p>`;
+  }
+
+  const TIER_SUMMARY = {
+    'gemma-4-e2b': ['Compact and fast · for computers with 8 GB of memory or more.', 'setup.aiTierCompact'],
+    'gemma-4-e4b': ['Balanced quality and speed · for computers with 12 GB of memory or more.', 'setup.aiTierBalanced'],
+    'gemma-4-26b-a4b': ['Strongest answers · for computers with 24 GB of memory or a large graphics card.', 'setup.aiTierFull'],
+  };
+  function memoryWhyTag(fitInfo, fallback) {
+    const info = fitInfo || {}, need = info.in_ram_bytes || info.needs_bytes, have = (S.hardware || {}).ram_bytes;
+    const raw = String(info.why || '');
+    if (isFinite(need) && need > 0 && isFinite(have) && have > 0 && !raw.includes('<')) {
+      const p = { need: ram(need), have: ram(have) };
+      return `<small${i18n('setup.aiNeedsMemory', p)}>Needs about ${esc(p.need)} of memory; this computer has ${esc(p.have)}.</small>`;
+    }
+    if (!raw) return `<small${i18n('setup.aiNotEnoughMemory')}>${esc(fallback || 'This computer does not have enough memory for this model.')}</small>`;
+    return `<small>${esc(raw)}</small>`;
+  }
+  function modelDescTag(x, fits, has, fitInfo) {
+    if (x.available === false) {
+      return x.memory_provisional
+        ? `<small${i18n('setup.aiPendingVerification')}>Unavailable until memory use at the full context window is verified.</small>`
+        : `<small${i18n('setup.notReady')}>Not ready to download yet</small>`;
+    }
+    if (!fits && !has) return memoryWhyTag(fitInfo);
+    const known = TIER_SUMMARY[x.id];
+    if (known && (!x.summary || x.summary === known[0])) return `<small${i18n(known[1])}>${esc(known[0])}</small>`;
+    if (x.summary) return `<small>${esc(x.summary)}</small>`;
+    return `<small${i18n('setup.localAiAbout')}>Answers questions from the library, in plain words. Works offline.</small>`;
   }
 
   /* ---- choose */
@@ -316,32 +345,35 @@
       const cards = allM.map(x => {
         const has = instM.includes(x.id), fits = modelFits(x.id), fitInfo = modelFit(x.id);
         const off = x.available === false || (!fits && !has);
-        const isRec = !has && fits && recId === x.id && (S.recommend || {}).ai !== false;
-        const checked = choice.ai && choice.model === x.id;
+        const isRec = x.available !== false && !has && fits && recId === x.id && (S.recommend || {}).ai !== false;
+        const checked = choice.ai && choice.model === x.id && !off;
         const badge = x.available === false ? `<span class="s-badge later"${i18n('setup.comingLater')}>Coming later</span>`
           : has ? `<span class="s-badge here"${i18n('setup.installed')}>Installed</span>`
           : isRec ? `<span class="s-badge rec"${i18n('setup.suggested')}>Suggested</span>`
-          : fits ? `<span class="s-badge"${i18n('setup.optional')}>Fits this computer</span>`
+          : fits ? `<span class="s-badge"${i18n('setup.fitsThisComputer')}>Fits this computer</span>`
           : `<span class="s-badge later"${i18n('setup.notForThisComputer')}>Not for this computer</span>`;
-        const desc = x.available === false ? 'Not ready to download yet.'
-          : (!fits && !has) ? (fitInfo.why || 'This computer does not have enough memory for this model.')
-          : (x.summary || 'Answers questions from the library, in plain words. Works offline.');
+        const provisional = Boolean(x.memory_provisional || fitInfo.provisional);
+        const memBytes = isFinite(fitInfo.needs_bytes) && fitInfo.needs_bytes > 0 ? fitInfo.needs_bytes
+          : (isFinite(x.memory_bytes) && x.memory_bytes > 0 ? x.memory_bytes + Math.round(2.5 * 1024 ** 3) : 0);
+        const memTag = memBytes ? (provisional
+          ? `<span${i18n('setup.provisionalMemory', { memory: ram(memBytes) })}>~${ram(memBytes)} memory (provisional estimate)</span>`
+          : `<span${i18n('setup.aboutMemory', { memory: ram(memBytes) })}>~${ram(memBytes)} memory</span>`) : '';
         const got = foundFor('model', x.id);
-        const sizes = x.available === false ? `<span${i18n('setup.notReady')}>Not ready to download yet</span>`
+        const sizes = x.available === false ? `<span${i18n('setup.notReady')}>Not ready to download yet</span>${provisional ? memTag : ''}`
           : has ? `<span${i18n('setup.onThisComputer')}>On this computer</span><span>${size(x.size)}</span>`
-          : (!fits && !has) ? `<span>${size(x.size)} download</span>`
-          : `${got ? `<span${i18n('setup.alreadyDownloaded')}>Already downloaded</span>` : `<span${i18n('setup.aboutDownload', { size: size(x.size) })}>About ${size(x.size)} download</span>`}${fitInfo.needs_bytes ? `<span>~${ram(fitInfo.needs_bytes)} memory</span>` : ''}`;
+          : (!fits && !has) ? `<span${i18n('setup.sizeDownload', { size: size(x.size) })}>${size(x.size)} download</span>${provisional ? memTag : ''}`
+          : `${got ? `<span${i18n('setup.alreadyDownloaded')}>Already downloaded</span>` : `<span${i18n('setup.aboutDownload', { size: size(x.size) })}>About ${size(x.size)} download</span>`}${memTag}`;
         return `<label class="s-opt s-ai${off ? ' off' : ''}">
           <input type="radio" name="aiModel" value="${esc(x.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
           <span class="s-opt-in"><span class="s-opt-h"><b>${esc(x.title)}</b>${badge}</span>
-          <small>${esc(desc)}</small>
+          ${modelDescTag(x, fits, has, fitInfo)}
           <span class="s-sizes">${sizes}</span></span></label>`;
       });
       if (!instM.length) {
         cards.push(`<label class="s-opt s-ai">
           <input type="radio" name="aiModel" value=""${!choice.ai ? ' checked' : ''}>
-          <span class="s-opt-in"><span class="s-opt-h"><b>No local AI</b><span class="s-badge">Library only</span></span>
-          <small>Skip the AI download. Search, guides and reading work the same, and you can add a model later.</small>
+          <span class="s-opt-in"><span class="s-opt-h"><b${i18n('setup.noLocalAi')}>No local AI</b><span class="s-badge"${i18n('setup.libraryOnly')}>Library only</span></span>
+          <small${i18n('setup.noLocalAiAbout')}>Skip the AI download. Search, guides and reading work the same, and you can add a model later.</small>
           <span class="s-sizes"><span${i18n('setup.none')}>None</span></span></span></label>`);
       }
       ai = `<p class="s-hint" style="margin:-4px 0 10px"${i18n('setup.localAiAbout')}>Answers questions from the library, in plain words. Works offline.</p>
@@ -357,7 +389,7 @@
             <small>${esc((S.hardware.ai && S.hardware.ai.why) || 'This computer does not have enough memory for it.')}</small></span></div>`;
     }
     const found = (S.found || []).map((f, i) => f.rejected ? `<div class="s-found off">${ico('file')}<span><b>${esc(f.name || f.path.split(/[\\/]/).pop())}</b><small>${esc(home(f.path))} · doesn’t match the published file, so it is not used</small></span></div>`
-      : f.size_ok === false ? '' : `<div class="s-found">${ico(f.kind === 'library' ? 'folder' : 'file')}<span><b${f.kind === 'library' ? i18n('setup.foundLibrary') : f.kind === 'model' && allM.length <= 1 ? i18n('setup.foundAi') : packById(f.id) ? i18n('setup.libraryOf', { library: packById(f.id).title }) : ''}>${esc(f.kind === 'library' ? 'A Lastbook library' : f.kind === 'model' ? (allM.length > 1 && modelById(f.id) ? modelById(f.id).title + ' AI file' : 'The local AI file') : (packById(f.id) ? packById(f.id).title + ' library' : f.title || f.name))}</b><small>${esc(home(f.path))}${f.size ? ' · ' + size(f.size) : ''}</small></span>
+      : f.size_ok === false ? '' : `<div class="s-found">${ico(f.kind === 'library' ? 'folder' : 'file')}<span><b${f.kind === 'library' ? i18n('setup.foundLibrary') : f.kind === 'model' ? (allM.length > 1 && modelById(f.id) ? i18n('setup.foundModelFile', { model: modelById(f.id).title }) : i18n('setup.foundAi')) : packById(f.id) ? i18n('setup.libraryOf', { library: packById(f.id).title }) : ''}>${esc(f.kind === 'library' ? 'A Lastbook library' : f.kind === 'model' ? (allM.length > 1 && modelById(f.id) ? modelById(f.id).title + ' AI file' : 'The local AI file') : (packById(f.id) ? packById(f.id).title + ' library' : f.title || f.name))}</b><small>${esc(home(f.path))}${f.size ? ' · ' + size(f.size) : ''}</small></span>
         <button class="btn plain" data-use="${i}"${i18n('setup.useFound')}>Use the file you already have</button></div>`).join('');
 
     main.innerHTML = `${c ? `<button class="s-link" id="toManage">${ico('back')}<span data-i18n="setup.settingsTitle">Library and local AI</span></button>` : ''}
@@ -612,30 +644,34 @@
 
   function manageAiRows(c) {
     const avail = models(), multi = allModels().length > 1;
-    if (!avail.length) return '';
     const instIds = installedModels(), inst = instIds.map(modelById).filter(Boolean);
+    if (!avail.length && !inst.length) return '';
     const otherFitting = avail.filter(x => !instIds.includes(x.id) && modelFits(x.id));
     if (!multi) {
-      const m = avail[0];
+      const m = avail[0] || inst[0];
       return `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b><small${c.model ? i18n('setup.aiHere', { size: size(m.size) }) : aiFits() ? i18n('setup.aiNotInstalled', { size: size(m.size) }) : ''}>${c.model ? 'On this computer · ' + size(m.size) : aiFits() ? 'Not installed · about ' + size(m.size) : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
         ${c.model ? (!CAN.removeAi ? '' : confirmRemove ? `<span class="s-confirm"><button class="btn danger" id="rmYes"${i18n('setup.remove')}>Remove</button><button class="btn plain" id="rmNo"${i18n('setup.keep')}>Keep</button></span>` : `<button class="btn plain" id="rmAi"${i18n('setup.remove')}>Remove</button>`) : aiFits() ? `<button class="btn" id="addAi"${i18n('setup.add')}>Add</button>` : ''}</div>`;
     }
     if (!inst.length) {
       const best = modelById(bestFittingModel()) || avail[0];
-      return `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b><small>${aiFits() ? `Suggested for this computer: ${esc(best.title)} · about ${size(best.size)}` : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
-        ${aiFits() ? `<button class="btn" id="addAi">Choose model…</button>` : ''}</div>`;
+      const sub = aiFits() && best
+        ? `<small${i18n('setup.aiSuggestedHere', { model: best.title, size: size(best.size) })}>Suggested for this computer: ${esc(best.title)} · about ${size(best.size)}</small>`
+        : memoryWhyTag(S.hardware && S.hardware.ai, 'Not for this computer.');
+      return `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b>${sub}</span>
+        ${aiFits() ? `<button class="btn" id="addAi"${i18n('setup.chooseModel')}>Choose model…</button>` : ''}</div>`;
     }
     const rows = inst.map(im => {
       const active = im.id === c.model, fits = modelFits(im.id), askRm = confirmRemove === im.id;
-      const sub = `${active ? 'Active on this computer' : 'Installed on this computer'} · ${size(im.size)}${!fits ? ' · Too large for this computer’s memory' : ''}`;
-      return `<div class="s-row">${ico('ai', 's-ri')}<span><b>Local AI · ${esc(im.title)}</b><small>${sub}</small></span>
-        <span class="s-confirm">${active ? '<span class="s-badge here">Active</span>' : fits ? `<button class="btn" data-use-ai="${esc(im.id)}">Use</button>` : ''}
+      const subKey = active ? 'setup.aiActiveHere' : fits ? 'setup.aiInstalledHere' : 'setup.aiInstalledTooLarge';
+      const sub = `${active ? 'Active on this computer' : 'Installed on this computer'} · ${size(im.size)}${!active && !fits ? ' · Too large for this computer’s memory' : ''}`;
+      return `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAiNamed', { model: im.title })}>Local AI · ${esc(im.title)}</b><small${i18n(subKey, { size: size(im.size) })}>${sub}</small></span>
+        <span class="s-confirm">${active ? `<span class="s-badge here"${i18n('setup.active')}>Active</span>` : fits ? `<button class="btn" data-use-ai="${esc(im.id)}"${i18n('setup.useModel')}>Use</button>` : ''}
         ${!CAN.removeAi ? '' : askRm ? `<button class="btn danger" data-rm-yes="${esc(im.id)}"${i18n('setup.remove')}>Remove</button><button class="btn plain" data-rm-no="${esc(im.id)}"${i18n('setup.keep')}>Keep</button>` : `<button class="btn plain"${inst.length === 1 ? ' id="rmAi"' : ''} data-rm-ai="${esc(im.id)}"${i18n('setup.remove')}>Remove</button>`}</span></div>`;
     });
     if (otherFitting.length) {
-      const list = otherFitting.map(x => `${esc(x.title)} (${size(x.size)})`).join(' · ');
-      rows.push(`<div class="s-row">${ico('ai', 's-ri')}<span><b>Other local AI models</b><small>${list} also ${otherFitting.length === 1 ? 'fits' : 'fit'} this computer.</small></span>
-        <button class="btn plain" id="addAi">Add model…</button></div>`);
+      const list = otherFitting.map(x => `${x.title} (${size(x.size)})`).join(' · ');
+      rows.push(`<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.otherModels')}>Other local AI models</b><small${i18n('setup.otherModelsFit', { models: list })}>Also fits this computer: ${esc(list)}.</small></span>
+        <button class="btn plain" id="addAi"${i18n('setup.addModel')}>Add model…</button></div>`);
     }
     return rows.join('');
   }
@@ -663,7 +699,7 @@
       <div class="s-have"><div class="s-row">${ico('folder', 's-ri')}<span><b data-i18n="setup.copyTitle">Copy for someone else</b><small${i18n('setup.copyAbout')}>Puts this library on a drive, with a START-HERE.txt, so someone can set up Lastbook with no internet. Nothing of yours is copied.</small></span><button class="btn plain" id="copyOut"${i18n('setup.copyToDrive')}>Copy to a drive…</button></div></div>
       <div class="s-go left">${CAN.repair ? `<button class="btn plain" id="repair">${ico('repair')}<span${i18n('setup.repair')}>Check and repair</span></button>` : ''}
         <button class="s-link" id="otherLib">${ico('folder')}<span${i18n('setup.otherLibrary')}>Open another library folder</span></button></div>
-      <p class="s-note${noteOk ? ' ok' : ''}" id="haveNote"${note ? '' : ' hidden'}>${esc(note)}</p>
+      <p class="s-note${noteOk ? ' ok' : ''}" id="haveNote"${note ? (noteI18n ? i18n(noteI18n[0], noteI18n[1]) : '') : ' hidden'}>${esc(note)}</p>
       ${U && U.supported ? `<h2${i18n('setup.appUpdates')}>App updates</h2>${updatesBox()}` : ''}`;
     wireUpdates();
     cloudPoll(c);
@@ -679,11 +715,11 @@
     };
     if ($('#rmAi') && allModels().length <= 1) $('#rmAi').onclick = () => { confirmRemove = true; manageView(); $('#rmNo').focus() };
     if ($('#rmNo')) $('#rmNo').onclick = () => { confirmRemove = false; manageView(); $('#rmAi').focus() };
-    if ($('#rmYes')) $('#rmYes').onclick = () => act('remove-ai', 'The local AI was removed.');   // the engine stops the AI first
+    if ($('#rmYes')) $('#rmYes').onclick = () => act('remove-ai', 'The local AI was removed.', undefined, ['setup.localAiRemoved']);   // the engine stops the AI first
     main.querySelectorAll('[data-use-ai]').forEach(b => b.onclick = () => {
-      const mid = b.dataset.useAi, m = modelById(mid);
+      const mid = b.dataset.useAi, m = modelById(mid), label = (m && m.title) || mid;
       b.disabled = true;
-      act('select-ai', `Chat now answers with ${(m && m.title) || mid}.`, { model: mid });
+      act('select-ai', `Chat now answers with ${label}.`, { model: mid }, ['setup.nowAnswersWith', { model: label }]);
     });
     main.querySelectorAll('[data-rm-ai]').forEach(b => b.onclick = () => {
       const mid = b.dataset.rmAi;
@@ -697,24 +733,25 @@
     });
     main.querySelectorAll('[data-rm-yes]').forEach(b => b.onclick = () => {
       const mid = b.dataset.rmYes, m = modelById(mid);
-      act('remove-ai', `${(m && m.title) || 'The local AI'} was removed.`, { model: mid });
+      act('remove-ai', `${(m && m.title) || 'The local AI'} was removed.`, { model: mid },
+          m ? ['setup.modelRemoved', { model: m.title }] : ['setup.localAiRemoved']);
     });
     if ($('#rmOld')) $('#rmOld').onclick = () => { confirmOld = true; manageView(); $('#oldNo').focus() };
     if ($('#oldNo')) $('#oldNo').onclick = () => { confirmOld = false; manageView(); $('#rmOld').focus() };
     if ($('#oldYes')) $('#oldYes').onclick = () => act('delete-old', 'The old library is being deleted.', { path: old.path });
     if ($('#checkNow')) $('#checkNow').onclick = async () => {   // the Repair check alone: it downloads and changes nothing
       const r = await call('start', { check: true }).catch(e => ({ error: e.message }));
-      if (!r || r.error) { note = (r && r.error) || 'The check could not start.'; manageView(); return }
+      if (!r || r.error) { note = (r && r.error) || 'The check could not start.'; noteI18n = null; manageView(); return }
       repair = null; S.job = r; go('job'); poll();
     };
     if ($('#copyOut')) $('#copyOut').onclick = async () => {   // #114: choose the drive, then say what will be copied before copying
       const r = await call('pick', {}).catch(() => null);
-      if (!r || !r.path) { if (!r) { note = 'The picker could not open. Try again.'; manageView() } return }
+      if (!r || !r.path) { if (!r) { note = 'The picker could not open. Try again.'; noteI18n = null; manageView() } return }
       copyTo = r; go('copy');
     };
     if ($('#repair')) $('#repair').onclick = async () => {
       const r = await call('start', { repair: true, ai: !!c.model }).catch(e => ({ error: e.message }));
-      if (!r || r.error) { note = (r && r.error) || 'Repair could not start.'; manageView(); return }
+      if (!r || r.error) { note = (r && r.error) || 'Repair could not start.'; noteI18n = null; manageView(); return }
       repair = { fixed: false, sure: true }; S.job = r; go('job'); poll();
     };
     renderServer();
@@ -759,12 +796,12 @@
       : [files ? `${files} damaged or missing` : '', ai ? 'the local AI file did not match' : '', map ? 'the detailed map is damaged' : ''].filter(Boolean).join(' · ') || 'every file as published';
     return `Last checked ${esc(when)} · ${what}`;
   }
-  async function act(path, done, body) {
+  async function act(path, done, body, doneKey) {
     const r = await call(path, body || {}).catch(e => ({ error: e.status === 404 ? 'This Lastbook cannot do that yet.' : e.message }));
     confirmRemove = confirmOld = false;
     noteOk = !(r && r.error);
-    if (r && r.error) note = r.error;
-    else { note = done; S = await call('state').catch(() => S) }
+    if (r && r.error) { note = r.error; noteI18n = null }
+    else { note = done; noteI18n = doneKey || null; S = await call('state').catch(() => S) }
     manageView();
     const n = $('#haveNote'); if (n) { n.tabIndex = -1; n.focus() }
   }
@@ -1028,7 +1065,7 @@
     $('#back').onclick = async () => { S = await call('state').catch(() => S); go('manage') };
     if ($('#doRepair')) $('#doRepair').onclick = async () => {
       const x = await call('start', { repair: true, ai: !!(S.current && S.current.model) }).catch(e => ({ error: e.message }));
-      if (!x || x.error) { note = (x && x.error) || 'Repair could not start.'; go('manage'); return }
+      if (!x || x.error) { note = (x && x.error) || 'Repair could not start.'; noteI18n = null; go('manage'); return }
       repair = { fixed: false, sure: true }; S.job = x; go('job'); poll();
     };
   }

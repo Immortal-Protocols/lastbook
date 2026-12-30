@@ -27,6 +27,10 @@ SIZE = 16_947_541_728
 SHA256 = 'f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f'
 NAME = 'Gemma 4 26B A4B (Unsloth 4-bit, UD-Q4_K_M)'
 SOURCE = 'unsloth/gemma-4-26B-A4B-it-GGUF, revision c099eb48e663fd284577b04978a94ffccb261841'
+# Conservative provisional memory estimates at --ctx 16384 (weights + 16K KV cache + compute buffer headroom),
+# kept gated (available: False in packaging/release_manifest.py) until measured with lastbook-llm --ctx 16384 --measure:
+PROVISIONAL_MEMORY_E2B = 4_800_000_000
+PROVISIONAL_MEMORY_E4B = 7_500_000_000
 MEASURED_MEMORY_26B = 18_160_150_464 + 867_233_792     # Mac Studio M3 Ultra, 12 Nov 2026, --ctx 16384: device_bytes + host_bytes
 CTX = 16384               # tokens the model holds: the system prompt, sources, the conversation and the answer
 RESERVE = 2.5 * 2**30     # memory left for the system and the rest of Lastbook beyond what llama.cpp measures for the model
@@ -44,17 +48,17 @@ def models():
          'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': 3_106_738_272,
          'sha256': '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8',
          'source': 'unsloth/gemma-4-E2B-it-GGUF, revision 0314792d7f1f7e229411f620751375812bb9faf2',
-         'memory_bytes': 3_886_738_272},
+         'memory_bytes': PROVISIONAL_MEMORY_E2B, 'memory_measured': False},
         {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'name': 'Gemma 4 E4B (Unsloth 4-bit, Q4_K_M)',
          'summary': 'Balanced quality and speed · for computers with 12 GB of memory or more.',
          'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': 4_977_171_584,
          'sha256': '85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87',
          'source': 'unsloth/gemma-4-E4B-it-GGUF, revision bfc15c382204943c3a8fff0c750b94ae2364d7a3',
-         'memory_bytes': 6_104_171_584},
+         'memory_bytes': PROVISIONAL_MEMORY_E4B, 'memory_measured': False},
         {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'name': NAME,
          'summary': 'Strongest answers · for computers with 24 GB of memory or a large graphics card.',
          'file': FILE, 'size': SIZE, 'sha256': SHA256, 'source': SOURCE,
-         'memory_bytes': MEASURED_MEMORY_26B},
+         'memory_bytes': MEASURED_MEMORY_26B, 'memory_measured': True},
     ]
 
 
@@ -111,25 +115,41 @@ def _stamp(p):
     return [str(p), st.st_size, st.st_mtime_ns]
 
 
-def mark_checked(path, sha256):
+def mark_checked(path, sha256, *, select=True):
     """For setup: it has just checked this file's SHA-256 while downloading it, so the AI need not read it again.
-    sha256 is the digest setup computed; it must match one of the published model files, or nothing is recorded."""
+    sha256 is the digest setup computed; it must match one of the published model files, or nothing is recorded.
+    select=False (used during Check/Repair) records the verified digest without changing the user's chosen model tier."""
     p = Path(path)
     spec = model_by_file(p.name)
     if not spec or p.stat().st_size != spec['size'] or str(sha256).lower() != spec['sha256']:
         raise ValueError('not the model file')
     stamp = _stamp(p)
-    LOCAL.saved['checked'] = stamp
-    checked_files = LOCAL.saved.get('checked_files')
-    if not isinstance(checked_files, dict):
-        checked_files = {}
-    checked_files[p.name] = stamp
-    LOCAL.saved['checked_files'] = checked_files
-    prev_id = (LOCAL.spec or {}).get('id')
-    LOCAL.saved['model'] = spec['id']
-    _save(LOCAL.saved)
-    if prev_id and prev_id != spec['id'] and LOCAL.state in ('ready', 'loading'):
-        LOCAL.stop('switched to newly installed model')
+    stop_old = False
+    with LOCAL.lock:
+        checked_files = LOCAL.saved.get('checked_files')
+        if not isinstance(checked_files, dict):
+            checked_files = {}
+        prev_stamp = checked_files.get(p.name)
+        checked_files[p.name] = stamp
+        LOCAL.saved['checked_files'] = checked_files
+        prev_id = (LOCAL.spec or {}).get('id')
+        if select:
+            LOCAL.saved['checked'] = stamp
+            LOCAL.saved['model'] = spec['id']
+            if prev_id != spec['id']:
+                LOCAL._epoch += 1
+                if LOCAL.state in ('ready', 'loading'):
+                    stop_old = True
+                elif LOCAL.state in ('checking', 'measuring'):
+                    LOCAL.state, LOCAL.pct, LOCAL.message = ('absent' if LOCAL.enabled() else 'off'), None, ''
+        else:
+            if 'checked' not in LOCAL.saved:
+                LOCAL.saved['checked'] = stamp
+            if prev_id == spec['id'] and prev_stamp != stamp and LOCAL.state in ('ready', 'loading'):
+                stop_old = True
+        _save(LOCAL.saved)
+    if stop_old:
+        LOCAL.stop('switched to newly installed model' if select else 'repaired active model')
 
 
 # ----------------------------------------------------------------------------------------------------------- the model --
@@ -150,6 +170,7 @@ class Local:
     def __init__(self):
         self.lock = threading.RLock()
         self.gen_lock = threading.Lock()       # one answer at a time: the model holds one conversation
+        self._epoch = 0                        # bumped by every new selection, discovery or on/off toggle so stale work is discarded
         self.state, self.pct, self.message = 'absent', None, ''
         self.path, self.fit, self.ready_info = None, None, None
         self.spec = None
@@ -162,6 +183,9 @@ class Local:
         self.saved = _load()
         self.runner = runner_path()
         self._started = False
+
+    def _current(self, epoch):
+        return self._epoch == epoch and self.enabled()
 
     def _active_spec(self):
         return self.spec or model_by_id(self.saved.get('model')) or models()[-1]
@@ -222,32 +246,56 @@ class Local:
                     wrong = (spec, p, size)
         return found_by_id, wrong
 
+    def refresh_installed(self, removed_file=None, *, clear_active=False):
+        """Refreshes the installed-model list after a model file is removed."""
+        found_by_id, _ = self._scan_installed()
+        with self.lock:
+            self.installed = [{'id': s['id'], 'title': s['title'], 'name': s['name'], 'file': s['file'], 'size': s['size']}
+                              for s in models() if s['id'] in found_by_id]
+            dirty = False
+            if removed_file and isinstance(self.saved.get('checked_files'), dict) and removed_file in self.saved['checked_files']:
+                self.saved['checked_files'].pop(removed_file, None)
+                dirty = True
+            if clear_active:
+                self._epoch += 1
+                self.path = None
+                self.fit = None
+                self.ready_info = None
+                self.state, self.pct, self.message = ('absent' if self.enabled() else 'off'), None, ''
+                if self.saved.get('model') not in found_by_id:
+                    self.saved.pop('model', None)
+                    dirty = True
+            if dirty:
+                _save(self.saved)
+
     def select_model(self, model_id, *, sync=False):
-        """Switches the preferred local AI model among installed tiers."""
+        """Switches the preferred local AI model among installed tiers, invalidating any in-flight check or measurement."""
         spec = model_by_id(model_id)
         if not spec:
             raise ValueError('unknown model')
         found_by_id, _ = self._scan_installed()
         if spec['id'] not in found_by_id:
             raise FileNotFoundError(f'{spec["title"]} is not installed in this library.')
-        self.saved['model'] = spec['id']
-        _save(self.saved)
-        self.stop('switched model')
         with self.lock:
+            self._epoch += 1
+            epoch = self._epoch
+            self.saved['model'] = spec['id']
+            _save(self.saved)
+            proc, self.proc = self.proc, None
             self.spec = spec
             self.path = found_by_id[spec['id']][1]
             self.fit = None
             self.ready_info = None
             self.installed = [{'id': s['id'], 'title': s['title'], 'name': s['name'], 'file': s['file'], 'size': s['size']}
                               for s in models() if s['id'] in found_by_id]
-            if not self.enabled():
-                self.state, self.message = 'off', ''
-                return self.status()
-            self.state, self.pct, self.message = 'absent', None, ''
-        if sync:
-            self.discover()
-        else:
-            threading.Thread(target=self.discover, daemon=True, name='local-ai-switch').start()
+            on = self.enabled()
+            self.state, self.pct, self.message = ('absent' if on else 'off'), None, ''
+        self._finish_stop(proc, 'switched model')
+        if on:
+            if sync:
+                self._discover(epoch, strict_selected=True)
+            else:
+                threading.Thread(target=self._discover, args=(epoch, True), daemon=True, name='local-ai-switch').start()
         return self.status()
 
     # -- finding and checking the file ------------------------------------------------------------------------------------
@@ -268,18 +316,32 @@ class Local:
             if not self.enabled():
                 self.state, self.message = 'off', ''
                 return
+            self._epoch += 1
+            epoch = self._epoch
             if not self.runner:
                 self.state, self.message = 'error', 'This copy of Lastbook has no local AI runtime.'
                 return
             self.state, self.pct, self.message = 'absent', None, ''
+        self._discover(epoch, strict_selected=False)
+
+    def _discover(self, epoch, strict_selected=False):
+        with self.lock:
+            if not self._current(epoch):
+                return
+            if not self.runner:
+                self.state, self.message = 'error', 'This copy of Lastbook has no local AI runtime.'
+                return
         found_by_id, wrong = self._scan_installed()
         installed = [{'id': s['id'], 'title': s['title'], 'name': s['name'], 'file': s['file'], 'size': s['size']}
                      for s in models() if s['id'] in found_by_id]
         with self.lock:
+            if not self._current(epoch):
+                return
             self.installed = installed
+            pref = self.saved.get('model')
         if not found_by_id:
             with self.lock:
-                if not self.enabled():
+                if not self._current(epoch):
                     return
                 if wrong:
                     spec, p, size = wrong
@@ -291,37 +353,56 @@ class Local:
                 else:
                     self.state = 'absent'
             return
-        # Try the user's selected model first; if none was selected (or if a copied library's model is too big for this machine),
-        # try remaining installed models from strongest to smallest until one fits.
-        pref = self.saved.get('model')
+        # On an explicit user selection (strict_selected=True), measure only that chosen model so `selected` and `id` never diverge.
+        # On automatic discovery (startup, Look again, or a copied library), try the saved model first and fall back from strongest
+        # to smallest if it exceeds this computer's memory, updating `saved['model']` to match the active fallback model.
         ordered = []
         if pref in found_by_id:
             ordered.append(found_by_id[pref])
-        for s in reversed(models()):
-            if s['id'] in found_by_id and s['id'] != pref:
-                ordered.append(found_by_id[s['id']])
+        if not (strict_selected and ordered):
+            for s in reversed(models()):
+                if s['id'] in found_by_id and s['id'] != pref:
+                    ordered.append(found_by_id[s['id']])
         for spec, found in ordered:
-            stamp = _stamp(found)
-            if not self._is_checked(found, stamp):
-                if not self._check(found, spec):
-                    if not self.enabled():
-                        return
-                    continue
-                self._record_checked(found, stamp)
             with self.lock:
-                if not self.enabled():
+                if not self._current(epoch):
+                    return
+                checked = self._is_checked(found, _stamp(found))
+            if not checked:
+                if not self._check(found, spec, epoch=epoch):
+                    with self.lock:
+                        if not self._current(epoch):
+                            return
+                    continue
+                with self.lock:
+                    if not self._current(epoch):
+                        return
+                    self._record_checked(found, _stamp(found))
+            with self.lock:
+                if not self._current(epoch):
                     return
                 self.spec = spec
                 self.path = found
-            self._measure(spec)
+            self._measure(spec, epoch=epoch, model_path=found)
             with self.lock:
-                if not self.enabled() or self.state == 'stopped':
+                if not self._current(epoch):
                     return
+                if self.state == 'stopped':
+                    if self.saved.get('model') != spec['id']:
+                        self.saved['model'] = spec['id']
+                        _save(self.saved)
+                    return
+        with self.lock:
+            if self._current(epoch) and self.spec and self.saved.get('model') != self.spec['id']:
+                self.saved['model'] = self.spec['id']
+                _save(self.saved)
 
-    def _check(self, p, spec=None):
+    def _check(self, p, spec=None, *, epoch=None):
         spec = spec or self.spec or model_by_file(Path(p).name) or models()[-1]
         with self.lock:
-            if not self.enabled():     # turned off since discover began: leave it off
+            if epoch is None:
+                epoch = self._epoch
+            if not self._current(epoch):     # turned off or superseded since discover began
                 return False
             self.spec = spec
             self.state, self.pct, self.message = 'checking', 0, ''
@@ -330,44 +411,57 @@ class Local:
         try:
             with open(p, 'rb') as f:
                 while chunk := f.read(8 * 2**20):
+                    if self._epoch != epoch or not self.enabled():
+                        return False
                     h.update(chunk)
                     done += len(chunk)
-                    self.pct = int(done * 100 / spec['size'])
+                    with self.lock:
+                        if not self._current(epoch):
+                            return False
+                        self.pct = int(done * 100 / spec['size'])
         except OSError as e:
             with self.lock:
-                if self.enabled():
+                if self._current(epoch):
                     self.state, self.pct, self.message = 'wrong', None, f'Lastbook could not read the model file ({type(e).__name__}).'
             return False
         if h.hexdigest() != spec['sha256']:
             with self.lock:
-                if self.enabled():
+                if self._current(epoch):
                     self.state, self.pct = 'wrong', None
                     self.message = f'The file in {_folder_name(p)} has the right size but different contents. Download it again.'
             return False
-        return self.enabled()
+        with self.lock:
+            return self._current(epoch)
 
-    def _measure(self, spec=None):
+    def _measure(self, spec=None, *, epoch=None, model_path=None):
         """llama.cpp's fitting decides where each part of the model goes; this then checks the whole fits this computer."""
         spec = spec or self._active_spec()
         with self.lock:
-            if not self.enabled():
+            if epoch is None:
+                epoch = self._epoch
+            if not self._current(epoch):
                 return
+            target_path = model_path or self.path
             self.spec = spec
             self.state, self.pct, self.message = 'measuring', None, ''
+            argv = self._argv(['--measure'], model_path=target_path)
         try:
-            out = subprocess.run(self._argv(['--measure']), stdin=subprocess.DEVNULL, capture_output=True, timeout=180, **_quiet())
+            out = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=180, **_quiet())
             fit = next((json.loads(l) for l in out.stdout.decode('utf-8', 'replace').splitlines() if l.startswith('{"ev":"fit"')), None)
         except (OSError, subprocess.SubprocessError, ValueError) as e:
             fit, out = None, None
             print('local AI: measuring failed:', type(e).__name__, e, flush=True)
         with self.lock:
-            if not self.enabled():
+            if not self._current(epoch):
                 return
             if not fit:
                 self.state, self.message = 'error', 'The local AI program could not read the model file.'
                 if out is not None:
                     print('local AI: measure output:', out.stdout[-2000:], out.stderr[-3000:], flush=True)
                 return
+            self.spec = spec
+            if target_path is not None:
+                self.path = target_path
             self.fit = judge(fit, model_size=spec['size'])
             print('local AI: fit', json.dumps(self.fit), flush=True)
             if self.fit['fits']:
@@ -375,9 +469,9 @@ class Local:
             else:
                 self.state, self.message = 'too_big', self.fit['why']
 
-    def _argv(self, extra=()):
+    def _argv(self, extra=(), *, model_path=None):
         threads = max(4, min(16, (os.cpu_count() or 8) // 2))   # about the number of performance cores; more only contend
-        return [str(self.runner), '--model', str(self.path), '--ctx', str(CTX), '--threads', str(threads), *extra]
+        return [str(self.runner), '--model', str(model_path or self.path), '--ctx', str(CTX), '--threads', str(threads), *extra]
 
     # -- running ----------------------------------------------------------------------------------------------------------
     def ensure_running(self, on_wait=None, cancelled=lambda: False):
@@ -508,17 +602,19 @@ class Local:
                 proc.kill()
 
     def set_enabled(self, on):
-        self.saved['enabled'] = bool(on)
-        _save(self.saved)
+        with self.lock:
+            self._epoch += 1
+            self.saved['enabled'] = bool(on)
+            _save(self.saved)
+            if on and self.state == 'off':
+                self.state = 'absent'
         if on:
-            with self.lock:
-                if self.state == 'off':
-                    self.state = 'absent'
             threading.Thread(target=self.discover, daemon=True).start()
         else:
             self.stop('turned off')
             with self.lock:
-                self.state, self.message = 'off', ''
+                if not self.enabled():
+                    self.state, self.pct, self.message = 'off', None, ''
 
     def _idle_watch(self):
         while True:

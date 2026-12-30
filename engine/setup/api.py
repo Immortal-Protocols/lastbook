@@ -426,11 +426,14 @@ class Setup:
             except OSError:
                 pass
         installed_ids = [m['id'] for m in installed]
+        fits = (self.hardware().get('ai_models') or {}) if len(installed) > 1 else {}
         saved_choice = self._saved_library_model()
-        if saved_choice in installed_ids:
+        if saved_choice in installed_ids and (len(installed) <= 1 or fits.get(saved_choice, {}).get('fits', True)):
             model = saved_choice
         elif installed:
-            model = max(installed, key=lambda m: (m['memory_bytes'], m['size']))['id']
+            fitting_inst = [m for m in installed if fits.get(m['id'], {}).get('fits', True)]
+            pool = fitting_inst or installed
+            model = max(pool, key=lambda m: (m['memory_bytes'], m['size']))['id']
         else:
             model = None
         return {'folder': str(self.current), 'pack': pack, 'content_revision': revision, 'map_bytes': install.map_bytes(self.current), 'model': model, 'models': installed_ids, 'map': install.map_name(self.current), 'address_indexes': self.address_indexes(), 'old': self._settings().get('old', []),
@@ -517,7 +520,7 @@ class Setup:
         for p in self.manifest.current['packs']:
             for f in p['files']:
                 files[f['name']] = ('pack', p['id'], f['size'])
-        for m in self.manifest.current['models']:
+        for m in self.manifest.models():
             files[m['file']] = ('model', m['id'], m['size'])
         for kind, key in (('map', 'maps'), ('addresses', 'address_indexes')):
             for x in self.manifest.current.get(key, []):
@@ -552,33 +555,34 @@ class Setup:
         return self._model_paths_here().get(m['id']) if m else None
 
     def models_fit(self, hw):
-        ms = self.manifest.models()
-        if not ms:
+        all_ms = self.manifest.current['models']
+        if not all_ms:
             return {}
+        avail_ids = {m['id'] for m in self.manifest.models()}
         paths = self._model_paths_here()
         out = {}
-        for m in ms:
+        for m in all_ms:
             mid = m['id']
-            if self.ai_measure and len(ms) == 1:
+            if self.ai_measure and len(all_ms) == 1:
                 out[mid] = self.ai_measure
                 continue
             if mid in self.ai_measures:
                 out[mid] = self.ai_measures[mid]
                 continue
-            path = paths.get(mid)
+            path = paths.get(mid) if mid in avail_ids else None
             if path and mid not in self.measuring_ids and not self.measuring and self.llm():
                 self.measuring_ids.add(mid)
                 threading.Thread(target=self._measure_model, args=(mid, path), daemon=True, name=f'setup-measure-{mid}').start()
-            out[mid] = hardware.estimate_ai(hw['ram_bytes'], hw['gpus'], hw['unified_memory'], m['memory_bytes'])
+            out[mid] = {**hardware.estimate_ai(hw['ram_bytes'], hw['gpus'], hw['unified_memory'], m['memory_bytes']),
+                        'provisional': bool(m.get('memory_provisional'))}
         return out
 
     def ai_fit(self, hw):
-        ms = self.manifest.models()
-        if not ms:
-            hw['ai_models'] = {}
-            return {'fits': False, 'needs_bytes': None, 'estimate': True, 'why': 'No local AI is offered for this version.'}
         fits = self.models_fit(hw)
         hw['ai_models'] = fits
+        ms = self.manifest.models()
+        if not ms:
+            return {'fits': False, 'needs_bytes': None, 'estimate': True, 'why': 'No local AI is offered for this version.'}
         fitting = [m for m in ms if fits[m['id']]['fits']]
         if fitting:
             best = max(fitting, key=lambda m: (m['memory_bytes'], m['size']))
@@ -741,6 +745,9 @@ class Setup:
             return True, None
         if len(ms) == 1:
             return True, ms[0]
+        noted = [m for m in ms if m['file'] in self.sources]
+        if len(noted) == 1:
+            return True, noted[0]
         hw = self.hardware()
         fits = hw.get('ai_models') or {}
         fitting = [m for m in ms if fits.get(m['id'], {}).get('fits')]
@@ -1322,21 +1329,24 @@ class Setup:
                 if self.mode == 'manage':
                     return self.start(sources={name: str(p)}, explicit=True, address_id=entry['id'])
                 return self.public_job() or {'job': None, 'noted': True, 'kind': 'addresses'}
-        m = next((x for x in self.manifest.current['models'] if x.get('available') and x['file'] == name), None)
+        m = next((x for x in self.manifest.current['models'] if x['file'] == name), None)
         if m:
+            if not m.get('available'):
+                return {'error': 'That local AI model is not available in this version.', 'code': 'unavailable'}
             if p.stat().st_size != m['size']:
                 return {'error': f'That file is {p.stat().st_size:,} bytes, not the {m["size"]:,} of the model. The download may not have finished.', 'code': 'size'}   # exact: a nearly finished 17 GB download rounds to the same GB
             self.sources[name] = str(p)
             with self.lock:
                 job = self.job
-                code = (job['error'] or {}).get('code') if job else None
+                code = (job.get('error') or {}).get('code') if job else None
+                plan = (job.get('plan') or {}) if job else {}
                 # The same cases setup.js offers Choose AI model file for: a stop as 'unreachable' (also with part of the model
                 # already downloaded, from an earlier try), or a 'network' stop before any byte of it came.
-                job_models = job['plan'].get('models') or ([job['plan']['model']] if job and job['plan'].get('model') else [])
-                if (job and job['state'] == 'failed' and code in ('network', 'unreachable')
-                        and any(jm.get('file') == name for jm in job_models)
+                job_models = plan.get('models') or ([plan['model']] if plan.get('model') else [])
+                if (job and job.get('state') == 'failed' and code in ('network', 'unreachable')
+                        and any(isinstance(jm, dict) and jm.get('file') == name for jm in job_models)
                         and any(it['kind'] == 'model' and it['state'] == 'failed' and (code == 'unreachable' or not it['bytes_done'])
-                                for it in job['items'])):
+                                for it in job.get('items', []))):
                     job['plan']['sources'][name] = str(p)
                     job['plan']['verified'] = [n for n in job['plan'].get('verified', []) if n != name]
                     job['plan']['explicit'] = True
@@ -1420,11 +1430,17 @@ class Setup:
             return {'error': 'There is no local AI in this library to remove.', 'code': 'nothing'}
         llm = self.llm()
         local = getattr(llm, 'LOCAL', None) if llm else None
+        active_path = getattr(local, 'path', None) if local is not None else None
+        active_spec_id = (getattr(local, 'spec', None) or {}).get('id') if local is not None else None
+        removing_active = (
+            model_id is None
+            or cur.get('model') == m['id']
+            or active_spec_id == m['id']
+            or (isinstance(active_path, (str, Path)) and Path(active_path).name == m['file'])
+        )
         try:
-            if local is not None and hasattr(local, 'stop'):
-                active_path = getattr(local, 'path', None)
-                if not active_path or Path(active_path).name == m['file']:
-                    local.stop('removed')
+            if removing_active and local is not None and hasattr(local, 'stop'):
+                local.stop('removed')
         except Exception:
             traceback.print_exc()
         size = p.stat().st_size
@@ -1436,14 +1452,27 @@ class Setup:
                      if (self.current / 'models' / x['file']).is_file() and (self.current / 'models' / x['file']).stat().st_size == x['size']]
         if self._saved_library_model() == m['id']:
             self._save_library_model(remaining[-1] if remaining else None)
-        if local is not None and getattr(local, '_started', False):
-            if remaining and hasattr(local, 'select_model'):
-                try:
-                    local.select_model(self._saved_library_model() or remaining[-1])
-                except Exception:
-                    threading.Thread(target=local.discover, daemon=True).start()
+        if local is not None:
+            if not removing_active:
+                if hasattr(local, 'refresh_installed'):
+                    try:
+                        local.refresh_installed(removed_file=m['file'])
+                    except Exception:
+                        traceback.print_exc()
             else:
-                threading.Thread(target=local.discover, daemon=True).start()
+                if hasattr(local, 'refresh_installed'):
+                    try:
+                        local.refresh_installed(removed_file=m['file'], clear_active=not remaining)
+                    except Exception:
+                        traceback.print_exc()
+                if getattr(local, '_started', False):
+                    if remaining and hasattr(local, 'select_model'):
+                        try:
+                            local.select_model(self._saved_library_model() or remaining[-1])
+                        except Exception:
+                            threading.Thread(target=local.discover, daemon=True).start()
+                    else:
+                        threading.Thread(target=local.discover, daemon=True).start()
         return {'ok': True, 'freed_bytes': size, 'removed': m['id']}
 
     def delete_old(self, path):
@@ -1813,20 +1842,31 @@ class Setup:
                         pass
                 raise download.Stopped('cancelled')
             os.replace(src, dest)
-        plan['model_file'] = str(Path(plan['target']) / 'models' / m['file']) if plan['switch'] else str(dest)
+        dest_str = str(Path(plan['target']) / 'models' / m['file']) if plan['switch'] else str(dest)
+        plan['model_file'] = dest_str
         plan['model_sha256'] = m['sha256']           # what _get_file just matched: the streamed or re-read hash equalled this
+        plan.setdefault('models_checked', []).append({'file': dest_str, 'sha256': m['sha256']})
         if plan.get('repair'):
             ok = not ours                            # Repair downloaded it only if the installed one was damaged or missing
             plan['model_ok'] = False if plan.get('model_ok') is False else ok
         if not plan['switch'] and self.current:      # the library open now: the AI can use it at once
-            self._mark_checked(dest, m['sha256'])
+            select_new = not plan.get('repair')
+            if select_new:
+                self._save_library_model(m['id'])
+            self._mark_checked(dest, m['sha256'], select=select_new)
 
-    def _mark_checked(self, path, sha256):
+    def _mark_checked(self, path, sha256, *, select=True):
         llm = self.llm()
         if not llm:
             return
         try:
-            llm.mark_checked(path, sha256)
+            if select:
+                llm.mark_checked(path, sha256)
+            else:
+                try:
+                    llm.mark_checked(path, sha256, select=False)
+                except TypeError:
+                    llm.mark_checked(path, sha256)
             if getattr(llm, 'LOCAL', None) and getattr(llm.LOCAL, '_started', False):
                 threading.Thread(target=llm.LOCAL.discover, daemon=True).start()
         except Exception as e:
@@ -1842,7 +1882,9 @@ class Setup:
                 lib = work / 'unpack' / DATA_NAME
                 if not install.is_library(lib):
                     raise install.Refused('activate', 'The new library is not complete.')
-                install.stage_switch(_pending_file(self.settings_dir), lib, plan['target'], plan.get('model_file'), model_sha256=plan.get('model_sha256'))
+                install.stage_switch(_pending_file(self.settings_dir), lib, plan['target'], plan.get('model_file'),
+                                     model_sha256=plan.get('model_sha256'), model_select=not plan.get('repair'),
+                                     models_checked=plan.get('models_checked'))
             elif plan.get('map_new'):
                 install.stage_switch(_pending_file(self.settings_dir), plan['map_new'], plan['target'], kind='map')
             if plan.get('repair') and 'damaged' in plan:   # a full check ran (Check now, or Repair's first step): keep when, and what it found
@@ -2118,12 +2160,19 @@ def opened(settings_dir, data, note):
     except (OSError, ValueError):
         s = {}
     work = Path(s['work']) if s.get('work') else None
-    if note and note.get('model_file') and note.get('model_sha256') and os.path.isfile(note['model_file']):
-        try:
-            import llm_local      # imported here, after LASTBOOK_DATA names the library: its state file lives there
-            llm_local.mark_checked(note['model_file'], note['model_sha256'])
-        except Exception as e:
-            print('setup: mark_checked:', type(e).__name__, e, flush=True)
+    if note:
+        checked_items = note.get('models_checked') or (
+            [{'file': note['model_file'], 'sha256': note['model_sha256']}]
+            if note.get('model_file') and note.get('model_sha256') else []
+        )
+        select_flag = note.get('model_select', True) is not False
+        for item in checked_items:
+            if os.path.isfile(item['file']):
+                try:
+                    import llm_local      # imported here, after LASTBOOK_DATA names the library: its state file lives there
+                    llm_local.mark_checked(item['file'], item['sha256'], select=select_flag)
+                except Exception as e:
+                    print('setup: mark_checked:', type(e).__name__, e, flush=True)
     if note and note.get('old') and note['old'] not in s.get('old', []):
         s.setdefault('old', []).append(note['old'])
     if work and note and note.get('again'):      # a switch kept for the next start keeps its pending file and its unpack;

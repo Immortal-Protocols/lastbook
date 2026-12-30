@@ -37,11 +37,11 @@ MANIFEST = {
     ],
     'models': [
         {'id': 'gemma-4-e2b', 'title': 'Gemma 4 E2B', 'summary': 'Compact and fast · for computers with 8 GB of memory or more.',
-         'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': 3106738272, 'memory_bytes': 3886738272, 'available': True},
+         'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': 3106738272, 'memory_bytes': 4800000000, 'memory_provisional': True, 'available': True},
         {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'summary': 'Balanced quality and speed · for computers with 12 GB of memory or more.',
-         'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': 4977171584, 'memory_bytes': 6104171584, 'available': True},
+         'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': 4977171584, 'memory_bytes': 7500000000, 'memory_provisional': True, 'available': True},
         {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'summary': 'Strongest answers · for computers with 24 GB of memory or a large graphics card.',
-         'file': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf', 'size': 16947541728, 'memory_bytes': 19027384256, 'available': True},
+         'file': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf', 'size': 16947541728, 'memory_bytes': 19027384256, 'memory_provisional': False, 'available': True},
     ],
     'maps': [   # as docs/SETUP-API.md "State maps"; sizes are made up until map-packages lists the real ones
         {'id': st, 'title': t, 'kind': 'state', 'installed_bytes': inst, 'available': ok,
@@ -62,7 +62,16 @@ def _hostile():
     return m
 
 
+def _gated():
+    m = copy.deepcopy(MANIFEST)
+    for e in m['models']:
+        if e.get('memory_provisional'):
+            e['available'] = False
+    return m
+
+
 HOSTILE = _hostile()
+GATED_MANIFEST = _gated()
 
 MAC = '/Users/you/Library/Application Support/Lastbook/LastbookData'
 WIN = 'C:\\Users\\you\\Documents\\LastbookData'
@@ -83,7 +92,8 @@ def hw(os_='macos', ram=32, free=412, fits=True, gpus=None, why=None):
         if fits is False and ram < 6:
             ok = False
         ai_models[m['id']] = {
-            'fits': ok, 'needs_bytes': need, 'estimate': True,
+            'fits': ok, 'needs_bytes': need, 'in_ram_bytes': in_ram, 'estimate': True,
+            'provisional': bool(m.get('memory_provisional')),
             'why': why or ('This computer has enough memory for this model.' if ok else
                            f'This model needs about {need / GiB:.1f} GB of memory, and this computer has {ram} GB.')
         }
@@ -100,6 +110,10 @@ SCENARIOS = {
     'mac-small': dict(hardware=hw(ram=4, free=120, fits=False), recommend={'pack': 'medium', 'ai': False, 'model': None, 'why': 'Medium fits on this disk; the local AI needs more memory than this Mac has.'}),
     'win-16gb': dict(hardware=hw('windows', ram=16, free=180, gpus=[{'name': 'Intel Iris Xe Graphics', 'vram_bytes': 0}]),
                      recommend={'pack': 'small', 'ai': True, 'model': 'gemma-4-e4b', 'why': 'Small is selected to get started. You can choose a larger library.'}),
+    'win-16gb-gated': dict(manifest='gated',
+                           hardware=hw('windows', ram=16, free=180, gpus=[{'name': 'Intel Iris Xe Graphics', 'vram_bytes': 0}]),
+                           recommend={'pack': 'small', 'ai': False, 'model': None,
+                                      'why': 'Small is selected to get started. The verified 26B local AI needs about 22 GB of memory, and this computer has 16 GB.'}),
     'win': dict(hardware=hw('windows', ram=32, free=300, gpus=[{'name': 'NVIDIA GeForce RTX 4070', 'vram_bytes': 12 * GiB}]),
                 recommend={'pack': 'medium', 'ai': True, 'model': 'gemma-4-26b-a4b', 'why': 'The graphics card and memory are enough for the local AI, and Medium fits on this disk.'}),
     'found': dict(hardware=hw(), recommend={'pack': 'small', 'ai': True, 'why': 'You already downloaded Small, so it can be used straight away.'},
@@ -153,7 +167,7 @@ class Stub:
         self.name = name
         s = copy.deepcopy(SCENARIOS[name])   # each reset starts clean
         self.s = s
-        self.M = HOSTILE if s.get('manifest') == 'hostile' else MANIFEST
+        self.M = HOSTILE if s.get('manifest') == 'hostile' else GATED_MANIFEST if s.get('manifest') == 'gated' else MANIFEST
         self.current = s.get('current')
         self.job = None
         self.fault = s.get('fault')
@@ -459,9 +473,10 @@ class H(BaseHTTPRequestHandler):
             mid = body.get('model') or (STUB.current or {}).get('model')
             m = next((x for x in STUB.M['models'] if x['id'] == mid), STUB.M['models'][-1])
             if STUB.current:
-                inst = [x for x in (STUB.current.get('models') or ([STUB.current['model']] if STUB.current.get('model') else [])) if x != m['id']]
+                prev = STUB.current.get('model')
+                inst = [x for x in (STUB.current.get('models') or ([prev] if prev else [])) if x != m['id']]
                 STUB.current['models'] = inst
-                STUB.current['model'] = inst[-1] if inst else None
+                STUB.current['model'] = prev if (prev and prev in inst) else (inst[-1] if inst else None)
             return self.send(200, {'ok': True, 'freed_bytes': m['size'], 'removed': m['id']})
         if a == 'delete-old':
             if STUB.current:

@@ -35,18 +35,22 @@ SMALL_SUMMARY = 'The essentials: first aid, water, food, shelter and repair, wit
 def _entry_from_spec(spec, memory_override=None):
     rev = re.search(r'revision ([0-9a-f]{40})', spec['source']).group(1)
     repo = spec['source'].split(',')[0].strip()
+    verified = bool(spec.get('memory_measured')) or memory_override is not None
     return {'id': spec['id'], 'title': spec['title'], 'summary': spec.get('summary', ''), 'file': spec['file'],
             'url': f'https://huggingface.co/{repo}/resolve/{rev}/{spec["file"]}?download=true',
             'size': spec['size'], 'sha256': spec['sha256'],
-            'memory_bytes': int(spec['memory_bytes'] if memory_override is None else memory_override), 'available': True}
+            'memory_bytes': int(spec['memory_bytes'] if memory_override is None else memory_override),
+            'memory_provisional': not verified,
+            'available': verified}
 
 
 def model_entry(memory_bytes):
     return _entry_from_spec(llm_local.models()[-1], memory_bytes)
 
 
-def model_entries(measured_26b=None):
-    return [_entry_from_spec(s, measured_26b if s['id'] == 'gemma-4-26b-a4b' else None) for s in llm_local.models()]
+def model_entries(measured_26b=None, *, measured_e2b=None, measured_e4b=None):
+    overrides = {'gemma-4-e2b': measured_e2b, 'gemma-4-e4b': measured_e4b, 'gemma-4-26b-a4b': measured_26b}
+    return [_entry_from_spec(s, overrides.get(s['id'])) for s in llm_local.models()]
 
 
 def measure(gguf):
@@ -117,7 +121,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--packs', default=str(ROOT / 'derived' / 'release' / 'manifest-v1.json'))
     ap.add_argument('--out', default=str(ROOT / 'derived' / 'release' / 'setup' / 'manifest-v1.json'))
-    ap.add_argument('--measure', help='a copy of the model file to measure memory_bytes from')
+    ap.add_argument('--measure', help='a copy of the 26B A4B model file to measure memory_bytes from')
+    ap.add_argument('--measure-e2b', help='a copy of the E2B model file to measure memory_bytes from and mark available')
+    ap.add_argument('--measure-e4b', help='a copy of the E4B model file to measure memory_bytes from and mark available')
     ap.add_argument('--small-from', help='a release folder holding Lastbook-Small.zip and SHA256SUMS.txt')
     ap.add_argument('--split-pack', type=Path, help='split a published ZIP into cacheable objects for the bundled desktop manifest')
     ap.add_argument('--parts-dir', type=Path, help='new directory for --split-pack objects, to publish at downloads.lastbook.org')
@@ -144,7 +150,11 @@ def main():
         sys.exit(f'no packs: {a.packs} is missing or empty (publish-packs writes it); --small-from builds Small alone')
     out = {'version': 1, 'published': src.get('published') or time.strftime('%Y-%m-%d'), 'packs': packs, 'maps': list(src.get('maps') or []),
            'address_indexes': list(src.get('address_indexes') or []),
-           'models': model_entries(measure(a.measure) if a.measure else MEASURED_MEMORY)}
+           'models': model_entries(
+               measure(a.measure) if a.measure else MEASURED_MEMORY,
+               measured_e2b=measure(a.measure_e2b) if a.measure_e2b else None,
+               measured_e4b=measure(a.measure_e4b) if a.measure_e4b else None,
+           )}
     if manifest.validate(out, bundled=True) is None:
         bad = [f.get('url') for p in packs for f in p.get('files', []) if not download.url_allowed(f.get('url'))]
         sys.exit('the manifest does not pass engine/setup/manifest.validate' + (f'; addresses not allowed: {bad}' if bad else ''))

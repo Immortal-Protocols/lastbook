@@ -117,7 +117,9 @@ def validate(m, allowed=None, *, bundled=False):
             return None
         models.append({'id': x['id'], 'title': str(x.get('title') or x['id']), 'summary': str(x.get('summary') or ''),
                        'file': x['file'], 'url': x['url'], 'size': x['size'],
-                       'sha256': x['sha256'], 'memory_bytes': x['memory_bytes'], 'available': bool(x.get('available', True))})
+                       'sha256': x['sha256'], 'memory_bytes': x['memory_bytes'],
+                       'memory_provisional': bool(x.get('memory_provisional', False)),
+                       'available': bool(x.get('available', True))})
     return {'version': 1, 'published': str(m.get('published') or ''), 'packs': packs, 'models': models, **collections}
 
 
@@ -144,7 +146,14 @@ def merge(bundled, fetched):
         for x in fetched.get(key, []):
             b = built.pop(x['id'], None)
             pinned = b is not None and (b.get('files') or b.get('sha256'))
-            merged.append({**b, 'available': bool(x.get('available'))} if pinned else x)
+            if pinned:
+                upd = {'available': bool(x.get('available'))}
+                if key == 'models' and b.get('memory_provisional') and not x.get('memory_provisional', True):
+                    upd['memory_bytes'] = x['memory_bytes']
+                    upd['memory_provisional'] = False
+                merged.append({**b, **upd})
+            else:
+                merged.append(x)
         out[key] = merged + list(built.values())
     return out
 

@@ -437,7 +437,7 @@ def say(*parts):
         print(line.encode(enc, 'replace').decode(enc, 'replace'), flush=True)
 
 
-def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256=None):
+def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256=None, *, model_select=True, models_checked=None):
     """Writes what the switch will do to `pend`, a file in the app's own settings folder (never the work folder), for
     apply_pending. Nothing is renamed yet."""
     d = {'new': str(new_lib), 'target': str(target), 'model_file': model_file, 'written': time.time()}
@@ -445,6 +445,10 @@ def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256
         d['kind'] = kind
     if model_sha256:
         d['model_sha256'] = model_sha256     # the digest setup matched, for llm_local.mark_checked after the switch
+    if not model_select:
+        d['model_select'] = False
+    if models_checked:
+        d['models_checked'] = list(models_checked)
     Path(pend).parent.mkdir(parents=True, exist_ok=True)
     _write_json(pend, d)
     return d
@@ -731,6 +735,17 @@ def _pending_ok(d, work):
     mf = d.get('model_file')
     if mf is not None and not (isinstance(mf, str) and _real(Path(mf).parent) == _real(target / 'models')):
         return False
+    if 'model_select' in d and not isinstance(d['model_select'], bool):
+        return False
+    mc = d.get('models_checked')
+    if mc is not None:
+        if not isinstance(mc, list):
+            return False
+        for item in mc:
+            if not (isinstance(item, dict) and isinstance(item.get('file'), str)
+                    and _real(Path(item['file']).parent) == _real(target / 'models')
+                    and isinstance(item.get('sha256'), str) and re.fullmatch(r'[0-9a-f]{64}', item['sha256'])):
+                return False
     return True
 
 
@@ -751,7 +766,8 @@ def apply_pending(pend, work):
             pass
         return None, None
     target = Path(d['target'])
-    note = {'target': str(target), 'old': None, 'model_file': d.get('model_file'), 'model_sha256': d.get('model_sha256')}
+    note = {'target': str(target), 'old': None, 'model_file': d.get('model_file'), 'model_sha256': d.get('model_sha256'),
+            'model_select': d.get('model_select', True), 'models_checked': d.get('models_checked')}
     if d.get('kind') == 'map':
         return _apply_map(work, pend, d, target, note)
     old = d.get('old')

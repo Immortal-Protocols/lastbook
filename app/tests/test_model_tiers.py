@@ -1,11 +1,12 @@
-"""Tests for multi-tier Gemma 4 local AI recommendation, memory judgement, and offline model switching."""
+"""Tests for multi-tier Gemma 4 local AI recommendation, memory judgement, concurrency, and offline model switching."""
 import hashlib
 import importlib.util
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
+import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -32,27 +33,55 @@ class ManifestAndHardwareTiers(unittest.TestCase):
         self.settings = self.tmp / 'settings'
         self.parent = self.tmp / 'place'
         self.parent.mkdir(parents=True)
-        builder = _load_release_manifest()
-        raw = {
-            'version': 1,
-            'published': '2026-12-29',
-            'packs': [{
-                'id': 'small', 'title': 'Small', 'summary': 'Essentials.', 'records': 10,
-                'installed_bytes': 7_000_000_000, 'available': True,
-                'files': [{'name': 'Lastbook-Small.zip', 'url': 'https://downloads.lastbook.org/Lastbook-Small.zip',
-                           'size': 7_000_000_000, 'sha256': 'a' * 64, 'kind': 'zip'}],
-            }],
-            'models': builder.model_entries(),
+        self.builder = _load_release_manifest()
+        pack = {
+            'id': 'small', 'title': 'Small', 'summary': 'Essentials.', 'records': 10,
+            'installed_bytes': 7_000_000_000, 'available': True,
+            'files': [{'name': 'Lastbook-Small.zip', 'url': 'https://downloads.lastbook.org/Lastbook-Small.zip',
+                       'size': 7_000_000_000, 'sha256': 'a' * 64, 'kind': 'zip'}],
+        }
+        gated_raw = {
+            'version': 1, 'published': '2026-12-29', 'packs': [pack],
+            'models': self.builder.model_entries(), 'maps': [],
+        }
+        verified_raw = {
+            'version': 1, 'published': '2026-12-29', 'packs': [pack],
+            'models': self.builder.model_entries(measured_e2b=4_200_000_000, measured_e4b=6_800_000_000),
             'maps': [],
         }
-        validated = manifest.validate(raw, bundled=True)
-        self.assertIsNotNone(validated)
-        self.mf = manifest.Manifest(bundled=validated, remote=None)
+        self.mf_gated = manifest.Manifest(bundled=manifest.validate(gated_raw, bundled=True), remote=None)
+        self.mf = manifest.Manifest(bundled=manifest.validate(verified_raw, bundled=True), remote=None)
 
-    def setup_for(self, mode='first-run', current=None):
-        return api.Setup(mode, self.settings, self.parent, current=current, manifest=self.mf, llm_local=False)
+    def setup_for(self, mode='first-run', current=None, mf=None):
+        return api.Setup(mode, self.settings, self.parent, current=current, manifest=mf or self.mf, llm_local=False)
 
-    def test_release_manifest_emits_all_three_pinned_gemma4_tiers(self):
+    def test_release_manifest_gates_provisional_tiers_until_measured(self):
+        raw_models = self.mf_gated.current['models']
+        self.assertEqual([m['id'] for m in raw_models], ['gemma-4-e2b', 'gemma-4-e4b', 'gemma-4-26b-a4b'])
+        self.assertEqual([m['available'] for m in raw_models], [False, False, True])
+        self.assertEqual([m['memory_provisional'] for m in raw_models], [True, True, False])
+        # Only verified 26B A4B is active by default; fetched verified manifest unlocks E2B/E4B while keeping pinned SHA-256
+        self.assertEqual([m['id'] for m in self.mf_gated.models()], ['gemma-4-26b-a4b'])
+        merged = manifest.merge(self.mf_gated.current, self.mf.current)
+        self.assertEqual([m['available'] for m in merged['models']], [True, True, True])
+        self.assertEqual([m['memory_provisional'] for m in merged['models']], [False, False, False])
+        self.assertEqual([m['memory_bytes'] for m in merged['models']], [4_200_000_000, 6_800_000_000, 19_027_384_256])
+        self.assertEqual([m['sha256'] for m in merged['models']], [m['sha256'] for m in raw_models])
+
+        # On a 16 GB laptop, gated manifest exposes provisional estimates for E2B/E4B in ai_models but does not recommend them
+        s_gated = self.setup_for(mf=self.mf_gated)
+        big_disk = (500 * 10 ** 9, 10 ** 12)
+        with mock.patch.object(hardware, 'disk_of', return_value=big_disk):
+            hw = {'ram_bytes': 16 * GiB, 'gpus': [], 'unified_memory': False,
+                  'disks': [{'path': str(self.parent), 'free_bytes': big_disk[0], 'total_bytes': big_disk[1]}]}
+            hw['ai'] = s_gated.ai_fit(hw)
+            rec = s_gated.recommend(hw)
+        self.assertTrue(hw['ai_models']['gemma-4-e2b']['provisional'])
+        self.assertTrue(hw['ai_models']['gemma-4-e4b']['provisional'])
+        self.assertFalse(hw['ai_models']['gemma-4-26b-a4b']['provisional'])
+        self.assertEqual((rec['ai'], rec['model']), (False, None))
+
+    def test_verified_release_manifest_emits_all_three_pinned_gemma4_tiers(self):
         models = self.mf.models()
         self.assertEqual([m['id'] for m in models], ['gemma-4-e2b', 'gemma-4-e4b', 'gemma-4-26b-a4b'])
         self.assertLess(models[0]['size'], models[1]['size'])
@@ -90,9 +119,6 @@ class ManifestAndHardwareTiers(unittest.TestCase):
 
     def test_tight_disk_steps_down_to_smaller_fitting_model_instead_of_disabling_ai(self):
         s = self.setup_for()
-        # Small pack needs 14 GB + 2 GB space margin = 16 GB. With 27 GB free and 5 GB margin (100 GB disk),
-        # 11 GB is left after Small: 17 GB 26B does not fit on disk (17 + 5 = 22 > 11),
-        # 5 GB E4B fits cleanly (4.98 + 5 = 9.98 <= 11)!
         tight_disk = (27 * 10 ** 9, 100 * 10 ** 9)
         with mock.patch.object(hardware, 'disk_of', return_value=tight_disk):
             hw = {'ram_bytes': 32 * GiB, 'gpus': [], 'unified_memory': True,
@@ -116,6 +142,52 @@ class ManifestAndHardwareTiers(unittest.TestCase):
         self.assertTrue(j_e2b['fits'], j_e2b)
         self.assertFalse(j_26b['fits'])
 
+    def test_use_downloaded_model_before_any_job_starts_and_refuse_gated_model(self):
+        b_e4b = b'downloaded-e4b-file'
+        b_e2b = b'downloaded-gated-e2b'
+        raw = {
+            'version': 1, 'published': '2026-12-29',
+            'packs': [{
+                'id': 'small', 'title': 'Small', 'summary': 's', 'records': 1,
+                'installed_bytes': 100, 'available': True,
+                'files': [{'name': 'Lastbook-Small.zip', 'url': 'https://downloads.lastbook.org/Lastbook-Small.zip',
+                           'size': 100, 'sha256': 'a' * 64, 'kind': 'zip'}],
+            }],
+            'models': [
+                {'id': 'gemma-4-e2b', 'title': 'Gemma 4 E2B', 'summary': 'Compact',
+                 'file': 'gemma-4-E2B-it-Q4_K_M.gguf',
+                 'url': 'https://huggingface.co/unsloth/x/resolve/' + '1' * 40 + '/gemma-4-E2B-it-Q4_K_M.gguf',
+                 'size': len(b_e2b), 'sha256': hashlib.sha256(b_e2b).hexdigest(),
+                 'memory_bytes': 4_800_000_000, 'memory_provisional': True, 'available': False},
+                {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'summary': 'Balanced',
+                 'file': 'gemma-4-E4B-it-Q4_K_M.gguf',
+                 'url': 'https://huggingface.co/unsloth/x/resolve/' + '2' * 40 + '/gemma-4-E4B-it-Q4_K_M.gguf',
+                 'size': len(b_e4b), 'sha256': hashlib.sha256(b_e4b).hexdigest(),
+                 'memory_bytes': 6_800_000_000, 'available': True},
+            ],
+        }
+        mf = manifest.Manifest(bundled=manifest.validate(raw, bundled=True), remote=None)
+        s = self.setup_for(mode='first-run', mf=mf)
+        self.assertIsNone(s.job)
+
+        downloads = self.tmp / 'Downloads'
+        downloads.mkdir()
+        e4b_path = downloads / 'gemma-4-E4B-it-Q4_K_M.gguf'
+        e4b_path.write_bytes(b_e4b)
+        e2b_path = downloads / 'gemma-4-E2B-it-Q4_K_M.gguf'
+        e2b_path.write_bytes(b_e2b)
+
+        # Choosing an already-downloaded model before any job exists must not dereference self.job
+        res = s.use(str(e4b_path))
+        self.assertEqual(res, {'job': None, 'noted': True, 'kind': 'model', 'model': 'gemma-4-e4b'})
+        self.assertEqual(s.sources.get('gemma-4-E4B-it-Q4_K_M.gguf'), str(e4b_path))
+        self.assertEqual(s._resolve_model(True)[1]['id'], 'gemma-4-e4b')
+
+        # Gated (available: False) model files cannot bypass gating via Setup.use()
+        gated = s.use(str(e2b_path))
+        self.assertEqual(gated.get('code'), 'unavailable')
+        self.assertNotIn('gemma-4-E2B-it-Q4_K_M.gguf', s.sources)
+
 
 class MultiModelDiscoveryAndSwitching(unittest.TestCase):
     def setUp(self):
@@ -130,16 +202,17 @@ class MultiModelDiscoveryAndSwitching(unittest.TestCase):
         self.fake_specs = [
             {'id': 'gemma-4-e2b', 'title': 'Gemma 4 E2B', 'name': 'Gemma 4 E2B (test)', 'summary': 's1',
              'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': len(self.b_e2b),
-             'sha256': hashlib.sha256(self.b_e2b).hexdigest(), 'source': 's', 'memory_bytes': 3_886_738_272},
+             'sha256': hashlib.sha256(self.b_e2b).hexdigest(), 'source': 's', 'memory_bytes': 4_800_000_000},
             {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'name': 'Gemma 4 E4B (test)', 'summary': 's2',
              'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': len(self.b_e4b),
-             'sha256': hashlib.sha256(self.b_e4b).hexdigest(), 'source': 's', 'memory_bytes': 6_104_171_584},
+             'sha256': hashlib.sha256(self.b_e4b).hexdigest(), 'source': 's', 'memory_bytes': 7_500_000_000},
             {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'name': 'Gemma 4 26B A4B (test)', 'summary': 's3',
              'file': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf', 'size': len(self.b_26b),
              'sha256': hashlib.sha256(self.b_26b).hexdigest(), 'source': 's', 'memory_bytes': 19_027_384_256},
         ]
+        self.state_file = self.dir / 'derived' / 'llm' / 'state.json'
         for p in (
-            mock.patch.object(llm_local, 'STATE_FILE', self.dir / 'derived' / 'llm' / 'state.json'),
+            mock.patch.object(llm_local, 'STATE_FILE', self.state_file),
             mock.patch.object(llm_local, 'models', lambda: list(self.fake_specs)),
             mock.patch.object(llm_local, 'places', lambda: [self.models_dir]),
         ):
@@ -174,15 +247,94 @@ class MultiModelDiscoveryAndSwitching(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 local.select_model('gemma-4-26b-a4b', sync=True)
 
-    def test_discover_falls_back_to_smaller_installed_model_when_larger_is_too_big(self):
+    def test_copied_library_fallback_keeps_selected_and_active_model_consistent(self):
         (self.models_dir / self.fake_specs[1]['file']).write_bytes(self.b_e4b)
         (self.models_dir / self.fake_specs[2]['file']).write_bytes(self.b_26b)
+        # Simulate a library folder copied from a 32 GB machine where 26B was previously saved as selected
+        self.state_file.parent.mkdir(parents=True, exist_ok=True)
+        self.state_file.write_text(json.dumps({'model': 'gemma-4-26b-a4b', 'enabled': True}), encoding='utf-8')
         local = llm_local.Local()
         local.runner = Path('fake-runner')
         with self._fake_measure(too_big_ids=('gemma-4-26b-a4b',)):
             local.discover()
+        st = local.status()
         self.assertEqual(local.state, 'stopped')
-        self.assertEqual(local.status()['id'], 'gemma-4-e4b')
+        self.assertEqual(st['id'], 'gemma-4-e4b')
+        self.assertEqual(st['selected'], 'gemma-4-e4b')
+        self.assertEqual(local.saved.get('model'), 'gemma-4-e4b')
+
+    def test_stale_measurement_from_previous_tier_is_discarded(self):
+        e2b_file = self.models_dir / self.fake_specs[0]['file']
+        big_file = self.models_dir / self.fake_specs[2]['file']
+        e2b_file.write_bytes(self.b_e2b)
+        big_file.write_bytes(self.b_26b)
+
+        local = llm_local.Local()
+        local.runner = Path('fake-runner')
+        arrived_26b = threading.Event()
+        release_26b = threading.Event()
+
+        def controlled_measure(argv, **kw):
+            model_arg = Path(argv[argv.index('--model') + 1]).name
+            if model_arg == self.fake_specs[2]['file']:
+                arrived_26b.set()
+                self.assertTrue(release_26b.wait(5))
+                ev = {'ev': 'fit', 'status': 'exceeds', 'ram_total': 16 * GiB,
+                      'device_bytes': 999_999, 'host_bytes': 999_999, 'memory': []}
+            else:
+                ev = {'ev': 'fit', 'status': 'fits', 'ram_total': 16 * GiB,
+                      'device_bytes': 111, 'host_bytes': 222, 'memory': []}
+            return mock.Mock(stdout=json.dumps(ev, separators=(',', ':')).encode(), stderr=b'')
+
+        with mock.patch.object(llm_local.subprocess, 'run', controlled_measure):
+            # Start initial discovery (which picks largest installed = 26B first and blocks inside --measure)
+            t_old = threading.Thread(target=local.discover)
+            t_old.start()
+            self.assertTrue(arrived_26b.wait(5))
+
+            # User selects lighter E2B while 26B measurement is still running; E2B completes first
+            st = local.select_model('gemma-4-e2b', sync=True)
+            self.assertEqual((st['id'], st['selected'], local.state), ('gemma-4-e2b', 'gemma-4-e2b', 'stopped'))
+            self.assertEqual(local.fit['host_bytes'], 222)
+
+            # Now release the held 26B measurement; its stale 'exceeds' result must be discarded
+            release_26b.set()
+            t_old.join(5)
+
+        after = local.status()
+        self.assertEqual((after['id'], after['selected'], local.state), ('gemma-4-e2b', 'gemma-4-e2b', 'stopped'))
+        self.assertEqual((local.fit['device_bytes'], local.fit['host_bytes']), (111, 222))
+
+    def test_disabling_ai_mid_check_discards_in_flight_check_and_stays_off(self):
+        e4b_file = self.models_dir / self.fake_specs[1]['file']
+        e4b_file.write_bytes(self.b_e4b)
+        local = llm_local.Local()
+        local.runner = Path('fake-runner')
+        in_measure = threading.Event()
+        release_measure = threading.Event()
+
+        def held_measure(argv, **kw):
+            in_measure.set()
+            self.assertTrue(release_measure.wait(5))
+            ev = {'ev': 'fit', 'status': 'fits', 'ram_total': 16 * GiB, 'device_bytes': 1, 'host_bytes': 1, 'memory': []}
+            return mock.Mock(stdout=json.dumps(ev, separators=(',', ':')).encode(), stderr=b'')
+
+        with mock.patch.object(llm_local.subprocess, 'run', held_measure):
+            t = threading.Thread(target=local.discover)
+            t.start()
+            self.assertTrue(in_measure.wait(5))
+
+            try:
+                local.set_enabled(False)
+                st_off = local.status()
+                self.assertEqual((st_off['state'], st_off['enabled']), ('off', False))
+            finally:
+                release_measure.set()
+                t.join(5)
+
+        self.assertEqual(local.state, 'off')
+        self.assertFalse(local.available())
+        self.assertFalse(local.status()['enabled'])
 
 
 class SetupManageModelSwitching(unittest.TestCase):
@@ -207,6 +359,7 @@ class SetupManageModelSwitching(unittest.TestCase):
 
         self.b_e2b = b'tiny-e2b-gguf'
         self.b_e4b = b'medium-e4b-gguf-file'
+        self.b_26b = b'oversized-26b-gguf-file-here'
         raw = {
             'version': 1,
             'published': '2026-12-29',
@@ -220,34 +373,67 @@ class SetupManageModelSwitching(unittest.TestCase):
                 {'id': 'gemma-4-e2b', 'title': 'Gemma 4 E2B', 'summary': 'Compact',
                  'file': 'e2b.gguf', 'url': 'https://huggingface.co/unsloth/x/resolve/' + '1' * 40 + '/e2b.gguf',
                  'size': len(self.b_e2b), 'sha256': hashlib.sha256(self.b_e2b).hexdigest(),
-                 'memory_bytes': 3_886_738_272, 'available': True},
+                 'memory_bytes': 4_800_000_000, 'available': True},
                 {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'summary': 'Balanced',
                  'file': 'e4b.gguf', 'url': 'https://huggingface.co/unsloth/x/resolve/' + '2' * 40 + '/e4b.gguf',
                  'size': len(self.b_e4b), 'sha256': hashlib.sha256(self.b_e4b).hexdigest(),
-                 'memory_bytes': 6_104_171_584, 'available': True},
+                 'memory_bytes': 7_500_000_000, 'available': True},
+                {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'summary': 'Full',
+                 'file': '26b.gguf', 'url': 'https://huggingface.co/unsloth/x/resolve/' + '3' * 40 + '/26b.gguf',
+                 'size': len(self.b_26b), 'sha256': hashlib.sha256(self.b_26b).hexdigest(),
+                 'memory_bytes': 19_027_384_256, 'available': True},
             ],
         }
         self.mf = manifest.Manifest(bundled=manifest.validate(raw, bundled=True), remote=None)
+        self.fake_specs = [
+            {'id': m['id'], 'title': m['title'], 'name': m['title'], 'summary': m['summary'],
+             'file': m['file'], 'size': m['size'], 'sha256': m['sha256'], 'source': 's', 'memory_bytes': m['memory_bytes']}
+            for m in self.mf.models()
+        ]
+        for p in (
+            mock.patch.object(llm_local, 'STATE_FILE', self.lib / 'derived' / 'llm' / 'state.json'),
+            mock.patch.object(llm_local, 'models', lambda: list(self.fake_specs)),
+            mock.patch.object(llm_local, 'places', lambda: [self.lib / 'models']),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
 
-    def test_select_remove_and_check_multiple_installed_models(self):
+    def _make_llm_module(self):
+        local = llm_local.Local()
+        local.runner = None  # skip runner subprocess in manage verification test
+        p = mock.patch.object(llm_local, 'LOCAL', local)
+        p.start()
+        self.addCleanup(p.stop)
+        mod = types.SimpleNamespace(
+            LOCAL=local,
+            CTX=llm_local.CTX,
+            runner_path=lambda: None,
+            mark_checked=llm_local.mark_checked,
+        )
+        return local, mod
+
+    def test_multi_model_check_repair_and_inactive_remove_preserve_running_active_tier(self):
         (self.lib / 'models' / 'e2b.gguf').write_bytes(self.b_e2b)
         (self.lib / 'models' / 'e4b.gguf').write_bytes(self.b_e4b)
-        s = api.Setup('manage', self.settings, self.tmp, current=self.lib, manifest=self.mf, llm_local=False)
-        with mock.patch.object(hardware, 'detect', return_value={
+        local, llm_mod = self._make_llm_module()
+        local.discover()
+        s = api.Setup('manage', self.settings, self.tmp, current=self.lib, manifest=self.mf, llm_local=llm_mod)
+        hw_16gb = {
             'os': 'windows', 'arch': 'x64', 'ram_bytes': 16 * GiB, 'unified_memory': False, 'gpus': [],
             'disks': [{'path': str(self.tmp), 'free_bytes': 100 * GiB, 'total_bytes': 500 * GiB}],
-        }):
-            cur = s.current_info()
-            self.assertEqual(cur['models'], ['gemma-4-e2b', 'gemma-4-e4b'])
-            self.assertEqual(cur['model'], 'gemma-4-e4b')
-
-            # Switch active model offline to E2B
+        }
+        with mock.patch.object(hardware, 'detect', return_value=hw_16gb):
+            # Switch active model offline to E2B, mark E2B checked, and simulate E2B actively running
             res = s.select_ai('gemma-4-e2b')
             self.assertEqual(res, {'ok': True, 'model': 'gemma-4-e2b'})
             self.assertEqual(s.current_info()['model'], 'gemma-4-e2b')
-            self.assertEqual(s.current_info()['models'], ['gemma-4-e2b', 'gemma-4-e4b'])
+            llm_local.mark_checked(self.lib / 'models' / 'e2b.gguf', hashlib.sha256(self.b_e2b).hexdigest(), select=True)
+            running_proc = mock.Mock()
+            running_proc.poll.return_value = None
+            local.proc = running_proc
+            local.state = 'ready'
 
-            # Check now verifies BOTH installed model files
+            # 1) Check now verifies BOTH installed model files without changing the saved active tier
             job = s.start(check=True)
             self.assertEqual([(i['kind'], i['id']) for i in job['items']],
                              [('pack', 'small'), ('model', 'gemma-4-e2b'), ('model', 'gemma-4-e4b')])
@@ -255,20 +441,71 @@ class SetupManageModelSwitching(unittest.TestCase):
                 s.thread.join(10)
             done = s.public_job()
             self.assertEqual((done['state'], done['result']['model_ok'], done['result']['damaged']), ('done', True, 0))
+            self.assertEqual(local.saved.get('model'), 'gemma-4-e2b')
+            self.assertEqual(s.current_info()['model'], 'gemma-4-e2b')
+            self.assertIs(local.proc, running_proc)
+            running_proc.stdin.write.assert_not_called()
             s.job = None
 
-            # Removing E2B leaves E4B intact and makes E4B active again
-            rm = s.remove_ai('gemma-4-e2b')
-            self.assertEqual(rm['removed'], 'gemma-4-e2b')
-            self.assertFalse((self.lib / 'models' / 'e2b.gguf').exists())
-            self.assertTrue((self.lib / 'models' / 'e4b.gguf').is_file())
-            self.assertEqual(s.current_info()['models'], ['gemma-4-e4b'])
-            self.assertEqual(s.current_info()['model'], 'gemma-4-e4b')
+            # 2) Repair verifies BOTH installed model files and STILL preserves gemma-4-e2b and its running process!
+            rep = s.start(repair=True, ai=True)
+            self.assertEqual([(i['kind'], i['id']) for i in rep['items']],
+                             [('pack', 'small'), ('model', 'gemma-4-e2b'), ('model', 'gemma-4-e4b')])
+            if s.thread:
+                s.thread.join(10)
+            rep_done = s.public_job()
+            self.assertEqual((rep_done['state'], rep_done['result']['repaired']), ('done', False))
+            self.assertEqual(local.saved.get('model'), 'gemma-4-e2b')
+            self.assertEqual(s.current_info()['model'], 'gemma-4-e2b')
+            self.assertIn('e2b.gguf', local.saved.get('checked_files', {}))
+            self.assertIn('e4b.gguf', local.saved.get('checked_files', {}))
+            self.assertEqual(local.state, 'ready')
+            self.assertIs(local.proc, running_proc)
+            running_proc.stdin.write.assert_not_called()
+            s.job = None
+
+            # 3) Removing INACTIVE gemma-4-e4b leaves ACTIVE gemma-4-e2b running untouched!
+            rm_inactive = s.remove_ai('gemma-4-e4b')
+            self.assertEqual(rm_inactive['removed'], 'gemma-4-e4b')
+            self.assertFalse((self.lib / 'models' / 'e4b.gguf').exists())
+            self.assertTrue((self.lib / 'models' / 'e2b.gguf').is_file())
+            self.assertEqual(s.current_info()['model'], 'gemma-4-e2b')
+            self.assertEqual(s.current_info()['models'], ['gemma-4-e2b'])
+            self.assertEqual([x['id'] for x in local.status()['installed']], ['gemma-4-e2b'])
+            self.assertEqual(local.state, 'ready')
+            self.assertIs(local.proc, running_proc)
+            running_proc.stdin.write.assert_not_called()
+
+            # 4) Removing ACTIVE gemma-4-e2b stops its running process and leaves no model
+            rm_active = s.remove_ai('gemma-4-e2b')
+            self.assertEqual(rm_active['removed'], 'gemma-4-e2b')
+            running_proc.stdin.write.assert_called_once_with(b'{"op":"quit"}\n')
+            self.assertIsNone(local.proc)
+            self.assertIsNone(s.current_info()['model'])
+            self.assertEqual(s.current_info()['models'], [])
+            self.assertEqual(local.state, 'absent')
+            self.assertFalse(local.available())
+
+    def test_copied_library_current_info_skips_oversized_saved_model(self):
+        (self.lib / 'models' / 'e4b.gguf').write_bytes(self.b_e4b)
+        (self.lib / 'models' / '26b.gguf').write_bytes(self.b_26b)
+        # Saved state from a larger machine points to 26b, which does not fit on 16 GB RAM
+        state_path = self.lib / 'derived' / 'llm' / 'state.json'
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        state_path.write_text(json.dumps({'model': 'gemma-4-26b-a4b'}), encoding='utf-8')
+        s = api.Setup('manage', self.settings, self.tmp, current=self.lib, manifest=self.mf, llm_local=False)
+        with mock.patch.object(hardware, 'detect', return_value={
+            'os': 'windows', 'arch': 'x64', 'ram_bytes': 16 * GiB, 'unified_memory': False, 'gpus': [],
+            'disks': [{'path': str(self.tmp), 'free_bytes': 100 * GiB, 'total_bytes': 500 * GiB}],
+        }):
+            cur = s.current_info()
+        self.assertEqual(cur['models'], ['gemma-4-e4b', 'gemma-4-26b-a4b'])
+        self.assertEqual(cur['model'], 'gemma-4-e4b')
 
 
 @unittest.skipUnless(shutil.which('node'), 'needs Node')
 class SetupUiModelTiers(unittest.TestCase):
-    def test_choose_and_manage_screens_render_tiers_and_switch_models(self):
+    def test_choose_and_manage_screens_render_localized_tiers_provisional_labels_and_switch(self):
         script = r"""
 const fs = require('fs'), vm = require('vm');
 const src = fs.readFileSync(process.argv[1], 'utf8');
@@ -296,20 +533,20 @@ const makeEl = sel => ({
 });
 const el = s => els[s] || (els[s] = makeEl(s));
 const models = [
-  { id: 'gemma-4-e2b', title: 'Gemma 4 E2B', summary: 'Compact', file: 'e2b.gguf', size: 3.1e9, memory_bytes: 3.9e9, available: true },
-  { id: 'gemma-4-e4b', title: 'Gemma 4 E4B', summary: 'Balanced', file: 'e4b.gguf', size: 5.0e9, memory_bytes: 6.1e9, available: true },
-  { id: 'gemma-4-26b-a4b', title: 'Gemma 4 26B A4B', summary: 'Full', file: '26b.gguf', size: 17.0e9, memory_bytes: 19.0e9, available: true },
+  { id: 'gemma-4-e2b', title: 'Gemma 4 E2B', summary: 'Compact and fast · for computers with 8 GB of memory or more.', file: 'e2b.gguf', size: 3.1e9, memory_bytes: 4.8e9, memory_provisional: true, available: true },
+  { id: 'gemma-4-e4b', title: 'Gemma 4 E4B', summary: 'Balanced quality and speed · for computers with 12 GB of memory or more.', file: 'e4b.gguf', size: 5.0e9, memory_bytes: 7.5e9, memory_provisional: true, available: true },
+  { id: 'gemma-4-26b-a4b', title: 'Gemma 4 26B A4B', summary: 'Strongest answers · for computers with 24 GB of memory or a large graphics card.', file: '26b.gguf', size: 17.0e9, memory_bytes: 19.0e9, memory_provisional: false, available: true },
 ];
 const ai_models = {
-  'gemma-4-e2b': { fits: true, needs_bytes: 6.6e9, why: 'Fits' },
-  'gemma-4-e4b': { fits: true, needs_bytes: 8.8e9, why: 'Fits' },
-  'gemma-4-26b-a4b': { fits: false, needs_bytes: 21.7e9, why: 'Needs 21.7 GB; this computer has 16.0 GB.' },
+  'gemma-4-e2b': { fits: true, needs_bytes: 7.5e9, in_ram_bytes: 7.5e9, provisional: true, why: 'Fits' },
+  'gemma-4-e4b': { fits: true, needs_bytes: 10.2e9, in_ram_bytes: 10.2e9, provisional: true, why: 'Fits' },
+  'gemma-4-26b-a4b': { fits: false, needs_bytes: 21.7e9, in_ram_bytes: 21.7e9, provisional: false, why: 'Needs 21.7 GB; this computer has 16.0 GB.' },
 };
 let current = null;
 const state = () => ({
   mode: current ? 'manage' : 'first-run',
   hardware: { ram_bytes: 16 * 1024 ** 3, unified_memory: false, gpus: [], disks: [{ path: '/x', free_bytes: 200e9, total_bytes: 500e9 }],
-              ai: { fits: true, model: 'gemma-4-e4b', needs_bytes: 8.8e9 }, ai_models },
+              ai: { fits: true, model: 'gemma-4-e4b', needs_bytes: 10.2e9 }, ai_models },
   manifest: { packs: [{ id: 'small', title: 'Small', available: true, summary: 's', installed_bytes: 7e9, download_bytes: 7e9, files: [] }],
               models, maps: [{ id: 'CA', title: 'California', available: true, installed_bytes: 1e9, download_bytes: 1e9, files: [] }] },
   current, found: [],
@@ -335,9 +572,7 @@ vm.runInContext(src, ctx);
   await new Promise(r => globalThis.setTimeout(r, 20));
   const chooseHtml = el('#main').innerHTML;
   const radios = el('#main').querySelectorAll('input[name=aiModel]');
-  // Switch to manage mode with two installed models
   current = { folder: '/x/LastbookData', pack: 'small', model: 'gemma-4-e4b', models: ['gemma-4-e2b', 'gemma-4-e4b'], map: 'CA' };
-  // Reload in manage mode
   els['#main'] = makeEl('#main');
   vm.runInContext(src, ctx);
   await new Promise(r => globalThis.setTimeout(r, 20));
@@ -352,17 +587,26 @@ vm.runInContext(src, ctx);
         r = subprocess.run([shutil.which('node'), '-e', script, str(ROOT / 'web' / 'setup.js')],
                            check=True, capture_output=True, text=True, encoding='utf-8')
         out = json.loads(r.stdout)
+        self.assertIn('data-i18n="setup.suggestedWithModel"', out['chooseHtml'])
         self.assertIn('Suggested: Small with Gemma 4 E4B.', out['chooseHtml'])
-        self.assertIn('Needs 21.7 GB; this computer has 16.0 GB.', out['chooseHtml'])
+        self.assertIn('data-i18n="setup.fitsThisComputer"', out['chooseHtml'])
+        self.assertNotIn('data-i18n="setup.optional">Fits this computer', out['chooseHtml'])
+        self.assertIn('data-i18n="setup.provisionalMemory"', out['chooseHtml'])
+        self.assertIn('(provisional estimate)', out['chooseHtml'])
+        self.assertIn('data-i18n="setup.aiNeedsMemory"', out['chooseHtml'])
+        self.assertIn('Needs about 20 GB of memory; this computer has 16 GB.', out['chooseHtml'])
+        self.assertIn('data-i18n="setup.noLocalAi"', out['chooseHtml'])
         self.assertEqual(out['radios'], [
             {'value': 'gemma-4-e2b', 'checked': False, 'disabled': False},
             {'value': 'gemma-4-e4b', 'checked': True, 'disabled': False},
             {'value': 'gemma-4-26b-a4b', 'checked': False, 'disabled': True},
             {'value': '', 'checked': False, 'disabled': False},
         ])
+        self.assertIn('data-i18n="setup.localAiNamed"', out['manageHtml'])
         self.assertIn('Local AI · Gemma 4 E4B', out['manageHtml'])
-        self.assertIn('Active', out['manageHtml'])
+        self.assertIn('data-i18n="setup.active"', out['manageHtml'])
         self.assertIn('data-use-ai="gemma-4-e2b"', out['manageHtml'])
+        self.assertIn('data-i18n="setup.useModel"', out['manageHtml'])
 
 
 if __name__ == '__main__':

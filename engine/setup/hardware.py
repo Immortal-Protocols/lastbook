@@ -388,7 +388,7 @@ def estimate_ai(ram, gpus, unified, memory_bytes):
         vram = max(g['vram_bytes'] for g in gpus)
         in_ram = int(max(memory_bytes - max(vram - VRAM_KEPT, 0), 0) + RESERVE)
     fits = ram >= in_ram
-    out = {'fits': fits, 'needs_bytes': needs, 'estimate': True}
+    out = {'fits': fits, 'needs_bytes': needs, 'in_ram_bytes': in_ram, 'estimate': True}
     if fits:
         out['why'] = f'The local AI needs about {_gb(needs)} of memory, and this computer has {_gb(ram)}' + (
             '.' if unified or not gpus else ' plus its graphics memory.')

@@ -75,8 +75,15 @@ County shares its name. Tallinn has two city records at different coordinates.
 | `data/map-set.json` | 6,943 | `09c230b61b596d4125d96b051eb62c8f63198d4017b84689762f080f892a7b0d` |
 | `Lastbook-Pilot-EE.zip` | 713,479 | `b755a128c84c649690fa5f2fc1da88d2bb5d342d93f5111f9e47aaa3eeb68c30` |
 
-The nationwide build took 295.92 seconds. A 220.22-second rebuild reproduced all six files byte for byte.
-The databases total 2,355,200 bytes. Setup unpacked 2,362,143 bytes including the receipt.
+The nationwide build took 295.92 seconds. A 220.22-second rebuild on the same Windows host and
+toolchain reproduced all six files byte for byte. Across different operating systems or toolchains
+(for example Windows vs. macOS), exact ZIP and SQLite digests can differ because `ZipInfo` records
+the host system and SQLite/zlib versions vary (for example, macOS produced a 713,481-byte ZIP
+versus 713,479 bytes on Windows). Cross-platform reproduction is established by matching the two
+pinned input SHA-256 digests, reproducing all row and county counts (`9,523` places and `5,167`
+help points across all 15 counties), passing SQLite `PRAGMA integrity_check`, and verifying exact
+ZIP member parity against the locally built files. The databases total 2,355,200 bytes on Windows.
+Setup unpacked 2,362,143 bytes including the receipt.
 Both databases passed `PRAGMA integrity_check`. The empty preview library and the local
 `pilot.json` entry (`eu-ee`, `available: false`) stay outside the ZIP.
 

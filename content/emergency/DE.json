@@ -169,7 +169,7 @@
       "when": "If someone's life is in danger, call 112 immediately. In Nordrhein-Westfalen, call this centre day or night if you suspect poisoning.",
       "source": [
         "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
-        "https://giftnotruf.charite.de/leistungen/",
+        "https://www.bvl.bund.de/DE/Arbeitsbereiche/01_Lebensmittel/03_Verbraucher/09_InfektionenIntoxikationen/02_Giftnotrufzentralen/lm_LMVergiftung_giftnotrufzentralen_node.html",
         "https://gesund.bund.de/notfallnummern/",
         "https://gizbonn.de/"
       ],
@@ -214,7 +214,7 @@
       "when": "If someone's life is in danger, call 112 immediately. In Mecklenburg-Vorpommern, Sachsen, Sachsen-Anhalt or Thüringen, call this centre day or night if you suspect poisoning.",
       "source": [
         "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
-        "https://giftnotruf.charite.de/leistungen/",
+        "https://www.bvl.bund.de/DE/Arbeitsbereiche/01_Lebensmittel/03_Verbraucher/09_InfektionenIntoxikationen/02_Giftnotrufzentralen/lm_LMVergiftung_giftnotrufzentralen_node.html",
         "https://gesund.bund.de/notfallnummern/"
       ],
       "area_whole_country": false,
@@ -251,7 +251,7 @@
       "when": "If someone's life is in danger, call 112 immediately. In Baden-Württemberg, call this centre day or night if you suspect poisoning.",
       "source": [
         "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
-        "https://giftnotruf.charite.de/leistungen/",
+        "https://www.bvl.bund.de/DE/Arbeitsbereiche/01_Lebensmittel/03_Verbraucher/09_InfektionenIntoxikationen/02_Giftnotrufzentralen/lm_LMVergiftung_giftnotrufzentralen_node.html",
         "https://gesund.bund.de/notfallnummern/",
         "https://www.uniklinik-freiburg.de/giftberatung.html"
       ],
@@ -297,7 +297,7 @@
       "when": "If someone's life is in danger, call 112 immediately. In Bremen, Hamburg, Niedersachsen or Schleswig-Holstein, call this centre day or night if you suspect poisoning.",
       "source": [
         "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
-        "https://giftnotruf.charite.de/leistungen/",
+        "https://www.bvl.bund.de/DE/Arbeitsbereiche/01_Lebensmittel/03_Verbraucher/09_InfektionenIntoxikationen/02_Giftnotrufzentralen/lm_LMVergiftung_giftnotrufzentralen_node.html",
         "https://gesund.bund.de/notfallnummern/",
         "https://www.giz-nord.de/"
       ],
@@ -340,7 +340,7 @@
       "when": "If someone's life is in danger, call 112 immediately. In Rheinland-Pfalz, Hessen or Saarland, call this centre day or night if you suspect poisoning. You may have to wait for an adviser.",
       "source": [
         "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
-        "https://giftnotruf.charite.de/leistungen/",
+        "https://www.bvl.bund.de/DE/Arbeitsbereiche/01_Lebensmittel/03_Verbraucher/09_InfektionenIntoxikationen/02_Giftnotrufzentralen/lm_LMVergiftung_giftnotrufzentralen_node.html",
         "https://gesund.bund.de/notfallnummern/",
         "https://www.unimedizin-mainz.de/giz/"
       ],
@@ -379,7 +379,7 @@
       "when": "If someone's life is in danger, call 112 immediately. In Bayern, call this centre day or night if you suspect poisoning. Advice is free for members of the public.",
       "source": [
         "https://www.bfr.bund.de/deutsches-produktregister-depro/giftinformationszentren-in-deutschland/",
-        "https://giftnotruf.charite.de/leistungen/",
+        "https://www.bvl.bund.de/DE/Arbeitsbereiche/01_Lebensmittel/03_Verbraucher/09_InfektionenIntoxikationen/02_Giftnotrufzentralen/lm_LMVergiftung_giftnotrufzentralen_node.html",
         "https://gesund.bund.de/notfallnummern/",
         "https://toxikologie.mri.tum.de/de/giftnotruf-muenchen"
       ],
@@ -573,9 +573,10 @@
         "chat"
       ],
       "works_from": [
-        "mobile"
+        "mobile",
+        "landline"
       ],
-      "works_from_source": "https://www.hilfetelefon.de/das-hilfetelefon/beratung/telefon-beratung/",
+      "works_from_source": "https://www.hilfetelefon.de/fileadmin/content/04_Materialien/1_Materialien_Bestellen/Infografiken/Infobroschuere/260806_Hilfetelefon_Infobroschuere_bf_02.pdf",
       "free": true,
       "free_source": "https://www.hilfetelefon.de/das-hilfetelefon/angebot-im-ueberblick/",
       "keywords": {
@@ -597,6 +598,7 @@
       "when": "For women facing violence or threats, those who have experienced violence and people supporting them. Call 24/7 from within Germany. Interpreters are available in 18 languages. Online chat is in German only. Drop in daily from 12:00 to 20:00 without signing up, or register to book a chat.",
       "source": [
         "https://www.hilfetelefon.de/das-hilfetelefon/angebot-im-ueberblick/",
+        "https://www.hilfetelefon.de/fileadmin/content/04_Materialien/1_Materialien_Bestellen/Infografiken/Infobroschuere/260806_Hilfetelefon_Infobroschuere_bf_02.pdf",
         "https://onlineberatung.hilfetelefon.de/"
       ],
       "url": "https://www.hilfetelefon.de/",

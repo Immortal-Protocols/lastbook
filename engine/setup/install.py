@@ -459,10 +459,16 @@ def carry_over(old, new, moved=None):
     if addresses.is_dir():
         dest_dir = new / 'derived' / 'geo' / 'addresses'
         dest_dir.mkdir(parents=True, exist_ok=True)
-        for source in addresses.iterdir():
-            dest = dest_dir / source.name
-            if (source.is_file() and source.suffix in ('.sqlite', '.json') and ADDRESS_INDEX_ID.fullmatch(source.stem)
-                    and not dest.exists()):
+        for index_id in sorted({f.stem for f in addresses.iterdir() if f.suffix in ('.sqlite', '.json') and ADDRESS_INDEX_ID.fullmatch(f.stem)}):
+            # An index and its receipt go together or not at all, so neither ends up beside another build's. An index already
+            # there stays. A receipt there without its index describes nothing, and the person's own replaces it. One half
+            # here and the other there is a carry that stopped part-way: it is finished. The receipt goes first, so a stop
+            # between the two never leaves the index beside a receipt that is not its own.
+            halves = [f for f in (addresses / (index_id + '.json'), addresses / (index_id + '.sqlite')) if f.is_file()]
+            if not halves or (dest_dir / halves[-1].name).exists():
+                continue
+            for source in halves:
+                dest = dest_dir / source.name
                 os.replace(source, dest)
                 moved.append(dest)
     state = old / 'derived' / 'llm' / 'state.json'

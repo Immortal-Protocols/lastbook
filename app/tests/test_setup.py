@@ -2138,6 +2138,74 @@ class Switching(Base):
         self.assertEqual((kept[0] / 'LastbookData' / 'models' / 'model.gguf').read_bytes(), self.model)
         self.assertIn(str(kept[0]), note['error'])
 
+    HALVES = ('DE-BE.sqlite', 'DE-BE.json')
+
+    def with_index_pair(self, staged=()):
+        """The library in use has a regional index and its receipt; the new library already holds the `staged` halves of
+        another build of that index."""
+        cur, new = self.with_files()
+        for lib, names, whose in ((cur, self.HALVES, 'mine'), (new, staged, 'staged')):
+            (lib / 'derived' / 'geo' / 'addresses').mkdir(parents=True, exist_ok=True)
+            for name in names:
+                (lib / 'derived' / 'geo' / 'addresses' / name).write_text(whose)
+        return cur, new
+
+    def halves(self, lib):
+        folder = Path(lib) / 'derived' / 'geo' / 'addresses'
+        return {name: (folder / name).read_text() for name in self.HALVES if (folder / name).exists()}
+
+    def test_a_stray_receipt_in_the_new_library_gives_way_to_the_persons_index_and_receipt(self):
+        """Review of #754: the index moved but the new library's receipt stayed, so the two no longer belonged together."""
+        cur, new = self.with_index_pair(staged=['DE-BE.json'])
+        old = install.switch(new, cur)
+        self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+        self.assertEqual(self.halves(old), {})
+
+    def test_an_index_already_in_the_new_library_leaves_the_persons_index_and_receipt_together(self):
+        """The new library's index stays, as before, but never gets the receipt of another build beside it. The person's
+        index is not overwritten or split: both halves stay in the old library."""
+        for staged in (['DE-BE.sqlite'], ['DE-BE.sqlite', 'DE-BE.json']):
+            with self.subTest(staged=staged):
+                cur, new = self.with_index_pair(staged=staged)
+                old = install.switch(new, cur)
+                self.assertEqual(self.halves(cur), dict.fromkeys(staged, 'staged'))
+                self.assertEqual(self.halves(old), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+
+    def test_an_index_or_receipt_that_cannot_move_leaves_both_in_the_library_in_use(self):
+        for staged in ([], ['DE-BE.json']):
+            for stuck in self.HALVES:
+                with self.subTest(staged=staged, stuck=stuck):
+                    cur, new = self.with_index_pair(staged=staged)
+                    with self.fail_replace(lambda a, b: a.name == stuck and new in b.parents):
+                        with self.assertRaises(install.Refused):
+                            install.switch(new, cur)
+                    self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+                    install.switch(new, cur)                       # the next start tries again, and nothing is in the way
+                    self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+
+    def test_an_index_and_receipt_split_by_a_stop_are_joined_again(self):
+        """The process stopped after the first of the two moved. The next start joins them, whichever way it carries: on into
+        the new library, or back into the old one."""
+        for staged in ([], ['DE-BE.json']):
+            for back in (False, True):
+                with self.subTest(staged=staged, back=back):
+                    cur, new = self.with_index_pair(staged=staged)
+                    real, moves = os.replace, []
+
+                    def stops(a, b, *x, **k):
+                        if Path(a).name in self.HALVES:
+                            if moves:
+                                raise KeyboardInterrupt            # not an OSError: nothing is undone, as when the power goes
+                            moves.append(a)
+                        return real(a, b, *x, **k)
+                    with mock.patch.object(os, 'replace', stops), self.assertRaises(KeyboardInterrupt):
+                        install.carry_over(cur, new)
+                    self.assertEqual(len(self.halves(cur)), 1)     # one half is still here
+                    source, dest = (new, cur) if back else (cur, new)
+                    install.carry_over(source, dest)
+                    self.assertEqual(self.halves(dest), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+                    self.assertEqual(self.halves(source), {})
+
     def test_a_model_that_cannot_be_set_aside_is_left_where_it_is(self):
         """Maintainer on #195: when the model could not move either, it was deleted and the message still said it was kept."""
         cur, new = self.with_files()

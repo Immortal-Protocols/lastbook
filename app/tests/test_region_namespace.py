@@ -148,7 +148,9 @@ class NamespaceTests(unittest.TestCase):
         old = together(state('CA'), state('TX'), state('CO'))
         old['address_indexes'][0]['title'] = 'California'
         mixed = together(old, region('country-co', 'CO-DC', 'CO', 'CO-DC'), region('eu-ge', 'GE-ALL', 'GE'))
-        filtered = ns.legacy_catalog(dict(mixed, version=1, published='2026-12-29'))
+        unfiltered = dict(mixed, version=1, published='2026-12-29')
+        self.assertIsNone(manifest.validate(unfiltered))
+        filtered = ns.legacy_catalog(unfiltered)
         self.assertEqual(filtered, dict(old, version=1, published='2026-12-29'))
         self.assertEqual(len(mixed['address_indexes']), 5)
         accepted = manifest.validate(filtered)
@@ -220,15 +222,24 @@ def install(geo, catalog, city):
             (stage / dest.name).replace(dest)
 
 
-def remove(geo, map_id, index_id):
-    """Explicitly remove the two selected products, never glob by a shared prefix."""
+def remove(geo, map_id, index_id=None, *, keep_shared=False):
+    """Preflight surviving map links before removing explicit products; never glob by prefix."""
     registry = installed(geo)
-    unit = geo / 'maps' / registry['maps'][map_id]['id']
-    (unit / 'map-set.json').unlink()
-    unit.rmdir()
-    name = registry['address_indexes'][index_id]['id']
-    for suffix in ('.sqlite', '.json'):
-        (geo / 'addresses' / (name + suffix)).unlink()
+    plan = ns.plan_removal(
+        registry,
+        map_ids=(map_id,) if map_id is not None else (),
+        index_ids=(index_id,) if index_id is not None else (),
+        keep_shared=keep_shared,
+    )
+    for mid in plan['maps']:
+        unit = geo / 'maps' / registry['maps'][mid]['id']
+        (unit / 'map-set.json').unlink()
+        unit.rmdir()
+    for iid in plan['address_indexes']:
+        name = registry['address_indexes'][iid]['id']
+        for suffix in ('.sqlite', '.json'):
+            (geo / 'addresses' / (name + suffix)).unlink()
+    return plan
 
 
 def search(geo, query, **scope):
@@ -348,6 +359,27 @@ class LibraryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'incomplete'):
             install(self.geo, state('CO'), 'Updated')
         self.assertEqual(snapshot(self.geo), before)
+
+    def test_shared_index_survives_removal_of_one_linked_map(self):
+        install(self.geo, region('eu-de', 'DE-BE', 'DE', 'DE-BE'), 'Berlin')
+        # Second map unit in Germany explicitly links the same installed DE-BE address index.
+        second = {'maps': [{'id': 'DE-BE', 'country': 'DE', 'subdivision': 'DE-BE', 'address_indexes': ['DE-BE']}],
+                  'address_indexes': [{'id': 'DE-BE', 'country': 'DE', 'subdivision': 'DE-BE', 'scheme': 'fixture-1'}]}
+        install(self.geo, second, 'Berlin')
+        before = snapshot(self.geo)
+        with self.assertRaisesRegex(ValueError, 'still referenced'):
+            remove(self.geo, 'eu-de', 'DE-BE')
+        self.assertEqual(snapshot(self.geo), before)
+
+        plan = remove(self.geo, 'eu-de', 'DE-BE', keep_shared=True)
+        self.assertEqual(plan['maps'], ['eu-de'])
+        self.assertEqual(plan['address_indexes'], [])
+        self.assertEqual(plan['retained_indexes'], ['DE-BE'])
+        self.assertFalse((self.geo / 'maps/eu-de').exists())
+        surviving = installed(self.geo)
+        self.assertEqual(list(surviving['maps']), ['DE-BE'])
+        self.assertEqual(list(surviving['address_indexes']), ['DE-BE'])
+        self.assertEqual(search(self.geo, '12 Main DE-BE'), {'DE-BE': 'Berlin'})
 
 
 if __name__ == '__main__':

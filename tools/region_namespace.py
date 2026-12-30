@@ -150,6 +150,36 @@ def check_staging(geo, registry):
                     raise ValueError(f'incomplete address pair for {name}')
 
 
+def plan_removal(registry, *, map_ids=(), index_ids=(), keep_shared=False):
+    """Preflight explicit removals so a shared address index is never deleted out from under a surviving map."""
+    maps = registry.get('maps', {})
+    indexes = registry.get('address_indexes', {})
+    drop_maps = list(dict.fromkeys(map_ids))
+    drop_indexes = list(dict.fromkeys(index_ids))
+    for name in drop_maps:
+        if name not in maps:
+            raise ValueError(f'unknown map ID: {name}')
+    for name in drop_indexes:
+        if name not in indexes:
+            raise ValueError(f'unknown address index ID: {name}')
+    surviving = {name: row for name, row in maps.items() if name not in drop_maps}
+    referenced = {}
+    for map_name, row in surviving.items():
+        for link in row.get('address_indexes', []):
+            referenced.setdefault(link, []).append(map_name)
+    remove_indexes, retained = [], []
+    for name in drop_indexes:
+        holders = referenced.get(name)
+        if holders:
+            if keep_shared:
+                retained.append(name)
+                continue
+            joined = ', '.join(sorted(holders))
+            raise ValueError(f'address index {name} is still referenced by surviving map(s): {joined}')
+        remove_indexes.append(name)
+    return {'maps': drop_maps, 'address_indexes': remove_indexes, 'retained_indexes': retained}
+
+
 def search_indexes(indexes, qualifier='', *, country=None, subdivision=None, schemes, state_names, country_names):
     """Select all eligible IDs before ranking. A text qualifier can have more than one reading."""
     for name, index in indexes.items():

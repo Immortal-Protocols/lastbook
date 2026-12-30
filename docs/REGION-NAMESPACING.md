@@ -55,7 +55,9 @@ A proposed catalog fragment uses a synthetic scheme for the fixture.
 - Only an exact ID with unchanged jurisdiction and scheme can update an occupied slot.
   Stage the database and receipt together. Never fill half a staged pair from an old
   release. A live installer must roll back both on failure. Remove only explicitly
-  selected products. A map link confers no ownership over a shared index.
+  selected products, and preflight surviving map links (`plan_removal`) so a shared
+  address index is retained—or its deletion refused—while another installed map still
+  links it. A map link confers no ownership over a shared index.
 
 ## Search before ranking
 
@@ -79,8 +81,11 @@ Desktop v1.1.27 accepts only `[A-Z]{2}` address IDs and can use the selected map
 as the default address ID. One regional address ID invalidates the **whole** fetched
 manifest, leaving the previous catalog in use. Serve the existing v1 feed separately.
 `legacy_catalog` models a publisher filtering the regional collections to known US
-entries **before** v1 validation. Gate the richer feed and iPad catalog generation on
-reader support. An old installer cannot reliably carry qualified files across upgrades.
+entries **before** v1 validation; the offline tests verify both rejection of the
+unfiltered mixed catalog and acceptance of the filtered view against the current
+source `engine/setup/manifest.py` validator (not a shipped installer binary). Gate
+the richer feed and iPad catalog generation on reader support. An old installer
+cannot reliably carry qualified files across upgrades.
 
 | Draft | Already provides | Minimal hook after review |
 |---|---|---|

@@ -39,11 +39,22 @@ enum PackInstall {
     nonisolated(unsafe) static var testStat: ((URL) -> CarryFileStat?)? = nil
     nonisolated(unsafe) static var testCarryRecordWrite: ((URL, [String: Any]) throws -> Void)? = nil
 
+    private static func hasPendingSwitch(for target: URL, settings: URL) -> Bool {
+        guard let d = ZipInstall.readJSON(pendingFile(settings)),
+              d["kind"] as? String == "pack",
+              let t = d["target"] as? String else { return false }
+        return ZipInstall.realPath(t) == ZipInstall.realPath(target.path)
+    }
+
     // ------------------------------------------------------------------ stage ----
     /// Checks every member, then unpacks. `includeVideoCopies`: the H.264 copies under derived/video-compat/ are written only
     /// when this iPad needs them (VideoCompat.needsH264). `entry` (from the download list) gives the size limit and revision.
     static func stage(zip: URL, target: URL, entry: CatalogEntry?, includeVideoCopies: Bool,
+                      settings: URL = MapInstall.defaultSettings,
                       progress: (Int64, Int64) -> Void = { _, _ in }, isCancelled: () -> Bool = { false }) throws -> Staged {
+        if hasPendingSwitch(for: target, settings: settings) {
+            throw InstallError.activate("A previous library switch has not finished recovering yet. Restart Lastbook before installing another library.")
+        }
         let z = try ZipInstall.open(zip, what: "pack")
         let (members, total) = try ZipInstall.checkZip(z, installedBytes: entry?.installedBytes)
         guard let pj = members.first(where: { $0.parts == [ZipInstall.dataName, "pack.json"] })?.entry,
@@ -386,7 +397,7 @@ enum PackInstall {
                     try carryOverChecked(s.target, s.newLib, moved: &carried)
                 } catch {
                     let stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
-                    try? fm.removeItem(at: pending)
+                    if stuck.isEmpty { try? fm.removeItem(at: pending) }
                     changed()
                     var msg = "Lastbook could not move your files into the new library. Close anything using them, then try again."
                     if !stuck.isEmpty { msg += " These files could not be moved back and are still here: \(stuck.joined(separator: ", "))" }
@@ -398,7 +409,7 @@ enum PackInstall {
                 try ZipInstall.move(s.target, o)
             } catch {
                 let stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
-                try? fm.removeItem(at: pending)
+                if stuck.isEmpty { try? fm.removeItem(at: pending) }
                 changed()
                 var msg = "Lastbook could not move the old library aside. Close anything using it, then try again."
                 if !stuck.isEmpty { msg += " These files could not be moved back and are still here: \(stuck.joined(separator: ", "))" }
@@ -418,7 +429,6 @@ enum PackInstall {
                     stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
                 } catch {
                     let still = carried.filter { fm.fileExists(atPath: s.newLib.appendingPathComponent($0).path) }
-                    try? fm.removeItem(at: pending)
                     changed()
                     var msg = "Lastbook could not put the new library in place, nor the old one back. The old library is in \(old.path)."
                     if !still.isEmpty { msg += " These files of yours are still in the new library: \(still.joined(separator: ", "))" }
@@ -427,7 +437,7 @@ enum PackInstall {
             } else {
                 stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
             }
-            try? fm.removeItem(at: pending)
+            if stuck.isEmpty { try? fm.removeItem(at: pending) }
             changed()
             var msg = "Lastbook could not put the new library in place."
             if !stuck.isEmpty { msg += " These files could not be moved back and are still here: \(stuck.joined(separator: ", "))" }
@@ -455,6 +465,7 @@ enum PackInstall {
     /// activate writes for this library is removed, not obeyed (install._pending_ok).
     @discardableResult
     static func recoverIfNeeded(target: URL, settings: URL = MapInstall.defaultSettings) -> Outcome? {
+        let fm = FileManager.default
         let pending = pendingFile(settings)
         guard let d = ZipInstall.readJSON(pending) else { return nil }
         let work = ZipInstall.workFolder(target)
@@ -464,19 +475,35 @@ enum PackInstall {
               ZipInstall.realPath(n) == ZipInstall.realPath(work.appendingPathComponent("unpack/\(ZipInstall.dataName)").path),
               old == nil || (ZipInstall.realPath(old!.deletingLastPathComponent().path) == ZipInstall.realPath(target.deletingLastPathComponent().path)
                              && old!.lastPathComponent.hasPrefix(target.lastPathComponent + ".old-")) else {
-            try? FileManager.default.removeItem(at: pending)
+            try? fm.removeItem(at: pending)
             return nil
         }
         let outcome: Outcome
         if d["switched"] as? Bool == true {
             outcome = verifyOrRestore(target: target, old: old)
         } else {
-            // stopped between the renames: the old library is aside and the new one never arrived
-            if !FileManager.default.fileExists(atPath: target.path), let old, FileManager.default.fileExists(atPath: old.path) {
-                try? ZipInstall.move(old, target)
-                carryOver(URL(fileURLWithPath: n), target)
+            let newURL = URL(fileURLWithPath: n)
+            if !fm.fileExists(atPath: target.path) {
+                if let old {
+                    if fm.fileExists(atPath: old.path) {
+                        try? ZipInstall.move(old, target)
+                    }
+                    if !fm.fileExists(atPath: target.path) {
+                        changed()
+                        return .restored("The library switch was interrupted, and the previous library could not be put back yet.")
+                    }
+                }
             }
-            try? FileManager.default.removeItem(at: pending)
+            if fm.fileExists(atPath: target.path) && fm.fileExists(atPath: newURL.path) {
+                var back: [String] = []
+                do {
+                    try carryOverChecked(newURL, target, moved: &back)
+                } catch {
+                    changed()
+                    return .restored("The library switch was interrupted, and some files could not be moved back yet.")
+                }
+            }
+            try? fm.removeItem(at: pending)
             outcome = .restored("The library switch was interrupted, so Lastbook kept the library you had.")
         }
         changed()

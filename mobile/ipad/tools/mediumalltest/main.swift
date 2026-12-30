@@ -861,6 +861,150 @@ do {
         }
         check("without distinct change time (ctime == mtime): whole pair moves/rolls back, stopped carry fails closed (CA and DE-BE)", ok, detail)
     }
+
+    // 10. End-to-end recovery before target rename -> recoverIfNeeded -> next PackInstall.stage (#754 review)
+    func makeFakePackZip(_ name: String, pack: String, map: String, marker: String) throws -> URL {
+        let src = here.appendingPathComponent("rec-zip-\(name)-src")
+        try? fm.removeItem(at: src)
+        let lib = src.appendingPathComponent("LastbookData")
+        try write(lib.appendingPathComponent("pack.json"), "{\"name\": \"\(pack)\", \"size\": \"\(pack)\", \"map\": \"\(map)\"}")
+        try write(lib.appendingPathComponent("library-data/catalog.json"), "[]")
+        try write(lib.appendingPathComponent("derived/geo/map.sqlite"), "map of \(map)")
+        try write(lib.appendingPathComponent("\(marker).txt"), marker)
+        let zip = here.appendingPathComponent("Lastbook-Pack-\(name).zip")
+        try? fm.removeItem(at: zip)
+        let pr = Process(); pr.executableURL = URL(fileURLWithPath: "/usr/bin/zip"); pr.currentDirectoryURL = src
+        pr.arguments = ["-qr", zip.path, "LastbookData"]; try pr.run(); pr.waitUntilExit()
+        guard pr.terminationStatus == 0 else { throw InstallError.damaged("zip failed for \(name)") }
+        return zip
+    }
+    func writePendingRecord(settings: URL, target: URL, newLib: URL, switched: Bool = false) throws -> URL {
+        let pending = PackInstall.pendingFile(settings)
+        let rec: [String: Any] = [
+            "kind": "pack", "new": newLib.path, "target": target.path,
+            "old": PackInstall.oldName(target).path, "switched": switched,
+            "written": Date().timeIntervalSince1970,
+        ]
+        try ZipInstall.writeJSON(pending, rec)
+        return pending
+    }
+    func pairsIntact(in root: URL) -> Bool {
+        guard addrNames(root) == ["CA.json", "CA.sqlite", "DE-BE.json", "DE-BE.sqlite"] else { return false }
+        return pairSpecs.allSatisfy { spec in
+            readPrefix(root.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), count: origPrefix.count) == origPrefix
+                && isCertified(root, spec)
+        }
+    }
+
+    let zip1 = try makeFakePackZip("rec-v1", pack: "medium", map: "CA", marker: "stage-one")
+    let zip2 = try makeFakePackZip("rec-v2", pack: "medium", map: "CA", marker: "stage-two")
+
+    // 10a: Interrupted after full carryOverChecked before target rename -> recoverIfNeeded -> next PackInstall.stage
+    do {
+        let target = try library("rec-full", pack: "small", map: "base")
+        let settings = here.appendingPathComponent("rec-full-settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        for spec in pairSpecs {
+            try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+        }
+        let s1 = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let pending = try writePendingRecord(settings: settings, target: target, newLib: s1.newLib)
+        var moved: [String] = []
+        try PackInstall.carryOverChecked(target, s1.newLib, moved: &moved)
+        let carriedBeforeCrash = addrNames(target).isEmpty && addrNames(s1.newLib) == ["CA.json", "CA.sqlite", "DE-BE.json", "DE-BE.sqlite"]
+        let out = PackInstall.recoverIfNeeded(target: target, settings: settings)
+        var restoredOK = false
+        if case .restored? = out { restoredOK = true }
+        let afterRecover = restoredOK && !fm.fileExists(atPath: pending.path) && pairsIntact(in: target) && addrNames(s1.newLib).isEmpty
+        let s2 = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let afterNextStage = s2.pack == "medium" && pairsIntact(in: target)
+        check("recoverIfNeeded restores full carryOver before target rename so next PackInstall.stage keeps CA and DE-BE intact",
+              carriedBeforeCrash && afterRecover && afterNextStage,
+              "pre=\(carriedBeforeCrash) recover=\(afterRecover) nextStage=\(afterNextStage) target=\(addrNames(target))")
+    }
+
+    // 10b: Interrupted mid-carry (CA complete in newLib, DE-BE.json + DE-BE.carry in newLib, DE-BE.sqlite still in target) -> recoverIfNeeded -> next PackInstall.stage
+    do {
+        let target = try library("rec-partial", pack: "small", map: "base")
+        let settings = here.appendingPathComponent("rec-partial-settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        for spec in pairSpecs {
+            try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+        }
+        let s1 = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let pending = try writePendingRecord(settings: settings, target: target, newLib: s1.newLib)
+        PackInstall.testCarryMove = { from, to in
+            if from.lastPathComponent == "DE-BE.sqlite" { throw PackInstall.SimulatedCrash() }
+            try ZipInstall.move(from, to)
+        }
+        defer { PackInstall.testCarryMove = nil }
+        var moved: [String] = []
+        do { try PackInstall.carryOverChecked(target, s1.newLib, moved: &moved) } catch is PackInstall.SimulatedCrash {}
+        PackInstall.testCarryMove = nil
+        let splitStateOK = addrNames(target) == ["DE-BE.sqlite"]
+            && addrNames(s1.newLib) == ["CA.json", "CA.sqlite", "DE-BE.carry", "DE-BE.json"]
+        let out = PackInstall.recoverIfNeeded(target: target, settings: settings)
+        var restoredOK = false
+        if case .restored? = out { restoredOK = true }
+        let afterRecover = restoredOK && !fm.fileExists(atPath: pending.path) && pairsIntact(in: target) && addrNames(s1.newLib).isEmpty
+        let s2 = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let afterNextStage = s2.pack == "medium" && pairsIntact(in: target)
+        check("recoverIfNeeded restores mid-carry partial pair before target rename so next PackInstall.stage keeps CA and DE-BE intact",
+              splitStateOK && afterRecover && afterNextStage,
+              "split=\(splitStateOK) recover=\(afterRecover) nextStage=\(afterNextStage) target=\(addrNames(target)) new=\(addrNames(s1.newLib))")
+    }
+
+    // 10c: Failed return during recoverIfNeeded -> pending preserved -> PackInstall.stage refuses to wipe unpack/ -> retry succeeds
+    do {
+        let target = try library("rec-failguard", pack: "small", map: "base")
+        let settings = here.appendingPathComponent("rec-failguard-settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        for spec in pairSpecs {
+            try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+        }
+        let s1 = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let pending = try writePendingRecord(settings: settings, target: target, newLib: s1.newLib)
+        var moved: [String] = []
+        try PackInstall.carryOverChecked(target, s1.newLib, moved: &moved)
+
+        PackInstall.testCarryMove = { from, to in
+            if from.lastPathComponent == "DE-BE.sqlite" { throw CocoaError(.fileWriteNoPermission) }
+            try ZipInstall.move(from, to)
+        }
+        defer { PackInstall.testCarryMove = nil }
+        let failOut = PackInstall.recoverIfNeeded(target: target, settings: settings)
+        PackInstall.testCarryMove = nil
+
+        var failRestored = false
+        if case .restored? = failOut { failRestored = true }
+        let failedCleanly = failRestored && fm.fileExists(atPath: pending.path)
+            && addrNames(s1.newLib) == ["DE-BE.json", "DE-BE.sqlite"]
+            && addrNames(target) == ["CA.json", "CA.sqlite"]
+
+        var stageBlocked = false
+        do {
+            _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        } catch InstallError.activate {
+            stageBlocked = true
+        }
+        let preservedInUnpack = stageBlocked && fm.fileExists(atPath: pending.path)
+            && addrNames(s1.newLib) == ["DE-BE.json", "DE-BE.sqlite"]
+
+        let retryOut = PackInstall.recoverIfNeeded(target: target, settings: settings)
+        var retryRestored = false
+        if case .restored? = retryOut { retryRestored = true }
+        let retryOK = retryRestored && !fm.fileExists(atPath: pending.path) && pairsIntact(in: target) && addrNames(s1.newLib).isEmpty
+
+        let s2 = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let finalStageOK = s2.pack == "medium" && pairsIntact(in: target)
+
+        check("failed recoverIfNeeded keeps pending, stage refuses to wipe unpack/, and retry recovers DE-BE cleanly",
+              failedCleanly && preservedInUnpack && retryOK && finalStageOK,
+              "fail=\(failedCleanly) blocked=\(preservedInUnpack) retry=\(retryOK) stage=\(finalStageOK) target=\(addrNames(target)) new=\(addrNames(s1.newLib))")
+    }
 }
 
 print("")

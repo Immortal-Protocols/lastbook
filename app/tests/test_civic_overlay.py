@@ -173,13 +173,64 @@ class CivicOverlayTests(unittest.TestCase):
                 ("PRAGMA foreign_keys = OFF; UPDATE designation SET source_id = 'source-b'", 'foreign designation'),
                 ('UPDATE source SET excluded_count = 1.5', 'exclusion count'),
                 ('PRAGMA ignore_check_constraints = ON; UPDATE source SET excluded_count = -1',
-                 'integrity|exclusion count')):
+                 'integrity|exclusion count'),
+                ("ALTER TABLE source ADD COLUMN role TEXT NOT NULL DEFAULT 'hardened_shelter'",
+                 'unexpected source columns'),
+                ("ALTER TABLE designation ADD COLUMN extra_note TEXT",
+                 'unexpected designation columns')):
             with self.subTest(sql=sql):
                 self.a.write_bytes(good)
                 with closing(sqlite3.connect(self.a)) as db:
                     db.executescript(sql)
                 with self.assertRaisesRegex(ValueError, reason):
                     civic.query_overlays(self.geo)
+
+    def test_reject_missing_primary_keys_and_duplicate_designation_keys(self):
+        civic.build_overlay(self.geo, self.source, self.rows)
+        good = self.a.read_bytes()
+        # Omitted designation PK with three rows and only two unique keys.
+        with closing(sqlite3.connect(self.a)) as db:
+            db.executescript("""
+                CREATE TABLE designation_nopk AS SELECT * FROM designation;
+                INSERT INTO designation_nopk SELECT * FROM designation WHERE upstream_id = '01';
+                DROP TABLE designation;
+                ALTER TABLE designation_nopk RENAME TO designation;
+            """)
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM designation').fetchone(), (3,))
+        with self.assertRaisesRegex(ValueError, 'invalid designation primary key'):
+            civic.read_overlay(self.geo, 'source-a')
+        # Omitted designation PK even when stored rows happen to be unique.
+        self.a.write_bytes(good)
+        with closing(sqlite3.connect(self.a)) as db:
+            db.executescript("""
+                CREATE TABLE designation_nopk AS SELECT * FROM designation;
+                DROP TABLE designation;
+                ALTER TABLE designation_nopk RENAME TO designation;
+            """)
+        with self.assertRaisesRegex(ValueError, 'invalid designation primary key'):
+            civic.read_overlay(self.geo, 'source-a')
+        # Omitted source PK.
+        self.a.write_bytes(good)
+        with closing(sqlite3.connect(self.a)) as db:
+            db.executescript("""
+                PRAGMA foreign_keys = OFF;
+                CREATE TABLE source_nopk AS SELECT * FROM source;
+                DROP TABLE source;
+                ALTER TABLE source_nopk RENAME TO source;
+            """)
+        with self.assertRaisesRegex(ValueError, 'invalid source primary key'):
+            civic.read_overlay(self.geo, 'source-a')
+
+    def test_source_metadata_cannot_override_designation_fields(self):
+        civic.build_overlay(self.geo, self.source, self.rows)
+        with closing(sqlite3.connect(self.a)) as db:
+            db.execute("ALTER TABLE source ADD COLUMN role TEXT NOT NULL DEFAULT 'hardened_shelter'")
+            db.commit()
+        with self.assertRaisesRegex(ValueError, 'unexpected source columns'):
+            civic.read_overlay(self.geo, 'source-a')
+        yard = dict(source_id='source-a', upstream_id='01', role='immediate_evacuation')
+        with self.assertRaisesRegex(ValueError, 'overlaps designation'):
+            civic._combine_row({**self.source, 'role': 'hardened_shelter'}, yard)
 
 
 if __name__ == '__main__':

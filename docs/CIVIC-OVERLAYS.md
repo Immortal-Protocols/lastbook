@@ -63,7 +63,9 @@ unsupported roles fail the build.
 
 [The reference tool](../tools/civic_overlay.py) creates new files only, sorts by upstream ID and returns
 included and excluded counts. It opens each snapshot independently in SQLite read-only mode, checks
-`PRAGMA integrity_check`, version, filename, source and rows, then returns each role with its provenance.
+`PRAGMA integrity_check`, version, filename, table schema, primary keys, source and rows (rejecting
+extra columns, missing primary keys or duplicate `(source_id, upstream_id)` pairs), then returns each
+role with its provenance without allowing source metadata to replace designation fields.
 To retire a source, validate and close its file, then remove just that file.
 
 Run `python -B -S -m unittest app.tests.test_civic_overlay` offline. The test creates two synthetic

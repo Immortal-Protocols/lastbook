@@ -13,6 +13,11 @@ ROLES = ('immediate_evacuation', 'temporary_shelter', 'hardened_shelter',
          'info_help_point', 'emergency_department', 'emergency_potable_water')
 ACTIVATIONS = ('permanent_structure', 'event_activated', 'unknown')
 HAZARD_STATES = ('designated', 'unknown', 'unspecified')
+SOURCE_COLUMNS = ('source_id', 'publisher', 'title', 'licence_name', 'licence_url', 'attribution',
+                  'source_version', 'as_of', 'retrieved_on', 'mandatory_caution', 'excluded_count')
+DESIGNATION_COLUMNS = ('source_id', 'upstream_id', 'facility_key', 'name', 'lon', 'lat', 'role',
+                       'activation', 'access_caveat', 'accessibility', 'publisher_warning',
+                       'hazards_json', 'extra_json')
 
 SCHEMA = f"""
 PRAGMA user_version = {VERSION};
@@ -127,6 +132,26 @@ def build_overlay(geo, source, records):
     return {'source_id': source_id, 'included': len(active), 'excluded': excluded}
 
 
+def _check_table_schema(db, table, expected_columns, expected_pk):
+    kind = db.execute("SELECT type FROM sqlite_master WHERE name = ?", (table,)).fetchone()
+    if kind != ('table',):
+        raise ValueError(f'missing {table} table')
+    info = db.execute(f'PRAGMA table_info({table})').fetchall()
+    columns = tuple(row[1] for row in info)
+    if set(columns) != set(expected_columns) or len(columns) != len(expected_columns):
+        raise ValueError(f'unexpected {table} columns')
+    pk = tuple(row[1] for row in sorted((row for row in info if row[5] > 0), key=lambda row: row[5]))
+    if pk != expected_pk:
+        raise ValueError(f'invalid {table} primary key')
+
+
+def _combine_row(source, row):
+    overlap = source.keys() & row.keys()
+    if overlap != {'source_id'} or source['source_id'] != row['source_id']:
+        raise ValueError('source metadata overlaps designation fields')
+    return {**source, **row}
+
+
 def read_overlay(geo, source_id):
     """Validate a whole snapshot read-only before returning any designations."""
     path = _path(geo, source_id)
@@ -135,25 +160,32 @@ def read_overlay(geo, source_id):
             raise ValueError('unsupported overlay version')
         if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
             raise ValueError('overlay integrity check failed')
+        _check_table_schema(db, 'source', SOURCE_COLUMNS, ('source_id',))
+        _check_table_schema(db, 'designation', DESIGNATION_COLUMNS, ('source_id', 'upstream_id'))
         db.row_factory = sqlite3.Row
         sources = list(db.execute('SELECT * FROM source'))
         if len(sources) != 1 or sources[0]['source_id'] != source_id:
             raise ValueError('expected one source matching the filename')
-        source = dict(sources[0])
+        source = {col: sources[0][col] for col in SOURCE_COLUMNS}
         _check_source(source)
         if type(source['excluded_count']) is not int or source['excluded_count'] < 0:
             raise ValueError('invalid exclusion count')
         results = []
+        seen_ids = set()
         for record in db.execute('SELECT * FROM designation ORDER BY upstream_id'):
-            row = dict(record)
+            row = {col: record[col] for col in DESIGNATION_COLUMNS}
             if row.get('source_id') != source_id:
                 raise ValueError('foreign designation')
             row['hazards'] = json.loads(row.pop('hazards_json'))
             row['extra'] = json.loads(row.pop('extra_json'))
             _check_designation(row)
+            key = (row['source_id'], row['upstream_id'])
+            if key in seen_ids:
+                raise ValueError('duplicate designation key')
+            seen_ids.add(key)
             if results and row['hazards'].keys() != results[0]['hazards'].keys():
                 raise ValueError('missing hazard state within source')
-            results.append({**row, **source})
+            results.append(_combine_row(source, row))
         return results
 
 

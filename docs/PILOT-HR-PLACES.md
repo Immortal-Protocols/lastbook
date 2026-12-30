@@ -41,8 +41,14 @@ changes including additions under the applicable share-alike terms.
 
 ## Measured output
 
-The first build took 298.85 seconds. Rebuilding in place took 213.71 seconds and reproduced all five
-file hashes, including the receipt. Under `build/data/` the two databases total 5,742,592 bytes.
+The first build took 298.85 seconds. Rebuilding in place on the same Windows host and toolchain
+took 213.71 seconds and reproduced all five file hashes, including the receipt. Across different
+operating systems or toolchains (for example Windows vs. macOS), exact ZIP and SQLite digests can
+differ because `ZipInfo` records the host system and SQLite/zlib versions vary. Cross-platform
+reproduction is established by matching both pinned input SHA-256 digests, reproducing all row,
+county and exclusion counts (`25,686` places, `13,598` help points, `1,533` unmatched exclusions),
+passing SQLite `PRAGMA integrity_check`, and verifying exact ZIP member parity against the locally
+built outputs. Under `build/data/` the two databases total 5,742,592 bytes on Windows.
 With `map-set.json` the unpacked preview occupies 5,744,261 bytes. The local ZIP uses the existing
 map member rules and contains only those three files. The separate `build/receipt.json` also records
 the ZIP digest, candidate counts, every unmatched point and the two island adjustments.
@@ -128,7 +134,9 @@ python -B -c "import server; server.serve(8890)"
   worked. Rovigno found Rovinj and Parenzo found Poreč first. Ranking has limits. Pola found Pula
   ninth, Sibenik found the city Šibenik second behind the village Sibenik, Brac found Brač twelfth
   and Korcula found the island fourth behind the town and other matches.
-- No foreign city coordinate was included. Sarajevo, Bihać, Neum, Ljubljana, Maribor, Trieste and
+- **Foreign-search acceptance is defined by excluding foreign coordinates** (unrelated domestic
+  Croatian partial matches or identically named domestic hamlets can still appear). No foreign city
+  coordinate was included. Sarajevo, Bihać, Neum, Ljubljana, Maribor, Trieste and
   Pécs returned nothing. Banja Luka and Novi Sad returned partial Croatian matches. Mostar and
   Kotor returned Croatian hamlets in HR-13 and HR-08 respectively. Check coordinates as well as names.
 - `/api/map/near?lat=45.81&lon=15.98&cls=hospital,pharmacy&limit=2` returned two of each in Zagreb.

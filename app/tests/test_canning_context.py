@@ -8,7 +8,8 @@ another way ("low-vinegar", "two-quart jars", "Can I use an Instant Pot?") still
 forgotten when the food was asked about again; a search excerpt or article could still give a processing time. Then a
 question on another subject that named a method or an amount ("reheat soup in the microwave", "more water in my
 radiator") stayed a canning question; a video's time a sentence after the jars, or abbreviated, still got through; and a
-listed jar or the canner's size was called a change. No library or model is needed.
+listed jar or the canner's size was called a change; and a cooking word in the same span kept a labelled processing time
+or pressure, in any kind of outside text. No library or model is needed.
 
   python3 -B -m unittest app.tests.test_canning_context
 """
@@ -447,6 +448,86 @@ class Context(unittest.TestCase):
                 self.assertNotIn(RULE, got)
         self.assertEqual(self.searches, [])
         self.assertNotIn(RULE, self.ask('How long does it take?', about='doc:other:1'))
+
+
+
+class RawSources(unittest.TestCase):
+    """Each kind of outside text (not the library's canning pages), as chat() and its tools hand it to the model."""
+    def setUp(self):
+        self.said, self.calls, self.sent = '', [], []
+        cat = {'by_id': {'guide01': {'id': 'guide01', 'kind': 'pdf', 'pages': 1, 'title': 'guide01'},
+                         'web1': {'id': 'web1', 'kind': 'html', 'pages': 1, 'title': 'web1'},
+                         'vid1': {'id': 'vid1', 'kind': 'video', 'pages': None, 'title': 'vid1'}}}
+        lib = types.SimpleNamespace(catalog=lambda: cat, public=lambda r: hit(None, r['id']) | {'pages': r['pages']},
+                                    page_texts=lambda r: [RULE_PAGE] if r['id'] == 'guide01' else [self.said],
+                                    transcript=lambda v: {'cues': [{'t': 0, 'text': self.said}]})
+        self.wiki = lambda: [{'zim': 'wiki', 'zim_key': 'wiki/A/Canning', 'title': 'Canning', 'excerpt': self.said,
+                              'path': '/x'}]
+        self.hits = []
+
+        def search(q, k=8, *a, **kw):
+            return ([hit(1, 'guide01')] if q == assistant.LOW_ACID_RULE else self.hits)[:k]
+
+        def model(msgs, *a):
+            self.sent.append([dict(m) for m in msgs])
+            return self.calls.pop(0) if self.calls else ('ok [S1]', {})
+        for name, new in (('S', lib), ('hybrid', search), ('_http_round', model), ('local_on', lambda: False),
+                          ('INDEX', None), ('encyclopedia_hits', lambda *a, **k: self.wiki())):
+            p = mock.patch.object(assistant, name, new)
+            p.start()
+            self.addCleanup(p.stop)
+        p = mock.patch.object(assistant.encyclopedias, 'read', lambda *a, **k: self.wiki()[0] | {'text': self.said})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def through_each(self, q, said):
+        """What the model is handed for q, with said as each kind of outside text in turn."""
+        self.said, out = said, {}
+        for name, about, tool in (
+                ('video excerpt', None, None), ('web page excerpt', None, None), ('encyclopedia', None, None),
+                ('search_encyclopedia', 'doc:guide01:1', ('search_encyclopedia', '{"query": "canning"}')),
+                ('read_encyclopedia', 'doc:guide01:1', ('read_encyclopedia', '{"article": "wiki/A/Canning"}')),
+                ('read_pages', 'doc:guide01:1', ('read_pages', '{"doc_id": "web1", "pages": [1]}')),
+                ('get_timed_transcript', 'doc:guide01:1', ('get_timed_transcript', '{"video_id": "vid1"}')),
+                ('open web page', 'doc:web1:1', None), ('open video', 'video:vid1:0', None)):
+            self.hits = {'video excerpt': [hit(None, 'vid1', kind='video', excerpt=said)],
+                         'web page excerpt': [hit(None, 'web1', kind='html', excerpt=said)]}.get(name, [])
+            self.calls = [('', {0: {'id': 'c', 'name': tool[0], 'args': tool[1]}})] if tool else []
+            assistant.chat([{'role': 'user', 'content': q}], about, lambda e: None, lambda: False)
+            got = '\n'.join(m['content'] for m in self.sent[-1][1:] if m['role'] in ('system', 'tool'))
+            self.assertIn(said.split()[0], got, name)   # the text did get there
+            out[name] = got
+        return out
+
+    def test_a_cooking_word_does_not_keep_the_processing_fields_next_to_it(self):
+        # generated values, not real processing times or pressures: only where they end up is tested
+        m, p, c = 67, 23, 29
+        for said in (f'PROCESSING\n\nHeat the lids; Time: {m} min; Pressure: {p} psi.',
+                     f'Process the jars.\nBring to a simmer, Time {m} min, Gauge {p}.',
+                     f'Process in a canner. Duration: {m} min / Gauge: {p}',
+                     f'Process the jars.\nHeat the lids \u2014 {m} mins @ {p} lbs.',
+                     f'Process the jars.\nCook the lids. Proc. Time {m} Min. Wt. Gauge {p} Lb.',
+                     f'Processing:\nGauge {p}, {m} minutes.',
+                     f'Process pints.\nSimmer the brine {c} minutes, then let stand {m} minutes at {p}.'):
+            for name, got in self.through_each('How do I can carrots?', said).items():
+                with self.subTest(said=said, source=name):
+                    self.assertNotRegex(got, rf'\b({m}|{p})\b')
+        said = f'Process pints.\nSimmer the brine {c} minutes, then let stand {m} minutes.'
+        for name, got in self.through_each('How do I can carrots?', said).items():
+            with self.subTest(source=name):
+                self.assertIn(f'Simmer the brine {c} minutes', got)   # the cooking clause's own time
+                self.assertNotRegex(got, rf'\b{m}\b')
+
+    def test_cooking_and_other_facts_keep_theirs_in_every_source(self):
+        said = 'Process the jars. Simmer the soup 33 minutes before serving. Store the jars for 18 months.'
+        for name, got in self.through_each('How do I can carrots?', said).items():
+            with self.subTest(source=name):
+                self.assertIn('Simmer the soup 33 minutes before serving.', got)
+                self.assertIn('Store the jars for 18 months.', got)
+        said = 'Process the jars. Time: 67 min. Pressure: 23 psi.'
+        for name, got in self.through_each('How do I treat a burn?', said).items():
+            with self.subTest(source=name):
+                self.assertIn('Time: 67 min. Pressure: 23 psi.', got)   # only canning questions
 
 
 if __name__ == '__main__':

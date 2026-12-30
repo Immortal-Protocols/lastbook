@@ -468,20 +468,36 @@ _RAW_AMOUNT = re.compile(
     rf'|\b{_NUMBER}[\s-]*(?:pounds?|lbs?)(?=\.?\s+(?:of\s+)?(?:pressure|psi)\b)', re.I)
 _COOKING = re.compile(r'\b(?:simmer\w*|boil(?!ing[- ]water)\w*|cook\w*|bak(?:e|es|ed|ing)|roast\w*|fry\w*|fried|saut\w*|'
                       r'(?:re)?(?:heat|soak)\w*|blanch\w*|serv(?:e|es|ed|ing)|marinat\w*)\b', re.I)
+# A field that labels a time or a pressure ("Time: 25", "Gauge 10", "Wt. gauge 10 lb", "@ 10 lbs"): its number is left
+# out even with no unit, and a cooking word in the same span does not keep it.
+_RAW_FIELD = re.compile(
+    rf'(\b(?:time|duration|pressure|press\.|gauges?|weight|wt\.|psi|kpa)\b\.?(?:\s*[:=])?\s*|@\s*)({_NUMBER})', re.I)
+_AFTER_A_TIME = re.compile(rf'(\[left out\]\s+at\s+){_NUMBER}\b(?![.,]?\d|\s*(?:°|degrees?\b|feet\b|ft\b|m\b))', re.I)
+# the parts of a span ("Simmer the brine 5 minutes, then let stand 10 minutes"): only a cooking part keeps its time
+_CLAUSE = re.compile(r'(?:,(?=\d)|[^,;|/()\u2013\u2014]|(?<=\S)[\u2013\u2014](?=\S))+|.', re.S)
 
 
 def without_times(text, raw=False):
     """Text without the times and pressures of its processing instructions ("Process pints 25 minutes at 10 pounds
     pressure"); cooking times ("simmer 5 minutes") and general facts stay. raw: text from outside the library's canning
-    pages, which loses every time and pressure outside a cooking sentence when any of it says to process."""
+    pages, which loses every time and pressure outside a cooking step when any of it says to process."""
     if raw:
         if not _RAW_PROCESSING.search(text or ''):
             return text
 
+        def gone(s):
+            s = _RAW_AMOUNT.sub('[left out]', _RAW_FIELD.sub(r'\1[left out]', s))
+            return _AFTER_A_TIME.sub(r'\1[left out]', s)   # "[left out] at 10": the pressure, with no unit
+
+        def cooking(s):
+            # a cooking step's own time, alone in its part of the span
+            return _COOKING.search(s) and len(_RAW_AMOUNT.findall(s)) <= 1
+
         def scrub(m):
             s = m.group()
-            cooking = _COOKING.search(s) and not _RAW_PROCESSING.search(s)
-            return s if cooking else _RAW_AMOUNT.sub('[left out]', s)
+            if not _COOKING.search(s) or _RAW_PROCESSING.search(s) or _RAW_FIELD.search(s):
+                return gone(s)
+            return _CLAUSE.sub(lambda c: c.group() if cooking(c.group()) else gone(c.group()), s)
         return _RAW_SPAN.sub(scrub, text)
 
     def scrub(m):

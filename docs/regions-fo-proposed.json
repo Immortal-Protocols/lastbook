@@ -650,6 +650,7 @@
   },
   "help_points_osm_counts": {
     "source": "osm_extract",
+    "scope": "raw tag subset only (whole-PBF object scan; not a breakdown of trial_build stored POI rows)",
     "verified": "opened, measured. Counts are raw tagged objects in the whole PBF, not unique facilities or SQLite rows.",
     "amenity=hospital": 3,
     "amenity=clinic": 5,

@@ -67,6 +67,37 @@ class SnippetHighlights(unittest.TestCase):
         self.check(f'{source} [{source}]', f'{escaped} <mark>{escaped}</mark>')
         self.check('<mark>[&amp;]</mark>', '&lt;mark&gt;<mark>&amp;amp;</mark>&lt;/mark&gt;')
 
+    def test_prepend_grapheme_clusters(self):
+        # UAX #29 GB9b: Unicode Prepend characters (e.g., Arabic number sign U+0600) bind to the following char.
+        self.check('x \u0600[42] y', 'x <mark>\u060042</mark> y')
+        self.check('\u0600[123]', '<mark>\u0600123</mark>')
+        self.check('\u0600\u0601[42]', '<mark>\u0600\u060142</mark>')
+        self.check('\u0600[١٢]', '<mark>\u0600١٢</mark>')
+        self.check('\u06dd[5] text', '<mark>\u06dd5</mark> text')
+        self.check('\u070f[a]b', '<mark>\u070fa</mark>b')
+        self.check('[a] \u0600', '<mark>a</mark> \u0600')
+        self.check('[\u0600]12', '<mark>\u06001</mark>2')
+
+    def test_grapheme_ends_match_uax29_reference_vectors(self):
+        # Standards-based UAX #29 cluster boundaries across the supported multilingual scope.
+        vectors = {
+            'नई दिल्ली': ['न', 'ई', ' ', 'दि', 'ल्ली'],
+            'กรุงเทพมหานคร': ['ก', 'รุ', 'ง', 'เ', 'ท', 'พ', 'ม', 'ห', 'า', 'น', 'ค', 'ร'],
+            'কলকাতা': ['ক', 'ল', 'কা', 'তা'],
+            'شَارِعُ': ['شَ', 'ا', 'رِ', 'عُ'],
+            'Cafe\u0301': ['C', 'a', 'f', 'e\u0301'],
+            '\u060042': ['\u06004', '2'],
+            '\u0600\u060142': ['\u0600\u06014', '2'],
+            '\u1109\u1165\u110b\u116e\u11af': ['\u1109\u1165', '\u110b\u116e\u11af'],
+            '🇮🇳🇧🇩': ['🇮🇳', '🇧🇩'],
+            '👩🏾\u200d🔬': ['👩🏾\u200d🔬'],
+        }
+        for sample, expected in vectors.items():
+            with self.subTest(sample=sample):
+                bounds = [0, *server._grapheme_ends(sample)]
+                actual = [sample[a:b] for a, b in zip(bounds, bounds[1:])]
+                self.assertEqual(actual, expected)
+
     def test_unbalanced_nested_and_empty(self):
         self.check(']abc[def', 'abcdef')
         self.check('[]a []  b[]', 'a b')
@@ -89,7 +120,7 @@ class SavedPageSearch(unittest.TestCase):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (root / 'manifests').mkdir()
         (root / 'pages').mkdir()
-        text = """नई दिल्ली & <script>"test"</script> 'A'"""
+        text = """नई दिल्ली & <script>"test"</script> 'A' \u060042"""
         (root / 'pages/a.html').write_text(f'<p>{html.escape(text)}</p>', encoding='utf-8')
         (root / 'pages/b.txt').write_text(text, encoding='utf-8')
         records = [{'id': 'a', 'path': 'pages/a.html', 'title': 'Saved page'},
@@ -105,12 +136,15 @@ class SavedPageSearch(unittest.TestCase):
             server.library.build()
 
         self.assertEqual(self.get('/api/page/a/1')['text'].strip(), text)
-        expected = '<mark>नई</mark> <mark>दिल्ली</mark> &amp; &lt;script&gt;&quot;test&quot;&lt;/script&gt; &#x27;A&#x27;'
+        expected = '<mark>नई</mark> <mark>दिल्ली</mark> &amp; &lt;script&gt;&quot;test&quot;&lt;/script&gt; &#x27;A&#x27; \u060042'
         for kind, ids in [('read', {'a'}), ('all', {'a', 'b'})]:
             results = self.get('/api/find?' + urlencode({'kind': kind, 'q': 'नई दिल्ली'}))['results']
             self.assertEqual({r['id'] for r in results}, ids)
             for r in results:
                 self.assertEqual(r['hits'][0]['snippet'].strip(), expected)
+        prepend_hits = self.get('/api/find?' + urlencode({'kind': 'read', 'q': '42'}))['results']
+        self.assertEqual(len(prepend_hits), 1)
+        self.assertIn('<mark>\u060042</mark>', prepend_hits[0]['hits'][0]['snippet'])
 
 
 if __name__ == '__main__':

@@ -443,11 +443,31 @@ def _hangul_type(c):
 
 _HANGUL_NEXT = {'L': ('L', 'V', 'LV', 'LVT'), 'LV': ('V', 'T'), 'V': ('V', 'T'), 'LVT': ('T',), 'T': ('T',)}
 
+# Unicode 15.1 UAX #29 Grapheme_Cluster_Break=Prepend code points (GB9b: Prepend x [^Control CR LF]).
+_PREPEND = frozenset(
+    list(range(0x0600, 0x0606)) + [0x06dd, 0x070f, 0x0890, 0x0891, 0x08e2, 0x0d4e, 0x110bd, 0x110cd,
+                                   0x111c2, 0x111c3, 0x1193f, 0x11941, 0x11a3a, 0x11d46, 0x11f02]
+    + list(range(0x11a84, 0x11a8a))
+)
+
+
+def _is_prepend(c):
+    return ord(c) in _PREPEND
+
 
 def _grapheme_ends(text):
     """Cluster ends for search highlights. Keep offsets in the original spelling, including decomposed text."""
     i = 0
     while i < len(text):
+        ended_prepend = False
+        while i < len(text) and _is_prepend(text[i]):
+            i += 1
+            if i == len(text) or text[i] in '\r\n' or unicodedata.category(text[i]) in ('Cc', 'Zl', 'Zp'):
+                yield i
+                ended_prepend = True
+                break
+        if ended_prepend:
+            continue
         base = text[i]
         i += 1
         if '\U0001f1e6' <= base <= '\U0001f1ff':

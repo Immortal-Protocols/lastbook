@@ -367,6 +367,502 @@ do {
           "moved=\(movedNames) left=\(leftNames)")
 }
 
+print("== Carry-over pair integrity (#486 10ea5bf / #754 review)")
+do {
+    func setMtimeNs(_ u: URL, _ ns: Int64) throws {
+        let sec = Int(ns / 1_000_000_000), nsec = Int(ns % 1_000_000_000)
+        var times = [timespec(tv_sec: sec, tv_nsec: nsec), timespec(tv_sec: sec, tv_nsec: nsec)]
+        guard utimensat(AT_FDCWD, u.path, &times, 0) == 0 else {
+            throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: u.path])
+        }
+    }
+    func backdate(_ u: URL) throws {
+        let hourAgoSec = Int64(Date().timeIntervalSince1970) - 3600
+        try setMtimeNs(u, hourAgoSec * 1_000_000_000 + 123_456_789)
+    }
+    func writeSized(_ u: URL, prefix: String, size: Int64, backdated: Bool = true) throws {
+        try fm.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
+        fm.createFile(atPath: u.path, contents: nil)
+        let h = try FileHandle(forWritingTo: u)
+        try h.write(contentsOf: Data(prefix.utf8))
+        try h.truncate(atOffset: UInt64(size))
+        try h.close()
+        if backdated { try backdate(u) }
+    }
+    func overwriteInPlace(_ u: URL, prefix: String, keepMtimeNs: Int64) throws {
+        let h = try FileHandle(forWritingTo: u)
+        try h.seek(toOffset: 0)
+        try h.write(contentsOf: Data(prefix.utf8))
+        try h.close()
+        try setMtimeNs(u, keepMtimeNs)
+    }
+    func readPrefix(_ u: URL, count: Int) -> String? {
+        guard let h = try? FileHandle(forReadingFrom: u) else { return nil }
+        defer { try? h.close() }
+        guard let d = try? h.read(upToCount: count) else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+    func addrNames(_ root: URL) -> [String] {
+        ((try? fm.contentsOfDirectory(atPath: root.appendingPathComponent("derived/geo/addresses").path)) ?? []).sorted()
+    }
+    struct PairSpec {
+        let id: String
+        let size: Int64
+        let receiptFiles: [String: String]
+        let receiptJSON: String
+        let altReceiptJSON: String
+    }
+    func pairSpec(_ id: String) -> PairSpec {
+        if let e = InstallCatalog.entry(.addresses, id), let sz = e.installedBytes, let f = e.files.first {
+            let files = Dictionary(uniqueKeysWithValues: e.files.map { ($0.name, $0.sha256) })
+            let json = "{\"files\": {\"\(f.name)\": \"\(f.sha256)\"}}"
+            let flipped = (f.sha256.first == "0" ? "1" : "0") + f.sha256.dropFirst()
+            let alt = "{\"files\": {\"\(f.name)\": \"\(flipped)\"}}"
+            return PairSpec(id: id, size: sz, receiptFiles: files, receiptJSON: json, altReceiptJSON: alt)
+        }
+        let sha = String(repeating: "e", count: 64)
+        let altSha = "f" + String(repeating: "e", count: 63)
+        let name = "Lastbook-Addresses-\(id).zip"
+        return PairSpec(id: id, size: 4096, receiptFiles: [name: sha],
+                        receiptJSON: "{\"files\": {\"\(name)\": \"\(sha)\"}}",
+                        altReceiptJSON: "{\"files\": {\"\(name)\": \"\(altSha)\"}}")
+    }
+    func isCertified(_ root: URL, _ spec: PairSpec) -> Bool {
+        if InstallCatalog.entry(.addresses, spec.id) != nil {
+            return AddressInstall.installed(root: root).contains(spec.id)
+        }
+        let p = root.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite")
+        guard ZipInstall.size(p) == spec.size,
+              let r = ZipInstall.readJSON(root.appendingPathComponent("derived/geo/addresses/\(spec.id).json"))?["files"] as? [String: String]
+        else { return false }
+        return r == spec.receiptFiles
+    }
+    func makeUpgradeFixture(_ name: String) throws -> (target: URL, staged: PackInstall.Staged, settings: URL) {
+        let base = here.appendingPathComponent("pi-\(name)")
+        try? fm.removeItem(at: base)
+        let target = base.appendingPathComponent("LastbookData")
+        try write(target.appendingPathComponent("pack.json"), "{\"name\": \"small\", \"size\": \"small\", \"map\": \"base\"}")
+        try write(target.appendingPathComponent("library-data/catalog.json"), "[]")
+        try write(target.appendingPathComponent("derived/geo/map.sqlite"), "map of base")
+        let work = ZipInstall.workFolder(target)
+        let newLib = work.appendingPathComponent("unpack/LastbookData")
+        try write(newLib.appendingPathComponent("pack.json"), "{\"name\": \"medium\", \"size\": \"medium\", \"map\": \"CA\"}")
+        try write(newLib.appendingPathComponent("library-data/catalog.json"), "[]")
+        try write(newLib.appendingPathComponent("derived/geo/map.sqlite"), "map of CA")
+        let settings = base.appendingPathComponent("settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        let staged = PackInstall.Staged(target: target, work: work, newLib: newLib, pack: "medium", bytes: 100, skippedVideoCopies: false)
+        return (target, staged, settings)
+    }
+
+    let pairSpecs = [pairSpec("CA"), pairSpec("DE-BE")]
+    let origPrefix = "orig-idx", otherPrefix = "other-ix"
+
+    // 1. Stray receipt in new + complete matching pair in old (backdated and freshly written)
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            for backdated in [true, false] {
+                let tag = "stray-\(spec.id)-\(backdated)"
+                let old = try library("\(tag)-old", pack: "small", map: "base")
+                let new = try library("\(tag)-new", pack: "medium", map: "CA")
+                try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size, backdated: backdated)
+                try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+                try write(new.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.altReceiptJSON)
+                PackInstall.carryOver(old, new)
+                let oldF = addrNames(old), newF = addrNames(new)
+                let gotPrefix = readPrefix(new.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), count: origPrefix.count)
+                let gotRec = ZipInstall.readJSON(new.appendingPathComponent("derived/geo/addresses/\(spec.id).json"))?["files"] as? [String: String]
+                if oldF != [] || newF != ["\(spec.id).json", "\(spec.id).sqlite"] || gotPrefix != origPrefix || gotRec != spec.receiptFiles || !isCertified(new, spec) {
+                    ok = false; detail += "\(tag): old=\(oldF) new=\(newF) prefix=\(gotPrefix ?? "nil") cert=\(isCertified(new, spec)); "
+                }
+            }
+        }
+        check("carryOver replaces stray receipt in new with old's matching pair (CA and DE-BE)", ok, detail)
+    }
+
+    // 2. Existing .sqlite in new + complete pair in old -> both sides stay intact
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            let tag = "dest-sqlite-\(spec.id)"
+            let old = try library("\(tag)-old", pack: "small", map: "base")
+            let new = try library("\(tag)-new", pack: "medium", map: "CA")
+            try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            try writeSized(new.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: otherPrefix, size: spec.size)
+            PackInstall.carryOver(old, new)
+            let oldF = addrNames(old), newF = addrNames(new)
+            let oldPfx = readPrefix(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), count: origPrefix.count)
+            let newPfx = readPrefix(new.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), count: otherPrefix.count)
+            if oldF != ["\(spec.id).json", "\(spec.id).sqlite"] || newF != ["\(spec.id).sqlite"] || oldPfx != origPrefix || newPfx != otherPrefix || isCertified(new, spec) {
+                ok = false; detail += "\(tag): old=\(oldF) new=\(newF); "
+            }
+        }
+        check("carryOver leaves old pair intact when new already has .sqlite (CA and DE-BE)", ok, detail)
+    }
+
+    // 3. Unrecorded orphan halves in both directions -> never joined, never certified
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            // 3a: old has receipt only, new has unrelated same-size index only
+            let aOld = try library("orphan-a-\(spec.id)-old", pack: "small", map: "base")
+            let aNew = try library("orphan-a-\(spec.id)-new", pack: "medium", map: "CA")
+            try write(aOld.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            try writeSized(aNew.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: otherPrefix, size: spec.size)
+            PackInstall.carryOver(aOld, aNew)
+            if addrNames(aOld) != ["\(spec.id).json"] || addrNames(aNew) != ["\(spec.id).sqlite"]
+                || isCertified(aOld, spec) || isCertified(aNew, spec) {
+                ok = false; detail += "a-\(spec.id): old=\(addrNames(aOld)) new=\(addrNames(aNew)); "
+            }
+            // 3b: old has unrelated same-size index only, new has receipt only
+            let bOld = try library("orphan-b-\(spec.id)-old", pack: "small", map: "base")
+            let bNew = try library("orphan-b-\(spec.id)-new", pack: "medium", map: "CA")
+            try writeSized(bOld.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: otherPrefix, size: spec.size)
+            try write(bNew.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            PackInstall.carryOver(bOld, bNew)
+            if addrNames(bOld) != ["\(spec.id).sqlite"] || addrNames(bNew) != ["\(spec.id).json"]
+                || isCertified(bOld, spec) || isCertified(bNew, spec) {
+                ok = false; detail += "b-\(spec.id): old=\(addrNames(bOld)) new=\(addrNames(bNew)); "
+            }
+        }
+        check("carryOver never joins unrecorded orphan halves in either direction (CA and DE-BE)", ok, detail)
+    }
+
+    // 4. Partial move failure (move #2 .sqlite fails after .json moved): direct carryOver + undo-fail + activate rollback
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            for withStray in [false, true] {
+                let tag = "partial-\(spec.id)-\(withStray)"
+                let old = try library("\(tag)-old", pack: "small", map: "base")
+                let new = try library("\(tag)-new", pack: "medium", map: "CA")
+                try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+                try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+                if withStray {
+                    try write(new.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.altReceiptJSON)
+                }
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent.hasSuffix(".sqlite") { throw CocoaError(.fileWriteNoPermission) }
+                    try ZipInstall.move(from, to)
+                }
+                defer { PackInstall.testCarryMove = nil }
+                PackInstall.carryOver(old, new)
+                let oldF = addrNames(old), newF = addrNames(new)
+                let expectedNew = withStray ? ["\(spec.id).json"] : []
+                let strayRestored = !withStray || ((try? String(contentsOf: new.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), encoding: .utf8)) == spec.altReceiptJSON)
+                let origRecOK = (try? String(contentsOf: old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), encoding: .utf8)) == spec.receiptJSON
+                if oldF != ["\(spec.id).json", "\(spec.id).sqlite"] || newF != expectedNew || !strayRestored || !origRecOK || !isCertified(old, spec) {
+                    ok = false; detail += "\(tag): old=\(oldF) new=\(newF) strayOK=\(strayRestored); "
+                }
+            }
+        }
+        // If undoing .json ALSO fails, .carry stays beside dest .json so recovery knows they belong together.
+        do {
+            let spec = pairSpecs[1]
+            let old = try library("partial-undofail-old", pack: "small", map: "base")
+            let new = try library("partial-undofail-new", pack: "medium", map: "CA")
+            try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            var jsonMoves = 0
+            PackInstall.testCarryMove = { from, to in
+                if from.lastPathComponent.hasSuffix(".sqlite") { throw CocoaError(.fileWriteNoPermission) }
+                if from.lastPathComponent.hasSuffix(".json") {
+                    jsonMoves += 1
+                    if jsonMoves > 1 { throw CocoaError(.fileWriteNoPermission) }
+                }
+                try ZipInstall.move(from, to)
+            }
+            defer { PackInstall.testCarryMove = nil }
+            PackInstall.carryOver(old, new)
+            if addrNames(old) != ["\(spec.id).sqlite"] || addrNames(new) != ["\(spec.id).carry", "\(spec.id).json"] {
+                ok = false; detail += "undofail: old=\(addrNames(old)) new=\(addrNames(new)); "
+            }
+        }
+        check("direct carryOver undoes .json (and restores stray receipt) on .sqlite move failure, keeping .carry if undo fails", ok, detail)
+
+        // activate refuses the switch and rolls back all carried pairs (CA + DE-BE) to target
+        var actOK = true, actDetail = ""
+        let (target, staged, settings) = try makeUpgradeFixture("activate-partial")
+        for spec in pairSpecs {
+            try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+        }
+        PackInstall.testCarryMove = { from, to in
+            if from.lastPathComponent == "DE-BE.sqlite" { throw CocoaError(.fileWriteNoPermission) }
+            try ZipInstall.move(from, to)
+        }
+        defer { PackInstall.testCarryMove = nil }
+        var threwActivate = false
+        do {
+            _ = try PackInstall.activate(staged, settings: settings)
+        } catch InstallError.activate {
+            threwActivate = true
+        } catch {
+            actOK = false; actDetail += "wrong error: \(error); "
+        }
+        let targetF = addrNames(target), newF = addrNames(staged.newLib)
+        if !threwActivate || targetF != ["CA.json", "CA.sqlite", "DE-BE.json", "DE-BE.sqlite"] || !newF.isEmpty
+            || !isCertified(target, pairSpecs[0]) || !isCertified(target, pairSpecs[1]) {
+            actOK = false; actDetail += "threw=\(threwActivate) target=\(targetF) new=\(newF); "
+        }
+        check("PackInstall.activate refuses switch on partial carry failure and retains intact pairs in target", actOK, actDetail)
+    }
+
+    // 5. .carry record write failure -> neither file moves
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            let old = try library("recfail-\(spec.id)-old", pack: "small", map: "base")
+            let new = try library("recfail-\(spec.id)-new", pack: "medium", map: "CA")
+            try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            var called = false
+            PackInstall.testCarryRecordWrite = { _, _ in
+                called = true
+                throw CocoaError(.fileWriteOutOfSpace)
+            }
+            defer { PackInstall.testCarryRecordWrite = nil }
+            PackInstall.carryOver(old, new)
+            if !called || addrNames(old) != ["\(spec.id).json", "\(spec.id).sqlite"] || !addrNames(new).isEmpty {
+                ok = false; detail += "direct-\(spec.id): called=\(called) old=\(addrNames(old)) new=\(addrNames(new)); "
+            }
+        }
+        let (target, staged, settings) = try makeUpgradeFixture("recfail-activate")
+        try writeSized(target.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), prefix: origPrefix, size: pairSpecs[1].size)
+        try write(target.appendingPathComponent("derived/geo/addresses/DE-BE.json"), pairSpecs[1].receiptJSON)
+        PackInstall.testCarryRecordWrite = { _, _ in throw CocoaError(.fileWriteOutOfSpace) }
+        defer { PackInstall.testCarryRecordWrite = nil }
+        var refused = false
+        do { _ = try PackInstall.activate(staged, settings: settings) } catch InstallError.activate { refused = true } catch {}
+        if !refused || addrNames(target) != ["DE-BE.json", "DE-BE.sqlite"] || !addrNames(staged.newLib).isEmpty {
+            ok = false; detail += "activate: refused=\(refused) target=\(addrNames(target)) new=\(addrNames(staged.newLib)); "
+        }
+        check("carryOver and activate abort without moving either half when writing .carry fails (CA and DE-BE)", ok, detail)
+    }
+
+    // 6. Interrupted carry (stop after .json moved with .carry written): resume forward, resume back, and activate rollback
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            // 6a: resume forward
+            do {
+                let old = try library("intr-fwd-\(spec.id)-old", pack: "small", map: "base")
+                let new = try library("intr-fwd-\(spec.id)-new", pack: "medium", map: "CA")
+                try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+                try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent.hasSuffix(".sqlite") { throw PackInstall.SimulatedCrash() }
+                    try ZipInstall.move(from, to)
+                }
+                PackInstall.carryOver(old, new)
+                PackInstall.testCarryMove = nil
+                if addrNames(old) != ["\(spec.id).sqlite"] || addrNames(new) != ["\(spec.id).carry", "\(spec.id).json"] {
+                    ok = false; detail += "fwd-stop-\(spec.id): old=\(addrNames(old)) new=\(addrNames(new)); "
+                }
+                PackInstall.carryOver(old, new)
+                if !addrNames(old).isEmpty || addrNames(new) != ["\(spec.id).json", "\(spec.id).sqlite"] || !isCertified(new, spec) {
+                    ok = false; detail += "fwd-resume-\(spec.id): old=\(addrNames(old)) new=\(addrNames(new)) cert=\(isCertified(new, spec)); "
+                }
+            }
+            // 6b: resume backward
+            do {
+                let old = try library("intr-back-\(spec.id)-old", pack: "small", map: "base")
+                let new = try library("intr-back-\(spec.id)-new", pack: "medium", map: "CA")
+                try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+                try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent.hasSuffix(".sqlite") { throw PackInstall.SimulatedCrash() }
+                    try ZipInstall.move(from, to)
+                }
+                PackInstall.carryOver(old, new)
+                PackInstall.testCarryMove = nil
+                PackInstall.carryOver(new, old)
+                if addrNames(old) != ["\(spec.id).json", "\(spec.id).sqlite"] || !addrNames(new).isEmpty || !isCertified(old, spec) {
+                    ok = false; detail += "back-resume-\(spec.id): old=\(addrNames(old)) new=\(addrNames(new)); "
+                }
+            }
+            // 6c: resumed via activate, then switch refused -> BOTH halves go back together
+            do {
+                let (target, staged, settings) = try makeUpgradeFixture("intr-refuse-\(spec.id)")
+                try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+                try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent.hasSuffix(".sqlite") { throw PackInstall.SimulatedCrash() }
+                    try ZipInstall.move(from, to)
+                }
+                PackInstall.carryOver(target, staged.newLib)
+                PackInstall.testCarryMove = nil
+                PackInstall.testFailMoveAside = true
+                defer { PackInstall.testFailMoveAside = false }
+                var refused = false
+                do { _ = try PackInstall.activate(staged, settings: settings) } catch InstallError.activate { refused = true } catch {}
+                if !refused || addrNames(target) != ["\(spec.id).json", "\(spec.id).sqlite"] || !addrNames(staged.newLib).isEmpty || !isCertified(target, spec) {
+                    ok = false; detail += "refuse-\(spec.id): refused=\(refused) target=\(addrNames(target)) new=\(addrNames(staged.newLib)); "
+                }
+            }
+        }
+        check("interrupted carry resumes forward/backward and rolls back both halves when activate is refused (CA and DE-BE)", ok, detail)
+    }
+
+    // Helper for Cases 7 & 9: stopped carry followed by optional index replacement, then forward activate or backward carryOver
+    func runStoppedCarry(_ spec: PairSpec, how: String, back: Bool, sameCtimeAsMtime: Bool) throws -> (ok: Bool, detail: String) {
+        let tag = "sc-\(spec.id)-\(how)-\(back)-\(sameCtimeAsMtime)"
+        let (target, staged, settings) = try makeUpgradeFixture(tag)
+        let indexURL = target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite")
+        let receiptURL = target.appendingPathComponent("derived/geo/addresses/\(spec.id).json")
+        try writeSized(indexURL, prefix: origPrefix, size: spec.size)
+        try write(receiptURL, spec.receiptJSON)
+
+        if sameCtimeAsMtime {
+            PackInstall.testStat = { url in
+                PackInstall.realFileStat(url).map { PackInstall.CarryFileStat(size: $0.size, mtimeNs: $0.mtimeNs, ctimeNs: $0.mtimeNs, ino: $0.ino) }
+            }
+        }
+        defer { PackInstall.testStat = nil; PackInstall.testCarryMove = nil }
+
+        PackInstall.testCarryMove = { from, to in
+            if from.lastPathComponent.hasSuffix(".sqlite") { throw PackInstall.SimulatedCrash() }
+            try ZipInstall.move(from, to)
+        }
+        PackInstall.carryOver(target, staged.newLib)
+        PackInstall.testCarryMove = nil
+
+        var wantPrefix = origPrefix
+        if how != "left alone" {
+            wantPrefix = otherPrefix
+            guard let was = PackInstall.realFileStat(indexURL) else { return (false, "\(tag): missing stat") }
+            usleep(50_000)
+            switch how {
+            case "renamed over":
+                let other = indexURL.deletingLastPathComponent().appendingPathComponent("other.tmp")
+                try writeSized(other, prefix: otherPrefix, size: spec.size, backdated: false)
+                try setMtimeNs(other, was.mtimeNs)
+                try ZipInstall.move(other, indexURL)
+            case "deleted first":
+                try fm.removeItem(at: indexURL)
+                try writeSized(indexURL, prefix: otherPrefix, size: spec.size, backdated: false)
+                try setMtimeNs(indexURL, was.mtimeNs)
+            case "written to":
+                try overwriteInPlace(indexURL, prefix: otherPrefix, keepMtimeNs: was.mtimeNs)
+            default:
+                return (false, "unknown how \(how)")
+            }
+            guard let now = PackInstall.realFileStat(indexURL), now.size == was.size, now.mtimeNs == was.mtimeNs else {
+                return (false, "\(tag): size/mtime not preserved")
+            }
+        }
+
+        let libs: [URL]
+        if back {
+            PackInstall.carryOver(staged.newLib, target)
+            libs = [target, staged.newLib]
+        } else {
+            let outcome = try PackInstall.activate(staged, settings: settings)
+            guard case .switched(let oldLib) = outcome, let oldLib else { return (false, "\(tag): switch failed \(outcome)") }
+            libs = [target, oldLib]
+        }
+
+        let wantCertified = !sameCtimeAsMtime && how == "left alone"
+        let gotCertified = isCertified(target, spec)
+        let sqlitePrefixes = libs.compactMap { readPrefix($0.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), count: wantPrefix.count) }
+        let receipts = libs.compactMap { ZipInstall.readJSON($0.appendingPathComponent("derived/geo/addresses/\(spec.id).json"))?["files"] as? [String: String] }
+        let carryLeftovers = libs.flatMap { addrNames($0) }.filter { $0.hasSuffix(".carry") }
+        let passed = (gotCertified == wantCertified) && sqlitePrefixes == [wantPrefix] && receipts == [spec.receiptFiles] && carryLeftovers.isEmpty
+        return (passed, passed ? "" : "\(tag): cert=\(gotCertified)/\(wantCertified) pfx=\(sqlitePrefixes) rec=\(receipts.count) carry=\(carryLeftovers)")
+    }
+
+    // 7. Replaced index after interrupted carry (renamed over, deleted first, written to in-place) -> never joined / never certified
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            for how in ["left alone", "renamed over", "deleted first", "written to"] {
+                for back in [false, true] {
+                    let r = try runStoppedCarry(spec, how: how, back: back, sameCtimeAsMtime: false)
+                    if !r.ok { ok = false; detail += r.detail + "; " }
+                }
+            }
+        }
+        check("replaced index after interrupted carry (rename, delete+recreate, in-place write) is never joined or certified (CA and DE-BE)", ok, detail)
+    }
+
+    // 8. Replaced receipt after interrupted carry (same size + same mtime) -> not joined
+    do {
+        var ok = true, detail = ""
+        for spec in pairSpecs {
+            for back in [false, true] {
+                let tag = "rep-rec-\(spec.id)-\(back)"
+                let old = try library("\(tag)-old", pack: "small", map: "base")
+                let new = try library("\(tag)-new", pack: "medium", map: "CA")
+                try writeSized(old.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+                try write(old.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+                PackInstall.testCarryMove = { from, to in
+                    if from.lastPathComponent.hasSuffix(".sqlite") { throw PackInstall.SimulatedCrash() }
+                    try ZipInstall.move(from, to)
+                }
+                PackInstall.carryOver(old, new)
+                PackInstall.testCarryMove = nil
+                let movedRec = new.appendingPathComponent("derived/geo/addresses/\(spec.id).json")
+                let was = PackInstall.realFileStat(movedRec)!
+                try overwriteInPlace(movedRec, prefix: spec.altReceiptJSON, keepMtimeNs: was.mtimeNs)
+                let now = PackInstall.realFileStat(movedRec)!
+                if now.size != was.size || now.mtimeNs != was.mtimeNs {
+                    ok = false; detail += "\(tag): receipt size/mtime differed; "
+                }
+                if back { PackInstall.carryOver(new, old) } else { PackInstall.carryOver(old, new) }
+                if addrNames(old) != ["\(spec.id).sqlite"] || addrNames(new) != ["\(spec.id).json"]
+                    || isCertified(old, spec) || isCertified(new, spec) {
+                    ok = false; detail += "\(tag): old=\(addrNames(old)) new=\(addrNames(new)); "
+                }
+            }
+        }
+        check("replaced receipt (same size and mtime) after interrupted carry is never joined (CA and DE-BE)", ok, detail)
+    }
+
+    // 9. No distinct change time (ctimeNs == mtimeNs, emulating FAT/exFAT): normal pair moves & rolls back; stopped carry fails closed
+    do {
+        var ok = true, detail = ""
+        PackInstall.testStat = { url in
+            PackInstall.realFileStat(url).map { PackInstall.CarryFileStat(size: $0.size, mtimeNs: $0.mtimeNs, ctimeNs: $0.mtimeNs, ino: $0.ino) }
+        }
+        defer { PackInstall.testStat = nil; PackInstall.testFailMoveAside = false }
+
+        for spec in pairSpecs {
+            let (target, staged, settings) = try makeUpgradeFixture("noctime-normal-\(spec.id)")
+            try writeSized(target.appendingPathComponent("derived/geo/addresses/\(spec.id).sqlite"), prefix: origPrefix, size: spec.size)
+            try write(target.appendingPathComponent("derived/geo/addresses/\(spec.id).json"), spec.receiptJSON)
+            // First: refused switch rolls back cleanly
+            PackInstall.testFailMoveAside = true
+            var refused = false
+            do { _ = try PackInstall.activate(staged, settings: settings) } catch InstallError.activate { refused = true } catch {}
+            PackInstall.testFailMoveAside = false
+            if !refused || addrNames(target) != ["\(spec.id).json", "\(spec.id).sqlite"] || !addrNames(staged.newLib).isEmpty {
+                ok = false; detail += "rollback-\(spec.id): refused=\(refused) target=\(addrNames(target)) new=\(addrNames(staged.newLib)); "
+            }
+            // Second: ordinary switch moves whole pair cleanly without leaving .carry
+            let out = try PackInstall.activate(staged, settings: settings)
+            guard case .switched(let oldLib) = out, let oldLib else {
+                ok = false; detail += "switch-\(spec.id): \(out); "; continue
+            }
+            if addrNames(target) != ["\(spec.id).json", "\(spec.id).sqlite"] || !addrNames(oldLib).isEmpty || !isCertified(target, spec) {
+                ok = false; detail += "after-\(spec.id): target=\(addrNames(target)) old=\(addrNames(oldLib)); "
+            }
+        }
+        PackInstall.testStat = nil
+
+        for spec in pairSpecs {
+            for how in ["left alone", "renamed over", "written to"] {
+                for back in [false, true] {
+                    let r = try runStoppedCarry(spec, how: how, back: back, sameCtimeAsMtime: true)
+                    if !r.ok { ok = false; detail += r.detail + "; " }
+                }
+            }
+        }
+        check("without distinct change time (ctime == mtime): whole pair moves/rolls back, stopped carry fails closed (CA and DE-BE)", ok, detail)
+    }
+}
+
 print("")
 print("passed \(passed)  known gaps \(gaps.count)  unexpected \(unexpected.count)")
 for u in unexpected { print("  unexpected: \(u)") }

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// Installing a library pack from its zip (desktop engine/setup/install.py unpack/switch/apply_pending, api.py _do_pack):
 ///
@@ -20,9 +21,23 @@ enum PackInstall {
     }
 
     static let videoCopiesPrefix = "derived/video-compat/"
+    static let indexHalves = [".json", ".sqlite"]   // receipt first, index last (both forward and on rollback)
+    static let carryRecord = ".carry"               // beside the receipt while moving: which two files belong together
     static func pendingFile(_ settings: URL) -> URL { settings.appendingPathComponent("pack-pending.json") }
 
+    struct CarryFileStat: Equatable {
+        let size: Int64
+        let mtimeNs: Int64
+        let ctimeNs: Int64
+        let ino: UInt64
+    }
+
+    struct SimulatedCrash: Error {}                                 // Mac test tool only: stop mid-carry without undo
+    nonisolated(unsafe) static var testFailMoveAside = false        // Mac test tool only: fail moving the old library aside
     nonisolated(unsafe) static var testFailAfterMoveAside = false   // Mac test tool only: fail between the two renames
+    nonisolated(unsafe) static var testCarryMove: ((URL, URL) throws -> Void)? = nil
+    nonisolated(unsafe) static var testStat: ((URL) -> CarryFileStat?)? = nil
+    nonisolated(unsafe) static var testCarryRecordWrite: ((URL, [String: Any]) throws -> Void)? = nil
 
     // ------------------------------------------------------------------ stage ----
     /// Checks every member, then unpacks. `includeVideoCopies`: the H.264 copies under derived/video-compat/ are written only
@@ -84,33 +99,260 @@ enum PackInstall {
         return p
     }
 
+    /// POSIX stat for carry-over identity without reading the index (size, mtime, ctime, inode).
+    static func realFileStat(_ url: URL) -> CarryFileStat? {
+        var st = stat()
+        guard stat(url.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { return nil }
+        let (mSec, mOvf1) = Int64(st.st_mtimespec.tv_sec).multipliedReportingOverflow(by: 1_000_000_000)
+        let (mtimeNs, mOvf2) = mSec.addingReportingOverflow(Int64(st.st_mtimespec.tv_nsec))
+        let (cSec, cOvf1) = Int64(st.st_ctimespec.tv_sec).multipliedReportingOverflow(by: 1_000_000_000)
+        let (ctimeNs, cOvf2) = cSec.addingReportingOverflow(Int64(st.st_ctimespec.tv_nsec))
+        guard !mOvf1, !mOvf2, !cOvf1, !cOvf2 else { return nil }
+        return CarryFileStat(size: Int64(st.st_size), mtimeNs: mtimeNs, ctimeNs: ctimeNs, ino: UInt64(st.st_ino))
+    }
+
+    private static func fileStat(_ url: URL) throws -> CarryFileStat {
+        let got = testStat != nil ? testStat!(url) : realFileStat(url)
+        guard let st = got else { throw CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: url.path]) }
+        return st
+    }
+
+    private static func carryMove(_ from: URL, _ to: URL) throws {
+        if let hook = testCarryMove {
+            try hook(from, to)
+        } else {
+            try ZipInstall.move(from, to)
+        }
+    }
+
+    /// Identity of a receipt/index pair without reading the index; nil when the disk has no distinct change time
+    /// (FAT/exFAT report mtime as ctime), in which case no .carry record is written and stopped carries fail closed.
+    private static func carryStamp(receipt: URL, index: URL) throws -> (receipt: String, index: [String])? {
+        let st = try fileStat(index)
+        if st.ctimeNs == st.mtimeNs { return nil }
+        let data = try Data(contentsOf: receipt)
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return (digest, [String(st.size), String(st.mtimeNs), String(st.ctimeNs), String(st.ino)])
+    }
+
+    private static func recordCarry(src: URL, dest: URL, id: String) throws {
+        guard let stamp = try carryStamp(receipt: src.appendingPathComponent("\(id).json"),
+                                         index: src.appendingPathComponent("\(id).sqlite")) else { return }
+        let recURL = dest.appendingPathComponent("\(id)\(carryRecord)")
+        let dict: [String: Any] = ["receipt": stamp.receipt, "index": stamp.index]
+        if let hook = testCarryRecordWrite {
+            try hook(recURL, dict)
+        } else {
+            try ZipInstall.writeJSON(recURL, dict)
+        }
+    }
+
+    private static func carryRecorded(src: URL, dest: URL, id: String, hereHalf: String) -> Bool {
+        let receipt = (hereHalf == ".json" ? src : dest).appendingPathComponent("\(id).json")
+        let index = (hereHalf == ".sqlite" ? src : dest).appendingPathComponent("\(id).sqlite")
+        let recURL = receipt.deletingPathExtension().appendingPathExtension("carry")
+        guard let stamp = try? carryStamp(receipt: receipt, index: index),
+              let saved = ZipInstall.readJSON(recURL),
+              saved.count == 2,
+              let savedReceipt = saved["receipt"] as? String,
+              let savedIndex = saved["index"] as? [String] else { return false }
+        return savedReceipt == stamp.receipt && savedIndex == stamp.index
+    }
+
+    private static func dropCarryRecord(src: URL, dest: URL, id: String) {
+        let fm = FileManager.default
+        for folder in [src, dest] {
+            try? fm.removeItem(at: folder.appendingPathComponent("\(id)\(carryRecord)"))
+        }
+    }
+
+    /// Move an address index and its receipt together or not at all (desktop install._carry_index).
+    private static func carryIndex(src: URL, dest: URL, id: String, moved: inout [String]) throws {
+        let fm = FileManager.default
+        let here = indexHalves.filter { ZipInstall.isFile(src.appendingPathComponent(id + $0)) }
+        let there = indexHalves.filter { fm.fileExists(atPath: dest.appendingPathComponent(id + $0).path) }
+        var toMove = here
+        var strayReceiptData: Data? = nil
+
+        if here.count == 2 && !there.contains(".sqlite") {
+            let destReceipt = dest.appendingPathComponent("\(id).json")
+            if ZipInstall.isFile(destReceipt) {
+                strayReceiptData = try? Data(contentsOf: destReceipt)
+            }
+            try recordCarry(src: src, dest: dest, id: id)
+        } else if here.count == 1 && there.count == 1 && here != there
+            && carryRecorded(src: src, dest: dest, id: id, hereHalf: here[0]) {
+            moved.append("derived/geo/addresses/\(id)\(there[0])")
+        } else if here.count != 1 || !there.isEmpty {
+            toMove = []
+        }
+
+        if toMove.count == 2 {
+            let srcReceipt = src.appendingPathComponent("\(id).json")
+            let destReceipt = dest.appendingPathComponent("\(id).json")
+            let srcIndex = src.appendingPathComponent("\(id).sqlite")
+            let destIndex = dest.appendingPathComponent("\(id).sqlite")
+
+            do {
+                try carryMove(srcReceipt, destReceipt)
+            } catch is SimulatedCrash {
+                throw SimulatedCrash()
+            } catch {
+                dropCarryRecord(src: src, dest: dest, id: id)
+                throw error
+            }
+            moved.append("derived/geo/addresses/\(id).json")
+
+            do {
+                try carryMove(srcIndex, destIndex)
+            } catch is SimulatedCrash {
+                throw SimulatedCrash()
+            } catch {
+                do {
+                    try carryMove(destReceipt, srcReceipt)
+                    if let i = moved.lastIndex(of: "derived/geo/addresses/\(id).json") { moved.remove(at: i) }
+                    if let strayReceiptData {
+                        try? strayReceiptData.write(to: destReceipt, options: .atomic)
+                    }
+                    dropCarryRecord(src: src, dest: dest, id: id)
+                } catch {
+                    // Undo of receipt failed: keep .carry beside destReceipt so recovery knows the two belong together.
+                }
+                throw error
+            }
+            moved.append("derived/geo/addresses/\(id).sqlite")
+        } else {
+            for h in toMove {
+                try carryMove(src.appendingPathComponent(id + h), dest.appendingPathComponent(id + h))
+                moved.append("derived/geo/addresses/\(id)\(h)")
+            }
+        }
+        dropCarryRecord(src: src, dest: dest, id: id)
+    }
+
     /// install.carry_over: the model files, address indexes, the AI's setting and (iPad) the H.264 video copies go with the person.
     static func carryOver(_ old: URL, _ new: URL) {
+        var moved: [String] = []
+        try? carryOverChecked(old, new, moved: &moved)
+    }
+
+    /// Throwing/tracking carry-over used by activate so a partial failure rolls back cleanly and refuses the switch.
+    static func carryOverChecked(_ old: URL, _ new: URL, moved: inout [String]) throws {
         let fm = FileManager.default
         let models = old.appendingPathComponent("models")
-        for n in (try? fm.contentsOfDirectory(atPath: models.path)) ?? [] {
-            let s = models.appendingPathComponent(n), d = new.appendingPathComponent("models/\(n)")
-            if ZipInstall.isFile(s) && !fm.fileExists(atPath: d.path) { try? ZipInstall.move(s, d) }
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: models.path, isDirectory: &isDir), isDir.boolValue {
+            for n in try fm.contentsOfDirectory(atPath: models.path).sorted() {
+                let s = models.appendingPathComponent(n), d = new.appendingPathComponent("models/\(n)")
+                if ZipInstall.isFile(s) && !fm.fileExists(atPath: d.path) {
+                    try carryMove(s, d)
+                    moved.append("models/\(n)")
+                }
+            }
         }
         let addr = old.appendingPathComponent("derived/geo/addresses")
-        for n in (try? fm.contentsOfDirectory(atPath: addr.path)) ?? [] {
-            let stem: String
-            if n.hasSuffix(".sqlite") { stem = String(n.dropLast(7)) }
-            else if n.hasSuffix(".json") { stem = String(n.dropLast(5)) }
-            else { continue }
-            guard InstallCatalog.isAddressIndexID(stem) else { continue }
-            let s = addr.appendingPathComponent(n), d = new.appendingPathComponent("derived/geo/addresses/\(n)")
-            if ZipInstall.isFile(s) && !fm.fileExists(atPath: d.path) { try? ZipInstall.move(s, d) }
+        isDir = false
+        if fm.fileExists(atPath: addr.path, isDirectory: &isDir), isDir.boolValue {
+            let destDir = new.appendingPathComponent("derived/geo/addresses")
+            try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+            var ids = Set<String>()
+            for folder in [addr, destDir] {
+                for n in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] {
+                    let stem: String
+                    if n.hasSuffix(".sqlite") { stem = String(n.dropLast(7)) }
+                    else if n.hasSuffix(".json") { stem = String(n.dropLast(5)) }
+                    else if n.hasSuffix(carryRecord) { stem = String(n.dropLast(carryRecord.count)) }
+                    else { continue }
+                    if InstallCatalog.isAddressIndexID(stem) { ids.insert(stem) }
+                }
+            }
+            for id in ids.sorted() {
+                try carryIndex(src: addr, dest: destDir, id: id, moved: &moved)
+            }
         }
         // The H.264 video copies (iPad only): kept when the new library brings none of its own. Copies whose original is
         // not in the new library are never served (VideoCompat matches each copy to its original's path).
         let vc = old.appendingPathComponent(VideoCopiesInstall.folder), nvc = new.appendingPathComponent(VideoCopiesInstall.folder)
-        if fm.fileExists(atPath: vc.appendingPathComponent("manifest.json").path) && !fm.fileExists(atPath: nvc.path) { try? ZipInstall.move(vc, nvc) }
+        if fm.fileExists(atPath: vc.appendingPathComponent("manifest.json").path) && !fm.fileExists(atPath: nvc.path) {
+            try carryMove(vc, nvc)
+            moved.append(VideoCopiesInstall.folder)
+        }
         let st = old.appendingPathComponent("derived/llm/state.json"), nd = new.appendingPathComponent("derived/llm/state.json")
         if ZipInstall.isFile(st) && !fm.fileExists(atPath: nd.path) {
             try? fm.createDirectory(at: nd.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? fm.copyItem(at: st, to: nd)
         }
+    }
+
+    /// Undo carryOverChecked after a failed step (desktop install._refuse_carried_back): receipts move back before indexes.
+    private static func rollbackCarried(_ carried: [String], from newLib: URL, to target: URL) -> [String] {
+        let fm = FileManager.default
+        let addrPrefix = "derived/geo/addresses/"
+        var stuck: [String] = []
+        var stuckSet = Set<String>()
+        var pairIDs = Set<String>()
+        var touchedAddrIDs = Set<String>()
+        let carriedSet = Set(carried)
+        for rel in carried where rel.hasPrefix(addrPrefix) {
+            let name = String(rel.dropFirst(addrPrefix.count))
+            if name.hasSuffix(".sqlite") {
+                let id = String(name.dropLast(7))
+                touchedAddrIDs.insert(id)
+                if carriedSet.contains("\(addrPrefix)\(id).json") { pairIDs.insert(id) }
+            } else if name.hasSuffix(".json") {
+                touchedAddrIDs.insert(String(name.dropLast(5)))
+            }
+        }
+        let ordered = carried.sorted { a, b in
+            let aSqlite = a.hasSuffix(".sqlite"), bSqlite = b.hasSuffix(".sqlite")
+            if aSqlite != bSqlite { return !aSqlite }
+            return a < b
+        }
+        for rel in ordered {
+            let src = newLib.appendingPathComponent(rel)
+            let back = target.appendingPathComponent(rel)
+            var wroteCarryID: String? = nil
+            do {
+                if rel == VideoCopiesInstall.folder {
+                    if fm.fileExists(atPath: src.path) && !fm.fileExists(atPath: back.path) {
+                        try carryMove(src, back)
+                    }
+                    continue
+                }
+                if ZipInstall.isFile(src) && !fm.fileExists(atPath: back.path) {
+                    if rel.hasPrefix(addrPrefix) {
+                        let name = String(rel.dropFirst(addrPrefix.count))
+                        if name.hasSuffix(".json") {
+                            let id = String(name.dropLast(5))
+                            if pairIDs.contains(id) && ZipInstall.isFile(src.deletingLastPathComponent().appendingPathComponent("\(id).sqlite")) {
+                                try recordCarry(src: src.deletingLastPathComponent(), dest: back.deletingLastPathComponent(), id: id)
+                                wroteCarryID = id
+                            }
+                        } else if name.hasSuffix(".sqlite") {
+                            let id = String(name.dropLast(7))
+                            if pairIDs.contains(id) && stuckSet.contains("\(addrPrefix)\(id).json") {
+                                stuck.append(rel); stuckSet.insert(rel)
+                                continue
+                            }
+                        }
+                    }
+                    try carryMove(src, back)
+                }
+            } catch {
+                if let id = wroteCarryID {
+                    try? fm.removeItem(at: back.deletingLastPathComponent().appendingPathComponent("\(id)\(carryRecord)"))
+                }
+                stuck.append(rel); stuckSet.insert(rel)
+            }
+        }
+        let srcAddr = newLib.appendingPathComponent(addrPrefix)
+        let backAddr = target.appendingPathComponent(addrPrefix)
+        for id in touchedAddrIDs.sorted() {
+            if indexHalves.allSatisfy({ ZipInstall.isFile(backAddr.appendingPathComponent(id + $0)) }) {
+                dropCarryRecord(src: srcAddr, dest: backAddr, id: id)
+            }
+        }
+        return stuck
     }
 
     enum Outcome: Equatable { case switched(old: URL?), restored(String) }
@@ -133,15 +375,34 @@ enum PackInstall {
         var rec: [String: Any] = ["kind": "pack", "new": s.newLib.path, "target": s.target.path, "switched": false, "written": Date().timeIntervalSince1970]
         DBCache.shared.reset()
         var old: URL? = nil
+        var carried: [String] = []
         if fm.fileExists(atPath: s.target.path) {
             let o = oldName(s.target)
             old = o
             rec["old"] = o.path
             try? ZipInstall.writeJSON(pending, rec)
-            if MapInstall.isLibrary(s.target) { carryOver(s.target, s.newLib) }
-            do { try ZipInstall.move(s.target, o) } catch {
+            if MapInstall.isLibrary(s.target) {
+                do {
+                    try carryOverChecked(s.target, s.newLib, moved: &carried)
+                } catch {
+                    let stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
+                    try? fm.removeItem(at: pending)
+                    changed()
+                    var msg = "Lastbook could not move your files into the new library. Close anything using them, then try again."
+                    if !stuck.isEmpty { msg += " These files could not be moved back and are still here: \(stuck.joined(separator: ", "))" }
+                    throw InstallError.activate(msg)
+                }
+            }
+            do {
+                if testFailMoveAside { throw CocoaError(.fileWriteUnknown) }
+                try ZipInstall.move(s.target, o)
+            } catch {
+                let stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
                 try? fm.removeItem(at: pending)
-                throw InstallError.activate("Lastbook could not move the old library aside. Close anything using it, then try again.")
+                changed()
+                var msg = "Lastbook could not move the old library aside. Close anything using it, then try again."
+                if !stuck.isEmpty { msg += " These files could not be moved back and are still here: \(stuck.joined(separator: ", "))" }
+                throw InstallError.activate(msg)
             }
         } else {
             try? ZipInstall.writeJSON(pending, rec)
@@ -150,10 +411,27 @@ enum PackInstall {
             if testFailAfterMoveAside { throw CocoaError(.fileWriteUnknown) }
             try ZipInstall.move(s.newLib, s.target)
         } catch {
-            if let old { try? ZipInstall.move(old, s.target); carryOver(s.newLib, s.target) }
+            var stuck: [String] = []
+            if let old {
+                do {
+                    try ZipInstall.move(old, s.target)
+                    stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
+                } catch {
+                    let still = carried.filter { fm.fileExists(atPath: s.newLib.appendingPathComponent($0).path) }
+                    try? fm.removeItem(at: pending)
+                    changed()
+                    var msg = "Lastbook could not put the new library in place, nor the old one back. The old library is in \(old.path)."
+                    if !still.isEmpty { msg += " These files of yours are still in the new library: \(still.joined(separator: ", "))" }
+                    throw InstallError.activate(msg)
+                }
+            } else {
+                stuck = rollbackCarried(carried, from: s.newLib, to: s.target)
+            }
             try? fm.removeItem(at: pending)
             changed()
-            throw InstallError.activate("Lastbook could not put the new library in place.")
+            var msg = "Lastbook could not put the new library in place."
+            if !stuck.isEmpty { msg += " These files could not be moved back and are still here: \(stuck.joined(separator: ", "))" }
+            throw InstallError.activate(msg)
         }
         rec["switched"] = true
         try? ZipInstall.writeJSON(pending, rec)

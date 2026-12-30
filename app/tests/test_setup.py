@@ -2844,6 +2844,266 @@ class Switching(Base):
         self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
         self.assertFalse(new.exists())          # given up: cleared as before
 
+    # A switch that stopped (a crash, power) after the person's files moved into the staged library, and before the library
+    # in use was moved aside: those files are in the unpack and nowhere else, so nothing may delete it before they are back.
+    PERSONS = {'models/mine.gguf': b'my model', 'derived/geo/addresses/NJ.sqlite': b'my index', 'derived/geo/addresses/NJ.json': b'my receipt'}
+    DOWNLOADED = {'models/new.gguf': b'downloaded', 'derived/geo/addresses/CA.sqlite': b'downloaded', 'derived/geo/addresses/CA.json': b'downloaded'}
+
+    def put(self, lib, files):
+        for rel, data in files.items():
+            (lib / rel).parent.mkdir(parents=True, exist_ok=True)
+            (lib / rel).write_bytes(data)
+
+    def held(self, lib, files):
+        return {rel: (lib / rel).read_bytes() for rel in files if (lib / rel).is_file()}
+
+    def finished_job(self, cur):
+        """The saved job that staged the switch, as the next start reads it."""
+        api._job_file(self.settings).write_text(json.dumps({'id': 'x', 'state': 'done', 'error': None, 'folder': str(cur.parent),
+            'items': [{'id': 'small', 'kind': 'pack', 'title': 'Small', 'state': 'done', 'bytes_done': 1, 'bytes_total': 1, 'error': None}],
+            'plan': {'pack': {'id': 'small'}, 'switch': True, 'parent': str(cur.parent), 'target': str(cur)}}))
+
+    def stop_switch(self, moves):
+        """A staged switch that stops, as a killed process does, once `moves` of the person's files have moved (None: all of them,
+        at the rename of the library in use). The download brought a model and an address index of its own."""
+        shutil.rmtree(self.parent, ignore_errors=True)
+        cur, new = self.staged()
+        self.put(cur, self.PERSONS)
+        self.put(new, self.DOWNLOADED)
+        install.stage_switch(api._pending_file(self.settings), new, cur, model_file=str(cur / 'models' / 'new.gguf'))
+        self.finished_job(cur)
+        real, moved = os.replace, []
+
+        def killed(a, b):
+            if Path(a) == cur or (cur in Path(a).parents and len(moved) == moves):
+                raise KeyboardInterrupt
+            if cur in Path(a).parents:
+                moved.append(a)
+            return real(a, b)
+        with mock.patch.object(install.os, 'replace', killed), self.assertRaises(KeyboardInterrupt):
+            api.startup(self.settings)
+        self.assertLess(len(self.held(cur, self.PERSONS)), 3)        # some are in the unpack only
+        return cur, new
+
+    def each_stop(self):
+        for moves in (1, 2, None):
+            yield self.stop_switch(moves)
+
+    def assert_whole(self, cur):
+        self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
+        self.assertEqual(self.held(cur, self.PERSONS), self.PERSONS)
+        self.assertEqual(self.held(cur, self.DOWNLOADED), {})        # the download's own files are not the person's
+
+    def refused_start(self, cur):
+        with self.in_use(cur, 99):
+            lib, note = api.startup(self.settings)
+        self.assertTrue(note['again'])
+        api.opened(self.settings, lib, note)
+
+    def test_a_refused_start_after_a_stop_gives_back_what_the_stopped_one_carried(self):
+        for cur, new in self.each_stop():
+            self.refused_start(cur)
+            self.assert_whole(cur)
+            self.assertEqual(self.held(new, self.DOWNLOADED), self.DOWNLOADED)       # the switch still has what it needs
+            lib, note = api.startup(self.settings)
+            self.assertNotIn('error', note)
+            self.assertEqual(self.held(lib, {**self.PERSONS, **self.DOWNLOADED}), {**self.PERSONS, **self.DOWNLOADED})
+
+    def test_choosing_another_library_after_a_stop_loses_nothing(self):
+        for cur, new in self.each_stop():
+            self.refused_start(cur)
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            self.assertEqual(self.setup('manage', current=cur).use(str(other))['state'], 'done')
+            self.assertFalse(new.parent.exists())
+            self.assert_whole(cur)
+
+    def test_a_new_download_cancelled_after_a_stop_loses_nothing(self):
+        for cur, new in self.each_stop():
+            self.refused_start(cur)
+            s = self.setup('manage', current=cur)
+            s.start('small', False)
+            self.wait(s)
+            s.cancel()
+            self.assertFalse(new.parent.exists())
+            self.assert_whole(cur)
+
+    def test_cancelling_a_stopped_switch_with_another_library_open_loses_nothing(self):
+        """Opened with --data on another library, the switch is not made, and setup there offers to cancel its job."""
+        for cur, new in self.each_stop():
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            self.assertEqual(api.startup(self.settings, only=other), (None, None))
+            s = self.setup('manage', current=other)
+            self.assertEqual(s.cancel()['error']['message'], 'Cancelled. Nothing was changed.')
+            self.assertFalse(new.parent.exists())
+            self.assertFalse(api._pending_file(self.settings).exists())
+            self.assert_whole(cur)
+
+    def test_a_download_for_another_library_gives_back_what_a_stopped_switch_carried(self):
+        """That download writes its own switch over the record, the only thing that says whose files are in the unpack."""
+        for cur, new in self.each_stop():
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            s = self.setup('manage', current=other)
+            self.assertNotIn('code', s.start('small', False))
+            self.assertEqual(self.wait(s)['state'], 'done')
+            self.assertEqual(json.loads(api._pending_file(self.settings).read_text())['target'], str(other))
+            self.assert_whole(cur)
+
+    def test_a_start_that_fails_after_a_stop_loses_nothing(self):
+        """The disk is full when the next start writes its record: the switch is dropped and the unpack cleared."""
+        for cur, new in self.each_stop():
+            with mock.patch.object(install, '_write_json', side_effect=OSError(28, 'No space left on device')):
+                lib, note = api.startup(self.settings)
+            api.opened(self.settings, cur, note)
+            self.assertFalse(new.exists())
+            self.assert_whole(cur)
+
+    def test_a_start_that_fails_says_where_it_set_files_aside(self):
+        """That start gives up the switch, so its note is the only word of files that did not get back: main.py logs it."""
+        for cur, new in self.each_stop():
+            left = self.held(new, self.PERSONS)
+            with self.fail_replace(lambda a, b: a.is_file() and new in a.parents), \
+                    mock.patch.object(install, 'old_name', side_effect=OSError('gone')):
+                lib, note = api.startup(self.settings)
+            api.opened(self.settings, cur, note)
+            kept, = new.parents[1].glob('kept-*')
+            self.assertIn(str(kept), note['error'])
+            self.assertEqual(self.held(kept / 'LastbookData', left), left)
+            self.assertFalse(new.exists())           # the rest of the download goes, as after any start that failed
+            self.assertFalse(api._pending_file(self.settings).exists())
+
+    def test_a_damaged_record_does_not_stop_a_new_download(self):
+        for record in ('{}', '[]', '{"attempts": 1}', '{"target": 5}', '{"target": ""}', 'not json'):
+            cur, new = self.staged()
+            api._pending_file(self.settings).parent.mkdir(parents=True, exist_ok=True)
+            api._pending_file(self.settings).write_text(record)
+            s = self.setup('manage', current=cur)
+            self.assertNotIn('code', s.start('small', False))
+            self.assertEqual(self.wait(s)['state'], 'done')
+            shutil.rmtree(self.parent, ignore_errors=True)
+
+    def test_a_stop_between_the_renames_puts_the_library_back_before_a_cancel(self):
+        """Stopped with the library already under its .old- name: a cancel gives it its name back too."""
+        cur, new, pend, old = self.stopped_after_the_old_library_moved_aside()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        self.finished_job(cur)
+        s = self.setup('manage', current=other)
+        with self.fail_replace(lambda a, b: a == old):       # not this time: the record stays, and the message says where it is
+            said = s.cancel()['error']['message']
+        self.assertIn(str(old), said)
+        self.assertTrue((old / 'models' / 'model.gguf').is_file())
+        self.assertTrue(pend.is_file())
+        lib, note = api.startup(self.settings)               # the next start puts it back; its switch is gone with the unpack
+        self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
+        self.assertTrue((cur / 'models' / 'model.gguf').is_file())
+        self.assertTrue((cur / 'derived' / 'geo' / 'addresses' / 'NJ.sqlite').is_file())
+        self.assertFalse(old.exists())
+
+    def test_files_that_cannot_go_back_are_set_aside_and_named(self):
+        for cur, new in self.each_stop():
+            work = new.parents[1]
+            left = self.held(new, self.PERSONS)
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            s = self.setup('manage', current=other)
+            with self.fail_replace(lambda a, b: a.is_file() and new in a.parents):
+                said = s.cancel()['error']['message']
+            kept, = work.glob('kept-*')
+            self.assertIn(str(kept), said)
+            self.assertEqual(self.held(kept / 'LastbookData', left), left)
+            self.assertFalse(new.exists())
+
+    def test_files_that_cannot_move_at_all_stay_with_the_record_for_the_next_start(self):
+        """Neither back nor aside: the unpack keeps them, and so does a start that failed, until a later start can move them."""
+        for how in ('cancel', 'start'):
+            for cur, new in self.each_stop():
+                left = self.held(new, self.PERSONS)
+                with self.fail_replace(lambda a, b: new in a.parents):
+                    if how == 'cancel':
+                        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+                        s = self.setup('manage', current=other)
+                        self.assertIn(str(new), s.cancel()['error']['message'])
+                        s._clean(s.job)          # a worker that outlived the cancel clears once more as it ends
+                    else:
+                        with mock.patch.object(install, 'old_name', side_effect=OSError('gone')):
+                            lib, note = api.startup(self.settings)
+                        self.assertIn(str(new), note['error'])
+                        api.opened(self.settings, cur, note)
+                self.assertEqual(self.held(new, left), left)
+                lib, note = api.startup(self.settings)
+                self.assertEqual(self.held(lib, self.PERSONS), self.PERSONS)
+
+    def test_files_a_refused_start_could_not_give_back_are_still_the_persons(self):
+        """What the download brought is noted once, before anything moved: not again with the person's files among it."""
+        for how in ('cancel', 'another library'):
+            for cur, new in self.each_stop():
+                left = self.held(new, self.PERSONS)
+                other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+                s = self.setup('manage', current=other)
+                with self.fail_replace(lambda a, b: new in a.parents):
+                    self.refused_start(cur)
+                    if how == 'another library':      # nor may the choice drop what still holds them
+                        self.assertEqual(self.setup('manage', current=cur).use(str(other))['state'], 'done')
+                        self.assertEqual(self.held(new, left), left)
+                        self.assertTrue(api._pending_file(self.settings).is_file())
+                self.finished_job(cur)
+                self.setup('manage', current=other).cancel()
+                self.assert_whole(cur)
+
+    def test_a_file_put_in_the_library_since_is_not_written_over(self):
+        cur, new = self.stop_switch(None)
+        self.put(cur, {'derived/geo/addresses/NJ.sqlite': b'newer'})
+        s = self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other'))
+        s.cancel()
+        self.assertEqual((cur / 'derived/geo/addresses/NJ.sqlite').read_bytes(), b'newer')
+        kept, = new.parents[1].glob('kept-*')
+        self.assertEqual((kept / 'LastbookData/derived/geo/addresses/NJ.sqlite').read_bytes(), b'my index')
+
+    def test_undoing_a_stopped_switch_leaves_the_ai_setting_in_use(self):
+        """The staged copy of the AI's on/off setting is older than what the person has set since."""
+        cur, new = self.stop_switch(None)
+        self.put(cur, {'derived/llm/state.json': b'{"enabled": false}'})
+        self.put(new, {'derived/llm/state.json': b'{"enabled": true}'})
+        self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other')).cancel()
+        self.assertEqual((cur / 'derived/llm/state.json').read_text(), '{"enabled": false}')
+
+    def test_cancelling_a_switch_not_begun_clears_all_of_it(self):
+        """Nothing of the person's is in there yet: the downloaded model and address index go with the rest."""
+        cur, new = self.staged()
+        self.put(cur, self.PERSONS)
+        self.put(new, self.DOWNLOADED)
+        s = self.setup('manage', current=cur)
+        s.job = {'id': 'x', 'state': 'done', 'error': None, 'items': [], 'plan': {'pack': {'id': 'small'}, 'switch': True, 'work': str(new.parents[1]), 'target': str(cur)}}
+        s.cancel()
+        self.assertEqual([p.name for p in new.parents[1].iterdir()], [])
+        self.assert_whole(cur)
+
+    def test_a_record_from_an_older_lastbook_gives_back_all_but_the_downloaded_model(self):
+        """It does not say what the download brought ('own'), so an address index counts as the person's: better one too many."""
+        cur, new = self.stop_switch(None)
+        pend = api._pending_file(self.settings)
+        d = json.loads(pend.read_text())
+        del d['own']
+        pend.write_text(json.dumps(d))
+        self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other')).cancel()
+        self.assertEqual(self.held(cur, self.PERSONS), self.PERSONS)
+        self.assertFalse((cur / 'models' / 'new.gguf').exists())
+
+    def test_a_linked_work_folder_is_not_followed_to_give_files_back(self):
+        cur, new = self.stop_switch(None)
+        work, real = new.parents[1], self.parent / 'elsewhere'
+        os.rename(work, real)
+        try:
+            os.symlink(real, work, target_is_directory=True)
+        except OSError:
+            self.skipTest('no links here')
+        before = sorted(str(p) for p in real.rglob('*'))
+        pend = api._pending_file(self.settings)
+        pend.write_text(json.dumps({**json.loads(pend.read_text()), 'attempts': 1}))      # so choosing another library drops it
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        self.setup('manage', current=cur).use(str(other))
+        self.assertEqual(sorted(str(p) for p in real.rglob('*')), before)
+        self.setup('manage', current=other).cancel()
+        self.assertEqual(sorted(str(p) for p in real.rglob('*')), before)
+
 
 class PackCompare(unittest.TestCase):
     """Comparing an installed pack-manifest.tsv with a new one (issue #144): read-only, from the two lists alone."""

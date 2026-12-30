@@ -30,6 +30,7 @@ PENDING = 'pending.json'
 COPY = 4 * 1024 * 1024
 RENAME_WAITS = (0.25, 0.5, 1, 2)     # seconds between tries of a rename Windows refuses for a file in use
 SWITCH_ATTEMPTS = 3     # starts that try a refused switch before it is dropped
+PERSONS_FILES = (Path('models'), Path('derived', 'geo', 'addresses'))     # what carry_over moves into a new library
 
 
 class Refused(Exception):
@@ -530,6 +531,43 @@ def _refuse_carried_back(carried, new_lib, target, message):
     raise Refused('activate', message)
 
 
+def _in_persons_folders(lib):
+    """The files in the folders carry_over moves files into, as paths relative to `lib`."""
+    return [f.relative_to(lib) for part in PERSONS_FILES if (lib / part).is_dir() for f in (lib / part).iterdir() if f.is_file()]
+
+
+def give_back(d):
+    """Undo a switch that stopped part-way (a crash, power) before the new library went in: the person's files go back from the
+    staged library to their own, and that library back to its name. `d` is the pending record. Does nothing for a switch not
+    begun, or made. Returns the files that could not go back, which are still in the staged library. Raises OSError when the
+    library could not get its name back; its files are in it by then.
+    What the download itself put in those folders (a model, an address index) is in d['own'] and stays."""
+    if d.get('kind') == 'map' or d.get('switched') or not d.get('old'):
+        return []
+    new, target, old = Path(d['new']), Path(d['target']), Path(d['old'])
+    aside = not target.exists() and old.exists()
+    lib = old if aside else target
+    own = d.get('own')
+    if own is None:      # a record from before 'own' was kept: only the model is known to be the download's
+        own = ['models/' + Path(d['model_file']).name] if d.get('model_file') else []
+    takes_back = is_library(lib)
+    stuck = []
+    for rel in _in_persons_folders(new):
+        if rel.as_posix() in own:
+            continue
+        try:
+            if not takes_back or (lib / rel).exists():     # never over a file put there since
+                stuck.append(new / rel)
+                continue
+            (lib / rel).parent.mkdir(parents=True, exist_ok=True)
+            os.replace(new / rel, lib / rel)
+        except OSError:
+            stuck.append(new / rel)
+    if aside:
+        os.replace(old, target)
+    return stuck
+
+
 def _rename(src, dst):
     """os.replace, tried again for a few seconds while Windows refuses it for a file in use: the app that just closed may
     not have let go of its files yet."""
@@ -725,6 +763,9 @@ def _pending_ok(d, work):
     if old is not None and not (isinstance(old, str) and _real(Path(old).parent) == _real(target.parent)
                                 and Path(old).name.startswith(target.name + '.old-')):
         return False
+    own = d.get('own')
+    if own is not None and not (isinstance(own, list) and all(isinstance(rel, str) for rel in own)):
+        return False
     sha = d.get('model_sha256')
     if sha is not None and not (isinstance(sha, str) and re.fullmatch(r'[0-9a-f]{64}', sha)):
         return False
@@ -761,16 +802,16 @@ def apply_pending(pend, work):
     if d.get('switched'):
         lib_ok = is_library(target)
     else:
-        if not target.exists() and old and Path(old).exists():     # stopped after the old library moved aside: put it back, then start over
-            try:
-                if Path(d['new']).is_dir() and is_library(old):     # switch() carries only from a library, so only one gets files back
-                    carry_over(d['new'], old)
-                os.replace(old, target)
-            except OSError as e:     # left for the next start to try again
-                note['error'] = f'Lastbook could not put the old library back ({type(e).__name__}). It is at {old}; rename it to {target.name} to use it again.'
-                return None, note
+        try:
+            give_back(d)       # stopped part-way: undone, then started over, so a refusal below leaves the library whole
+        except OSError as e:     # left for the next start to try again
+            note['error'] = f'Lastbook could not put the old library back ({type(e).__name__}). It is at {old}; rename it to {target.name} to use it again.'
+            return None, note
+        begun = old is not None
         old = old_name(target) if target.exists() else None
         if old:
+            if not begun:      # before anything of the person's is in there: what is, is the download's (see give_back)
+                d['own'] = [rel.as_posix() for rel in _in_persons_folders(Path(d['new']))]
             d['old'] = str(old)
             _write_json(pend, d)       # recorded before anything moves, so a stop part-way is found next start
         try:

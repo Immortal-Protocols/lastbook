@@ -1033,15 +1033,21 @@ class Setup:
         """A switch refused at a restart and kept for the next (its pending file counts `attempts`) is dropped when a job would
         replace what it uses (a library or map download rewrites the unpack and the pending file), or when the person chooses
         another library (keep_for: the one chosen; its staged unpack goes too, as nothing will use it). A job adding only the
-        AI or addresses keeps it, and so does a switch staged as usual."""
+        AI or addresses keeps it, and so does a switch staged as usual. First, the person's files go back from a switch that
+        stopped part-way, whichever it is: the job may overwrite its record."""
         pend = _pending_file(self.settings_dir)
         try:
             d = json.loads(pend.read_text(encoding='utf-8'))
-            if 'attempts' in d and not (keep_for and install._real(d['target']) == install._real(keep_for)):
+            if keep_for and install._real(d['target']) == install._real(keep_for):
+                return
+            work = _work_for(Path(d['target']))
+            stuck, _ = _give_back(pend, work)
+            if 'attempts' in d and not stuck:
                 pend.unlink()
                 if keep_for:
-                    shutil.rmtree(_work_for(Path(d['target'])) / 'unpack', ignore_errors=True)
-        except (OSError, ValueError, TypeError):
+                    _check_pack_paths(work)      # never through a link
+                    shutil.rmtree(work / 'unpack', ignore_errors=True)
+        except (OSError, ValueError, TypeError, KeyError, download.Failed):      # no record, not one setup wrote, or a linked folder
             pass
 
     @staticmethod
@@ -1117,14 +1123,14 @@ class Setup:
                         it['state'] = 'failed'
                 self._save_job()
             elif job['state'] != 'done' or job['plan'].get('switch'):     # a staged library not yet switched to can still be dropped
-                self._clean(job)
-                if self._stages(job):
+                stuck, said = self._clean(job)
+                if self._stages(job) and not stuck:      # else the next start tries again to give the files back
                     try:
                         _pending_file(self.settings_dir).unlink()
                     except OSError:
                         pass
                 job['state'] = 'failed'
-                job['error'] = {'code': 'cancelled', 'message': FINISHING if self._running() else 'Cancelled. Nothing was changed.'}
+                job['error'] = {'code': 'cancelled', 'message': (FINISHING if self._running() else 'Cancelled. Nothing was changed.') + said}
                 for it in job['items']:
                     if it['state'] != 'done':
                         it['state'] = 'failed'
@@ -1137,15 +1143,20 @@ class Setup:
             t.join(30)
 
     def _clean(self, job):
-        """What the job made in its work folder goes; the person's own files and any library stay."""
+        """What the job made in its work folder goes; the person's own files and any library stay. Returns what _give_back does."""
         work = Path(job['plan']['work'])
         try:
             _check_pack_paths(work)
         except (download.Failed, OSError):
-            return  # Cancel still completes when the work folder is linked or its drive is unavailable.
+            return [], ''  # Cancel still completes when the work folder is linked or its drive is unavailable.
+        stuck, said = _give_back(_pending_file(self.settings_dir), work) if self._stages(job) else ([], '')
         subs = ('downloads', 'unpack', 'unpack-map', 'unpack-addresses') if self._stages(job) else ('downloads', 'unpack-addresses')
         for sub in subs:
-            shutil.rmtree(work / sub, ignore_errors=True)
+            if stuck and sub == 'unpack':
+                _drop_except(work / sub, stuck)
+            else:
+                shutil.rmtree(work / sub, ignore_errors=True)
+        return stuck, said
 
     def use(self, path, library_only=False, folder=None):
         """A library or file already on this computer. library_only (Library and local AI's "Open another library folder", #266):
@@ -1866,11 +1877,43 @@ def startup(settings_dir, only=None):
         return install.apply_pending(pend, work)
     except Exception as e:        # whatever is wrong with it, the app still starts, on the library as it is
         print('setup: the pending switch was not carried out:', type(e).__name__, e, flush=True)
+        stuck, said = _give_back(pend, Path(work))
+        if stuck:       # the record and the unpack stay, for the next start to try again
+            return None, {'target': None, 'old': None, 'error': 'The new library was not put in place.' + said, 'again': True}
         try:
             pend.unlink()
         except OSError:
             pass
+        if said:        # set aside: the note says where, and what is left of the unpack is only the download's
+            shutil.rmtree(Path(work) / 'unpack', ignore_errors=True)
+            return None, {'target': None, 'old': None, 'error': 'The new library was not put in place.' + said}
         return None, None
+
+
+def _give_back(pend, work):
+    """Before a switch's record or its unpack is deleted: if it stopped part-way, the person's files are in that unpack and
+    nowhere else. They go back to their library (install.give_back); what cannot is set aside as kept-<time>, like after a
+    failed switch. Returns the paths that could do neither, to be left where they are with the record, and a sentence for the
+    person about files not in their library ('' when there are none)."""
+    try:
+        d = json.loads(pend.read_text(encoding='utf-8'))
+        if not install._pending_ok(d, work):
+            return [], ''
+        _check_pack_paths(work, work / 'unpack')      # never through a link
+    except (OSError, ValueError, download.Failed):
+        return [], ''
+    try:
+        left = install.give_back(d)
+    except OSError as e:
+        stuck, said = [Path(d['old'])], f' Lastbook could not put your library back ({type(e).__name__}). It is at {d["old"]}.'
+    else:
+        if not left:
+            return [], ''
+        kept = _kept_name(work)
+        stuck = _set_aside(work / 'unpack', kept)
+        said = ' Some of your files could not be moved back to your library and are in ' + (', '.join(map(str, stuck)) if stuck else str(kept)) + '.'
+    install.say('setup: a switch that stopped part-way was undone.' + said)
+    return stuck, said
 
 
 def _keep_unpacked(work, note):
@@ -1897,7 +1940,7 @@ def _keep_unpacked(work, note):
     note['error'] = str(note['error']) + f' What was unpacked is kept in {kept}.'
 
 
-_PERSONS_FILES = (Path('models'), Path('derived', 'geo', 'addresses'))     # what install.carry_over moves into a new library
+_PERSONS_FILES = install.PERSONS_FILES
 
 
 def _kept_name(work):

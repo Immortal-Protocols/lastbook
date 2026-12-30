@@ -1517,14 +1517,16 @@ function localAbout(st) {
   const gb = n => (n / 1e9).toFixed(1) + ' GB';
   const where = (l.placement || []).filter(p => p.bytes > 2e8).map(p => `${gb(p.bytes)} on ${esc(p.device)}`).join(', ');
   const line = { ready: 'running now', stopped: 'available; your first question loads it and may take a while; it stops after 15 minutes unused', loading: 'starting' }[l.state];
-  const btn = (a, t) => `<button class="btn plain" onclick="localAI('${a}')">${t}</button>`;
+  const btn = (a, t, m) => `<button class="btn plain" onclick="localAI('${a}'${m ? `,'${esc(m)}'` : ''})">${t}</button>`;
+  const others = (l.installed || []).filter(x => x.id && x.id !== l.id).map(x => btn('select', `Use ${esc(x.title || x.id)}`, x.id)).join('');
   return line ? `Local AI: ${esc(l.name)}, ${line}.${where ? ` It uses ${where}.` : ''} It reads text only.
-      <span class="row">${l.state === 'ready' ? btn('stop', 'Stop it now') : ''}${btn('off', 'Turn off')}</span>`
+      <span class="row">${l.state === 'ready' ? btn('stop', 'Stop it now') : ''}${others}<a class="btn plain" href="/ui/setup.html#manage">Manage models</a>${btn('off', 'Turn off')}</span>`
     : l.state === 'off' ? `The local AI is turned off. ${btn('on', 'Turn on')}`
-    : `Local AI: ${esc(l.message || { absent: 'not added. Add it in Library and local AI (about 17 GB).', checking: 'checking the file…', measuring: 'checking this computer’s memory…' }[l.state] || l.state)} ${l.state === 'absent' ? '<a class="btn plain" href="/ui/setup.html#manage">Add the local AI</a>' : ''}${btn('rescan', 'Look again')}`;
+    : `Local AI: ${esc(l.message || { absent: 'not added. Add one in Library and local AI (from about 3.1 GB).', checking: 'checking the file…', measuring: 'checking this computer’s memory…' }[l.state] || l.state)} ${l.state === 'absent' ? '<a class="btn plain" href="/ui/setup.html#manage">Add the local AI</a>' : others}${btn('rescan', 'Look again')}`;
 }
-async function localAI(action) {
-  try { await fetch('/api/assistant/local', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) }) } catch { }
+async function localAI(action, model) {
+  const body = model ? { action, model } : { action };
+  try { await fetch('/api/assistant/local', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) } catch { }
   setTimeout(() => { if (location.hash.startsWith('#/about')) route() }, 400);
 }
 

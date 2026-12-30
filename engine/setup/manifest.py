@@ -115,7 +115,8 @@ def validate(m, allowed=None, *, bundled=False):
                 and NAME.match(x['file']) and _int(x.get('size')) and isinstance(x.get('sha256'), str) and SHA.match(x['sha256'])
                 and _from(x.get('url'), MODEL_HOSTS, allowed) and _int(x.get('memory_bytes'))):
             return None
-        models.append({'id': x['id'], 'title': str(x.get('title') or x['id']), 'file': x['file'], 'url': x['url'], 'size': x['size'],
+        models.append({'id': x['id'], 'title': str(x.get('title') or x['id']), 'summary': str(x.get('summary') or ''),
+                       'file': x['file'], 'url': x['url'], 'size': x['size'],
                        'sha256': x['sha256'], 'memory_bytes': x['memory_bytes'], 'available': bool(x.get('available', True))})
     return {'version': 1, 'published': str(m.get('published') or ''), 'packs': packs, 'models': models, **collections}
 
@@ -193,8 +194,11 @@ class Manifest:
     def address_index(self, state):
         return next((x for x in self.current.get('address_indexes', []) if x['id'] == state), None)
 
+    def models(self):
+        return [m for m in self.current['models'] if m['available']]
+
     def model(self, mid=None):
-        ms = [m for m in self.current['models'] if m['available']]
+        ms = self.models()
         return next((m for m in ms if mid in (None, m['id'])), None)
 
     def public(self):

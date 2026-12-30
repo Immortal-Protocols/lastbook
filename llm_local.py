@@ -27,12 +27,43 @@ SIZE = 16_947_541_728
 SHA256 = 'f2c28b3dc4776931ac6f879e11f203dec637ea0f14267a86ec8f6165f63f293f'
 NAME = 'Gemma 4 26B A4B (Unsloth 4-bit, UD-Q4_K_M)'
 SOURCE = 'unsloth/gemma-4-26B-A4B-it-GGUF, revision c099eb48e663fd284577b04978a94ffccb261841'
+MEASURED_MEMORY_26B = 18_160_150_464 + 867_233_792     # Mac Studio M3 Ultra, 12 Nov 2026, --ctx 16384: device_bytes + host_bytes
 CTX = 16384               # tokens the model holds: the system prompt, sources, the conversation and the answer
 RESERVE = 2.5 * 2**30     # memory left for the system and the rest of Lastbook beyond what llama.cpp measures for the model
 IDLE_STOP = int(os.environ.get('LASTBOOK_AI_IDLE_S') or 15 * 60)   # seconds without a question before the model is stopped, to give its memory back
 START_WAIT = 600          # longest a question waits for a load that has stopped getting further; each step forward starts the wait again
 
-STATE_FILE = paths.DATA / 'derived' / 'llm' / 'state.json'   # where the file was found, its check, the on/off setting
+STATE_FILE = paths.DATA / 'derived' / 'llm' / 'state.json'   # where the file was found, its check, the chosen model, the on/off setting
+
+
+def models():
+    """Published Gemma 4 tiers in ascending size order. Reads FILE/SIZE/SHA256/NAME/SOURCE dynamically so single-model tests can patch them."""
+    return [
+        {'id': 'gemma-4-e2b', 'title': 'Gemma 4 E2B', 'name': 'Gemma 4 E2B (Unsloth 4-bit, Q4_K_M)',
+         'summary': 'Compact and fast · for computers with 8 GB of memory or more.',
+         'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': 3_106_738_272,
+         'sha256': '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8',
+         'source': 'unsloth/gemma-4-E2B-it-GGUF, revision 0314792d7f1f7e229411f620751375812bb9faf2',
+         'memory_bytes': 3_886_738_272},
+        {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'name': 'Gemma 4 E4B (Unsloth 4-bit, Q4_K_M)',
+         'summary': 'Balanced quality and speed · for computers with 12 GB of memory or more.',
+         'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': 4_977_171_584,
+         'sha256': '85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87',
+         'source': 'unsloth/gemma-4-E4B-it-GGUF, revision bfc15c382204943c3a8fff0c750b94ae2364d7a3',
+         'memory_bytes': 6_104_171_584},
+        {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'name': NAME,
+         'summary': 'Strongest answers · for computers with 24 GB of memory or a large graphics card.',
+         'file': FILE, 'size': SIZE, 'sha256': SHA256, 'source': SOURCE,
+         'memory_bytes': MEASURED_MEMORY_26B},
+    ]
+
+
+def model_by_id(mid):
+    return next((m for m in models() if m['id'] == mid), None)
+
+
+def model_by_file(name):
+    return next((m for m in models() if m['file'] == name), None)
 
 
 def runner_path():
@@ -82,12 +113,23 @@ def _stamp(p):
 
 def mark_checked(path, sha256):
     """For setup: it has just checked this file's SHA-256 while downloading it, so the AI need not read it again.
-    sha256 is the digest setup computed; it must be the published one, or nothing is recorded."""
+    sha256 is the digest setup computed; it must match one of the published model files, or nothing is recorded."""
     p = Path(path)
-    if p.name != FILE or p.stat().st_size != SIZE or str(sha256).lower() != SHA256:
+    spec = model_by_file(p.name)
+    if not spec or p.stat().st_size != spec['size'] or str(sha256).lower() != spec['sha256']:
         raise ValueError('not the model file')
-    LOCAL.saved['checked'] = _stamp(p)
+    stamp = _stamp(p)
+    LOCAL.saved['checked'] = stamp
+    checked_files = LOCAL.saved.get('checked_files')
+    if not isinstance(checked_files, dict):
+        checked_files = {}
+    checked_files[p.name] = stamp
+    LOCAL.saved['checked_files'] = checked_files
+    prev_id = (LOCAL.spec or {}).get('id')
+    LOCAL.saved['model'] = spec['id']
     _save(LOCAL.saved)
+    if prev_id and prev_id != spec['id'] and LOCAL.state in ('ready', 'loading'):
+        LOCAL.stop('switched to newly installed model')
 
 
 # ----------------------------------------------------------------------------------------------------------- the model --
@@ -110,6 +152,8 @@ class Local:
         self.gen_lock = threading.Lock()       # one answer at a time: the model holds one conversation
         self.state, self.pct, self.message = 'absent', None, ''
         self.path, self.fit, self.ready_info = None, None, None
+        self.spec = None
+        self.installed = []
         self.proc, self.events, self.last_used = None, None, 0
         self.t_progress = 0       # when the load last got further (it started, or its percentage passed the furthest so far)
         self.furthest = 0         # the highest percentage this load has reported
@@ -119,11 +163,32 @@ class Local:
         self.runner = runner_path()
         self._started = False
 
+    def _active_spec(self):
+        return self.spec or model_by_id(self.saved.get('model')) or models()[-1]
+
+    def _is_checked(self, p, stamp):
+        if self.saved.get('checked') == stamp:
+            return True
+        cf = self.saved.get('checked_files')
+        return isinstance(cf, dict) and cf.get(p.name) == stamp
+
+    def _record_checked(self, p, stamp):
+        self.saved['checked'] = stamp
+        cf = self.saved.get('checked_files')
+        if not isinstance(cf, dict):
+            cf = {}
+        cf[p.name] = stamp
+        self.saved['checked_files'] = cf
+        _save(self.saved)
+
     # -- what the app shows -----------------------------------------------------------------------------------------------
     def status(self):
         with self.lock:
             fit = self.fit or {}
-            return {'name': NAME, 'file': FILE, 'size': SIZE, 'state': self.state, 'pct': self.pct, 'message': self.message,
+            spec = self._active_spec()
+            return {'id': spec['id'], 'title': spec['title'], 'name': spec['name'], 'file': spec['file'], 'size': spec['size'],
+                    'selected': self.saved.get('model'), 'installed': list(self.installed),
+                    'state': self.state, 'pct': self.pct, 'message': self.message,
                     'found_at': self.path and _folder_name(self.path), 'enabled': self.enabled(), 'runtime': bool(self.runner),
                     'needs_bytes': fit.get('needs'), 'ram_total': fit.get('ram_total'), 'placement': fit.get('placement'),
                     'load_s': (self.ready_info or {}).get('load_s'), 'places': [_folder_name(p) for p in places()[:6]]}
@@ -134,6 +199,56 @@ class Local:
     def available(self):
         """True when a question can be answered: running, or ready to start."""
         return self.enabled() and self.state in ('ready', 'stopped', 'loading')
+
+    def _scan_installed(self):
+        """Finds all valid-size model files across places(). Returns (found_by_id, wrong_tuple_or_None)."""
+        known = models()
+        found_by_id = {}
+        wrong = None
+        for folder in places():
+            for spec in known:
+                if spec['id'] in found_by_id:
+                    continue
+                p = folder / spec['file']
+                try:
+                    if not p.is_file():
+                        continue
+                    size = p.stat().st_size
+                except OSError:
+                    continue
+                if size == spec['size']:
+                    found_by_id[spec['id']] = (spec, p)
+                elif wrong is None:
+                    wrong = (spec, p, size)
+        return found_by_id, wrong
+
+    def select_model(self, model_id, *, sync=False):
+        """Switches the preferred local AI model among installed tiers."""
+        spec = model_by_id(model_id)
+        if not spec:
+            raise ValueError('unknown model')
+        found_by_id, _ = self._scan_installed()
+        if spec['id'] not in found_by_id:
+            raise FileNotFoundError(f'{spec["title"]} is not installed in this library.')
+        self.saved['model'] = spec['id']
+        _save(self.saved)
+        self.stop('switched model')
+        with self.lock:
+            self.spec = spec
+            self.path = found_by_id[spec['id']][1]
+            self.fit = None
+            self.ready_info = None
+            self.installed = [{'id': s['id'], 'title': s['title'], 'name': s['name'], 'file': s['file'], 'size': s['size']}
+                              for s in models() if s['id'] in found_by_id]
+            if not self.enabled():
+                self.state, self.message = 'off', ''
+                return self.status()
+            self.state, self.pct, self.message = 'absent', None, ''
+        if sync:
+            self.discover()
+        else:
+            threading.Thread(target=self.discover, daemon=True, name='local-ai-switch').start()
+        return self.status()
 
     # -- finding and checking the file ------------------------------------------------------------------------------------
     def start_background(self):
@@ -157,48 +272,58 @@ class Local:
                 self.state, self.message = 'error', 'This copy of Lastbook has no local AI runtime.'
                 return
             self.state, self.pct, self.message = 'absent', None, ''
-        found, wrong = None, None
-        for folder in places():
-            p = folder / FILE
-            try:
-                if not p.is_file():
-                    continue
-                size = p.stat().st_size
-            except OSError:
-                continue
-            if size == SIZE:
-                found = p
-                break
-            wrong = wrong or (p, size)
-        if not found:
+        found_by_id, wrong = self._scan_installed()
+        installed = [{'id': s['id'], 'title': s['title'], 'name': s['name'], 'file': s['file'], 'size': s['size']}
+                     for s in models() if s['id'] in found_by_id]
+        with self.lock:
+            self.installed = installed
+        if not found_by_id:
             with self.lock:
                 if not self.enabled():
                     return
                 if wrong:
-                    p, size = wrong
-                    done = size < SIZE
+                    spec, p, size = wrong
+                    done = size < spec['size']
+                    self.spec = spec
                     self.state = 'wrong'
-                    self.message = (f'The file in {_folder_name(p)} is {_gb(size)} of {_gb(SIZE)}. ' +
+                    self.message = (f'The file in {_folder_name(p)} is {_gb(size)} of {_gb(spec["size"])}. ' +
                                     ('The download may not have finished.' if done else 'It is not the file Lastbook expects.'))
                 else:
                     self.state = 'absent'
             return
-        stamp = _stamp(found)
-        if self.saved.get('checked') != stamp:
-            if not self._check(found):
-                return
-            self.saved['checked'] = stamp
-            _save(self.saved)
-        with self.lock:
-            if not self.enabled():
-                return
-            self.path = found
-        self._measure()
+        # Try the user's selected model first; if none was selected (or if a copied library's model is too big for this machine),
+        # try remaining installed models from strongest to smallest until one fits.
+        pref = self.saved.get('model')
+        ordered = []
+        if pref in found_by_id:
+            ordered.append(found_by_id[pref])
+        for s in reversed(models()):
+            if s['id'] in found_by_id and s['id'] != pref:
+                ordered.append(found_by_id[s['id']])
+        for spec, found in ordered:
+            stamp = _stamp(found)
+            if not self._is_checked(found, stamp):
+                if not self._check(found, spec):
+                    if not self.enabled():
+                        return
+                    continue
+                self._record_checked(found, stamp)
+            with self.lock:
+                if not self.enabled():
+                    return
+                self.spec = spec
+                self.path = found
+            self._measure(spec)
+            with self.lock:
+                if not self.enabled() or self.state == 'stopped':
+                    return
 
-    def _check(self, p):
+    def _check(self, p, spec=None):
+        spec = spec or self.spec or model_by_file(Path(p).name) or models()[-1]
         with self.lock:
             if not self.enabled():     # turned off since discover began: leave it off
                 return False
+            self.spec = spec
             self.state, self.pct, self.message = 'checking', 0, ''
         h = hashlib.sha256()
         done = 0
@@ -207,13 +332,13 @@ class Local:
                 while chunk := f.read(8 * 2**20):
                     h.update(chunk)
                     done += len(chunk)
-                    self.pct = int(done * 100 / SIZE)
+                    self.pct = int(done * 100 / spec['size'])
         except OSError as e:
             with self.lock:
                 if self.enabled():
                     self.state, self.pct, self.message = 'wrong', None, f'Lastbook could not read the model file ({type(e).__name__}).'
             return False
-        if h.hexdigest() != SHA256:
+        if h.hexdigest() != spec['sha256']:
             with self.lock:
                 if self.enabled():
                     self.state, self.pct = 'wrong', None
@@ -221,11 +346,13 @@ class Local:
             return False
         return self.enabled()
 
-    def _measure(self):
+    def _measure(self, spec=None):
         """llama.cpp's fitting decides where each part of the model goes; this then checks the whole fits this computer."""
+        spec = spec or self._active_spec()
         with self.lock:
             if not self.enabled():
                 return
+            self.spec = spec
             self.state, self.pct, self.message = 'measuring', None, ''
         try:
             out = subprocess.run(self._argv(['--measure']), stdin=subprocess.DEVNULL, capture_output=True, timeout=180, **_quiet())
@@ -241,7 +368,7 @@ class Local:
                 if out is not None:
                     print('local AI: measure output:', out.stdout[-2000:], out.stderr[-3000:], flush=True)
                 return
-            self.fit = judge(fit)
+            self.fit = judge(fit, model_size=spec['size'])
             print('local AI: fit', json.dumps(self.fit), flush=True)
             if self.fit['fits']:
                 self.state, self.message = 'stopped', ''
@@ -467,7 +594,7 @@ def _apple_silicon_linux(tree='/proc/device-tree'):
             return False
 
 
-def judge(fit):
+def judge(fit, model_size=None):
     """Does the whole of it fit this computer? llama.cpp's fit places the model on the graphics memory it finds and counts
     the rest as the computer's own memory, which it takes to be unlimited. So the computer's own memory is checked here:
     on a Mac the two are one memory; on Windows the part placed on the graphics card is not in it."""
@@ -475,9 +602,10 @@ def judge(fit):
     dev, host = fit.get('device_bytes') or 0, fit.get('host_bytes') or 0
     devices = [m for m in fit.get('memory') or [] if m.get('kind') == 'device']
     unified = sys.platform == 'darwin' or _apple_silicon_linux()
+    file_size = SIZE if model_size is None else int(model_size)
     # Windows: weights left in the mapped file (not on a graphics card, not repacked) are outside llama.cpp's count, yet in use
     # while answering. Measured with no GPU: the fit said 9.6 GB, the program held 16.5 to 26 GB.
-    mapped = 0 if unified else max(0, SIZE - sum(m.get('model') or 0 for m in fit.get('memory') or []))
+    mapped = 0 if unified else max(0, file_size - sum(m.get('model') or 0 for m in fit.get('memory') or []))
     in_ram = dev + host if unified else host + mapped
     needs = in_ram + RESERVE
     placement = [{'device': m.get('desc') or m.get('name'), 'bytes': m['model'] + m['context'] + m['compute'], 'free': m.get('free')} for m in devices]

@@ -79,7 +79,7 @@
   let view = 'choose';
   const CLOUD_POLL_MS = 3000, CLOUD_POLLS = 20;   // the iCloud count runs in the engine's background: ask again for about a minute
   let cloudPolls = 0, cloudT = null, cloudFor = '';   // one timer for the open library (cloudFor), at most CLOUD_POLLS asks
-  let choice = { pack: null, ai: false, map: null };   // map: the selected state code, or 'none' to skip the map
+  let choice = { pack: null, ai: false, model: null, map: null };   // map: the selected state code, or 'none' to skip the map
   let folder = '';
   let shortfall = null;   // the answer to a start that had no room: {need_bytes, free_bytes}
   let pollT = 0;
@@ -148,11 +148,24 @@
     return text.replace(/\ba detailed map of California\b/, () => 'a detailed map of ' + (state ? mapName(state) : 'your state'));
   }
   const packDl = p => p.download_bytes || (p.files || []).reduce((n, f) => n + (f.size || 0), 0);
+  const allModels = () => (S.manifest && S.manifest.models) || [];
+  const models = () => allModels().filter(m => m.available !== false);
+  const modelById = id => allModels().find(m => m.id === id) || null;
+  const installedModels = () => { const c = cur() || {}; return Array.isArray(c.models) ? c.models : (c.model ? [c.model] : []); };
+  const modelFit = id => { const h = S.hardware || {}, byId = h.ai_models || {}; return (id && byId[id]) || h.ai || { fits: false }; };
+  const modelFits = id => !!(id ? modelFit(id).fits : (S.hardware && S.hardware.ai && S.hardware.ai.fits));
+  const aiFits = () => (models().length > 1 ? models().some(m => modelFits(m.id)) : !!(S.hardware && S.hardware.ai && S.hardware.ai.fits));
+  const bestFittingModel = () => {
+    const rec = (S.recommend || {}).model;
+    if (rec && modelById(rec) && modelFits(rec)) return rec;
+    const fit = models().filter(m => modelFits(m.id));
+    return fit.length ? fit.slice().sort((a, b) => (b.memory_bytes || b.size || 0) - (a.memory_bytes || a.size || 0))[0].id : null;
+  };
+  const selectedModel = () => choice.ai ? (modelById(choice.model) || modelById(bestFittingModel()) || model()) : null;
   const SEP = WIN ? '\\' : '/', DATA = 'LastbookData';
   const asData = p => /[\\/]LastbookData[\\/]?$/i.test(p) ? p.replace(/[\\/]$/, '') : String(p).replace(/[\\/]$/, '') + SEP + DATA;
-  /* a file already on this computer, of the right size, for a pack or the model: setup uses it instead of downloading */
-  const foundFor = (kind, id) => (S.found || []).find(f => f.kind === kind && (f.size_ok !== false) && (kind === 'model' || f.id === id || f.pack === id));
-  const aiFits = () => !!(S.hardware && S.hardware.ai && S.hardware.ai.fits);
+  /* a file already on this computer, of the right size, for a pack or a model: setup uses it instead of downloading */
+  const foundFor = (kind, id) => (S.found || []).find(f => f.kind === kind && (f.size_ok !== false) && (id ? (f.id === id || f.pack === id) : kind === 'model'));
 
   function diskFor(path) {
     const ds = (S.hardware && S.hardware.disks) || [];
@@ -178,8 +191,9 @@
       need += (got ? 0 : packDl(p)) + (p.installed_bytes || 0);
       if (p.id === c.pack) need += c.map_bytes || 0;
     }
-    const m = model();
-    if (choice.ai && m && !c.model && aiFits()) { const got = foundFor('model'); if (!got) { dl += m.size || 0; need += m.size || 0 } else need += m.size || 0 }
+    const m = selectedModel();
+    const hasModel = m && installedModels().includes(m.id);
+    if (choice.ai && m && !hasModel && modelFits(m.id)) { const got = foundFor('model', m.id); if (!got) { dl += m.size || 0; need += m.size || 0 } else need += m.size || 0 }
     const mp = mapAdds();
     if (mp) { const got = foundFor('map', mp.id); if (!got) dl += packDl(mp); need += (got ? 0 : packDl(mp)) + (mp.installed_bytes || 0) }
     const a = addressAdds();
@@ -213,8 +227,15 @@
       const rec = S.recommend || {};
       const small = packById('small');
       choice.pack = small && small.available !== false ? 'small' : null;
-      choice.ai = !!rec.ai && aiFits();
-      if (cur()) { choice.pack = cur().pack; choice.ai = !!cur().model }
+      const best = bestFittingModel();
+      choice.ai = !!rec.ai && !!best;
+      choice.model = choice.ai ? best : null;
+      if (cur()) {
+        choice.pack = cur().pack;
+        const inst = installedModels();
+        choice.model = cur().model || inst[0] || null;
+        choice.ai = !!choice.model;
+      }
     }
     if (!bg) { const u = await upd; U = u && !u.error ? u : null }   // a background answer keeps what the first load found, with no second wait
     const j = S.job;
@@ -267,8 +288,12 @@
   function recommendLine() {
     const r = S.recommend || {}, p = packById(r.pack);
     if (!p) return r.why ? `<p class="s-rec bad">${ico('warn')}<span>${esc(r.why)}</span></p>` : '';
-    const ai = r.ai && aiFits(), what = `${esc(p.title)}${ai ? ' with the local AI' : ''}`;
-    return `<p class="s-rec">${ico('ok')}<span><b${i18n(ai ? 'setup.suggestedWithAi' : 'setup.suggestedLibrary', { library: p.title })}>Suggested: ${what}.</b> ${esc(r.why || '')}</span></p>`;
+    const recM = modelById(r.model) || modelById(bestFittingModel());
+    const ai = r.ai && (recM ? modelFits(recM.id) : aiFits());
+    const multi = allModels().length > 1 && ai && recM;
+    const what = `${esc(p.title)}${multi ? ' with ' + esc(recM.title) : ai ? ' with the local AI' : ''}`;
+    const i18nAttr = multi ? '' : i18n(ai ? 'setup.suggestedWithAi' : 'setup.suggestedLibrary', { library: p.title });
+    return `<p class="s-rec">${ico('ok')}<span><b${i18nAttr}>Suggested: ${what}.</b> ${esc(r.why || '')}</span></p>`;
   }
 
   /* ---- choose */
@@ -285,18 +310,54 @@
         <span class="s-sizes">${off ? `<span${i18n('setup.notReady')}>Not ready to download yet</span>` : here ? `<span${i18n('setup.onThisComputer')}>On this computer</span>` : `${foundFor('pack', p.id) ? `<span${i18n('setup.alreadyDownloaded')}>Already downloaded</span>` : `<span${i18n('setup.sizeDownload', { size: size(packDl(p)) })}>${size(packDl(p))} download</span>`}<span${i18n('setup.sizeOnDisk', { size: size(p.installed_bytes) })}>${size(p.installed_bytes)} on disk</span>`}</span></span></label>`;
     }).join('');
     let ai = '';
-    if (m && m.available !== false) {
+    const allM = allModels(), instM = installedModels();
+    if (allM.length > 1) {
+      const recId = bestFittingModel();
+      const cards = allM.map(x => {
+        const has = instM.includes(x.id), fits = modelFits(x.id), fitInfo = modelFit(x.id);
+        const off = x.available === false || (!fits && !has);
+        const isRec = !has && fits && recId === x.id && (S.recommend || {}).ai !== false;
+        const checked = choice.ai && choice.model === x.id;
+        const badge = x.available === false ? `<span class="s-badge later"${i18n('setup.comingLater')}>Coming later</span>`
+          : has ? `<span class="s-badge here"${i18n('setup.installed')}>Installed</span>`
+          : isRec ? `<span class="s-badge rec"${i18n('setup.suggested')}>Suggested</span>`
+          : fits ? `<span class="s-badge"${i18n('setup.optional')}>Fits this computer</span>`
+          : `<span class="s-badge later"${i18n('setup.notForThisComputer')}>Not for this computer</span>`;
+        const desc = x.available === false ? 'Not ready to download yet.'
+          : (!fits && !has) ? (fitInfo.why || 'This computer does not have enough memory for this model.')
+          : (x.summary || 'Answers questions from the library, in plain words. Works offline.');
+        const got = foundFor('model', x.id);
+        const sizes = x.available === false ? `<span${i18n('setup.notReady')}>Not ready to download yet</span>`
+          : has ? `<span${i18n('setup.onThisComputer')}>On this computer</span><span>${size(x.size)}</span>`
+          : (!fits && !has) ? `<span>${size(x.size)} download</span>`
+          : `${got ? `<span${i18n('setup.alreadyDownloaded')}>Already downloaded</span>` : `<span${i18n('setup.aboutDownload', { size: size(x.size) })}>About ${size(x.size)} download</span>`}${fitInfo.needs_bytes ? `<span>~${ram(fitInfo.needs_bytes)} memory</span>` : ''}`;
+        return `<label class="s-opt s-ai${off ? ' off' : ''}">
+          <input type="radio" name="aiModel" value="${esc(x.id)}"${checked ? ' checked' : ''}${off ? ' disabled' : ''}>
+          <span class="s-opt-in"><span class="s-opt-h"><b>${esc(x.title)}</b>${badge}</span>
+          <small>${esc(desc)}</small>
+          <span class="s-sizes">${sizes}</span></span></label>`;
+      });
+      if (!instM.length) {
+        cards.push(`<label class="s-opt s-ai">
+          <input type="radio" name="aiModel" value=""${!choice.ai ? ' checked' : ''}>
+          <span class="s-opt-in"><span class="s-opt-h"><b>No local AI</b><span class="s-badge">Library only</span></span>
+          <small>Skip the AI download. Search, guides and reading work the same, and you can add a model later.</small>
+          <span class="s-sizes"><span${i18n('setup.none')}>None</span></span></span></label>`);
+      }
+      ai = `<p class="s-hint" style="margin:-4px 0 10px"${i18n('setup.localAiAbout')}>Answers questions from the library, in plain words. Works offline.</p>
+        <div class="s-opts" role="radiogroup" aria-labelledby="aiH">${cards.join('')}</div>`;
+    } else if (m && m.available !== false) {
       const has = c && c.model;
       ai = aiFits() || has
         ? `<label class="s-opt s-ai"><input type="checkbox" id="aiBox"${choice.ai || has ? ' checked' : ''}${has ? ' disabled' : ''}>
             <span class="s-opt-in"><span class="s-opt-h"><b${i18n('setup.localAi')}>Local AI</b>${has ? `<span class="s-badge here"${i18n('setup.installed')}>Installed</span>` : (S.recommend || {}).ai && !c ? `<span class="s-badge rec"${i18n('setup.suggested')}>Suggested</span>` : `<span class="s-badge"${i18n('setup.optional')}>Optional</span>`}</span>
             <small${i18n('setup.localAiAbout')}>Answers questions from the library, in plain words. Works offline.</small>
-            <span class="s-sizes">${has ? `<span${i18n('setup.onThisComputer')}>On this computer</span>` : foundFor('model') ? `<span${i18n('setup.alreadyDownloaded')}>Already downloaded</span>` : `<span${i18n('setup.aboutDownload', { size: size(m.size) })}>About ${size(m.size)} download</span>`}</span></span></label>`
+            <span class="s-sizes">${has ? `<span${i18n('setup.onThisComputer')}>On this computer</span>` : foundFor('model', m.id) ? `<span${i18n('setup.alreadyDownloaded')}>Already downloaded</span>` : `<span${i18n('setup.aboutDownload', { size: size(m.size) })}>About ${size(m.size)} download</span>`}</span></span></label>`
         : `<div class="s-opt s-ai off" role="group" aria-label="Local AI" data-i18n-aria-label="setup.localAi"><span class="s-opt-in"><span class="s-opt-h"><b${i18n('setup.localAi')}>Local AI</b><span class="s-badge later"${i18n('setup.notForThisComputer')}>Not for this computer</span></span>
             <small>${esc((S.hardware.ai && S.hardware.ai.why) || 'This computer does not have enough memory for it.')}</small></span></div>`;
     }
     const found = (S.found || []).map((f, i) => f.rejected ? `<div class="s-found off">${ico('file')}<span><b>${esc(f.name || f.path.split(/[\\/]/).pop())}</b><small>${esc(home(f.path))} · doesn’t match the published file, so it is not used</small></span></div>`
-      : f.size_ok === false ? '' : `<div class="s-found">${ico(f.kind === 'library' ? 'folder' : 'file')}<span><b${f.kind === 'library' ? i18n('setup.foundLibrary') : f.kind === 'model' ? i18n('setup.foundAi') : packById(f.id) ? i18n('setup.libraryOf', { library: packById(f.id).title }) : ''}>${esc(f.kind === 'library' ? 'A Lastbook library' : f.kind === 'model' ? 'The local AI file' : (packById(f.id) ? packById(f.id).title + ' library' : f.title || f.name))}</b><small>${esc(home(f.path))}${f.size ? ' · ' + size(f.size) : ''}</small></span>
+      : f.size_ok === false ? '' : `<div class="s-found">${ico(f.kind === 'library' ? 'folder' : 'file')}<span><b${f.kind === 'library' ? i18n('setup.foundLibrary') : f.kind === 'model' && allM.length <= 1 ? i18n('setup.foundAi') : packById(f.id) ? i18n('setup.libraryOf', { library: packById(f.id).title }) : ''}>${esc(f.kind === 'library' ? 'A Lastbook library' : f.kind === 'model' ? (allM.length > 1 && modelById(f.id) ? modelById(f.id).title + ' AI file' : 'The local AI file') : (packById(f.id) ? packById(f.id).title + ' library' : f.title || f.name))}</b><small>${esc(home(f.path))}${f.size ? ' · ' + size(f.size) : ''}</small></span>
         <button class="btn plain" data-use="${i}"${i18n('setup.useFound')}>Use the file you already have</button></div>`).join('');
 
     main.innerHTML = `${c ? `<button class="s-link" id="toManage">${ico('back')}<span data-i18n="setup.settingsTitle">Library and local AI</span></button>` : ''}
@@ -308,7 +369,7 @@
       <section id="mapBox" class="s-map-panel" aria-label="Your local map" data-i18n-aria-label="setup.mapTitle"></section>
       <h2 id="packH" data-i18n="nav.library">Library</h2>
       <div class="s-opts" role="radiogroup" aria-labelledby="packH">${packCards}</div>
-      ${ai ? `<h2${i18n('setup.localAi')}>Local AI</h2>${ai}` : ''}
+      ${ai ? `<h2 id="aiH"${i18n('setup.localAi')}>Local AI</h2>${ai}` : ''}
       ${c ? '' : '<div id="srvSlot"></div>'}
       <section class="s-sum" id="sum" aria-live="polite"></section>
       ${c ? '' : updatesBox()}
@@ -320,7 +381,10 @@
       ${c ? '' : '<p class="s-hint" id="zipHint" data-i18n="setup.zipHint">A library zip is installed as it is, on its own. The local AI, a map and address search can be added after, from Library and local AI.</p>'}
       <p class="s-note" id="haveNote" hidden></p>`;
     main.querySelectorAll('input[name=pack]').forEach(r => r.onchange = () => { setPack(r.value); shortfall = null; mapSection(); summary() });
-    const box = $('#aiBox'); if (box && !box.disabled) box.onchange = () => { choice.ai = box.checked; shortfall = null; summary() };
+    main.querySelectorAll('input[name=aiModel]').forEach(r => r.onchange = () => {
+      choice.ai = !!r.value; choice.model = r.value || null; shortfall = null; summary();
+    });
+    const box = $('#aiBox'); if (box && !box.disabled) box.onchange = () => { choice.ai = box.checked; choice.model = box.checked ? (bestFittingModel() || (m && m.id)) : null; shortfall = null; summary() };
     main.querySelectorAll('[data-use]').forEach(b => b.onclick = () => useFile((S.found || [])[+b.dataset.use].path, b));
     $('#start').onclick = start;
     if ($('#toManage')) $('#toManage').onclick = () => go('manage');
@@ -381,8 +445,10 @@
       : `<p class="s-nothing"${i18n(c ? 'setup.haveNow' : 'setup.pickLibrary')}>${c ? 'This is what you have now.' : 'Pick a library.'}</p>${c ? '' : folderRow()}`;
     const b = $('#start');
     b.disabled = !need || !!short || mapMissing();
-    const newPack = c && packNeedsInstall(packById(choice.pack)), newAi = c && choice.ai && !c.model, newMap = c && mapAdds(), newAddresses = c && addressAdds();
-    const parts = [newPack && packById(choice.pack).title, newAi && 'the local AI', newMap && `the ${newMap.title} map`, newAddresses && !newMap && 'offline address search'].filter(Boolean);
+    const chosenM = selectedModel();
+    const newPack = c && packNeedsInstall(packById(choice.pack)), newAi = c && chosenM && !installedModels().includes(chosenM.id) && modelFits(chosenM.id), newMap = c && mapAdds(), newAddresses = c && addressAdds();
+    const aiLabel = newAi ? (allModels().length > 1 ? chosenM.title : 'the local AI') : null;
+    const parts = [newPack && packById(choice.pack).title, aiLabel, newMap && `the ${newMap.title} map`, newAddresses && !newMap && 'offline address search'].filter(Boolean);
     b.textContent = mapMissing() ? 'Choose your state to continue' : !c ? 'Download and install' : parts.length ? 'Get ' + parts.join(parts.length > 2 ? ', ' : ' and ').replace(/, ([^,]*)$/, ' and $1') : 'Nothing to add';
     let key = mapMissing() ? 'setup.chooseRegionFirst' : !c ? 'setup.install' : parts.length ? null : 'setup.nothingToAdd';   // "Get …" names the parts, and stays English
     if (newPack && choice.pack === c.pack && !mapMissing()) { b.textContent = 'Download and install update'; key = 'setup.installUpdate' }
@@ -426,7 +492,7 @@
       if (r && r.noted) {   // a model, map or address file kept for the start that follows; only the model is the AI's tick
         S = await call('state').catch(() => S);
         const kind = r.kind || 'model';
-        if (kind === 'model') choice.ai = true;
+        if (kind === 'model') { choice.ai = true; if (r.model) choice.model = r.model }
         chooseView(); const n = $('#haveNote'); n.hidden = false;
         const what = kind === 'model' ? 'local AI' : kind === 'map' ? 'map' : 'address search';   // the noted file is for the start button, not for a library zip
         const by = !mapMissing() && $('#start').textContent ? `“${$('#start').textContent}”` : `${cur() ? 'the button above' : '“Download and install”'}, once your state is chosen`;
@@ -442,7 +508,11 @@
   async function start() {
     if (mapMissing()) { $('#mapSel')?.focus(); return }
     const b = $('#start'); b.disabled = true;
-    const r = await call('start', { pack: packNeedsInstall(packById(choice.pack)) ? choice.pack : null, ai: !!choice.ai && aiFits() && !(cur() || {}).model, map: mapAdds() ? choice.map : null, address_id: addressById(selectedState())?.available !== false && addressById(selectedState()) ? selectedState() : null, folder }).catch(e => ({ error: e.message }));
+    const chosenM = selectedModel();
+    const wantModel = chosenM && modelFits(chosenM.id) && !installedModels().includes(chosenM.id) ? chosenM.id : null;
+    const body = { pack: packNeedsInstall(packById(choice.pack)) ? choice.pack : null, ai: !!wantModel, map: mapAdds() ? choice.map : null, address_id: addressById(selectedState())?.available !== false && addressById(selectedState()) ? selectedState() : null, folder };
+    if (wantModel && allModels().length > 1) body.model = wantModel;
+    const r = await call('start', body).catch(e => ({ error: e.message }));
     if (r && r.need_bytes) { shortfall = r; summary(); return }
     if (!r || r.error) { b.disabled = false; const n = $('#haveNote'); n.hidden = false; n.textContent = (r && r.error) || 'Setup could not start.'; return }
     S.job = r; go('job'); poll();
@@ -540,8 +610,38 @@
     }, CLOUD_POLL_MS);
   }
 
+  function manageAiRows(c) {
+    const avail = models(), multi = allModels().length > 1;
+    if (!avail.length) return '';
+    const instIds = installedModels(), inst = instIds.map(modelById).filter(Boolean);
+    const otherFitting = avail.filter(x => !instIds.includes(x.id) && modelFits(x.id));
+    if (!multi) {
+      const m = avail[0];
+      return `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b><small${c.model ? i18n('setup.aiHere', { size: size(m.size) }) : aiFits() ? i18n('setup.aiNotInstalled', { size: size(m.size) }) : ''}>${c.model ? 'On this computer · ' + size(m.size) : aiFits() ? 'Not installed · about ' + size(m.size) : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
+        ${c.model ? (!CAN.removeAi ? '' : confirmRemove ? `<span class="s-confirm"><button class="btn danger" id="rmYes"${i18n('setup.remove')}>Remove</button><button class="btn plain" id="rmNo"${i18n('setup.keep')}>Keep</button></span>` : `<button class="btn plain" id="rmAi"${i18n('setup.remove')}>Remove</button>`) : aiFits() ? `<button class="btn" id="addAi"${i18n('setup.add')}>Add</button>` : ''}</div>`;
+    }
+    if (!inst.length) {
+      const best = modelById(bestFittingModel()) || avail[0];
+      return `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b><small>${aiFits() ? `Suggested for this computer: ${esc(best.title)} · about ${size(best.size)}` : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
+        ${aiFits() ? `<button class="btn" id="addAi">Choose model…</button>` : ''}</div>`;
+    }
+    const rows = inst.map(im => {
+      const active = im.id === c.model, fits = modelFits(im.id), askRm = confirmRemove === im.id;
+      const sub = `${active ? 'Active on this computer' : 'Installed on this computer'} · ${size(im.size)}${!fits ? ' · Too large for this computer’s memory' : ''}`;
+      return `<div class="s-row">${ico('ai', 's-ri')}<span><b>Local AI · ${esc(im.title)}</b><small>${sub}</small></span>
+        <span class="s-confirm">${active ? '<span class="s-badge here">Active</span>' : fits ? `<button class="btn" data-use-ai="${esc(im.id)}">Use</button>` : ''}
+        ${!CAN.removeAi ? '' : askRm ? `<button class="btn danger" data-rm-yes="${esc(im.id)}"${i18n('setup.remove')}>Remove</button><button class="btn plain" data-rm-no="${esc(im.id)}"${i18n('setup.keep')}>Keep</button>` : `<button class="btn plain"${inst.length === 1 ? ' id="rmAi"' : ''} data-rm-ai="${esc(im.id)}"${i18n('setup.remove')}>Remove</button>`}</span></div>`;
+    });
+    if (otherFitting.length) {
+      const list = otherFitting.map(x => `${esc(x.title)} (${size(x.size)})`).join(' · ');
+      rows.push(`<div class="s-row">${ico('ai', 's-ri')}<span><b>Other local AI models</b><small>${list} also ${otherFitting.length === 1 ? 'fits' : 'fit'} this computer.</small></span>
+        <button class="btn plain" id="addAi">Add model…</button></div>`);
+    }
+    return rows.join('');
+  }
+
   function manageView() {
-    const c = cur(), p = packById(c.pack), m = model();
+    const c = cur(), p = packById(c.pack);
     const libraryUpdate = p && p.available !== false && packNeedsInstall(p);
     const o = [].concat(c.old || [])[0], old = o ? (typeof o === 'string' ? { path: o } : o) : null;   // the engine lists the paths it moved aside
     const larger = packs().filter(x => (x.installed_bytes || 0) > ((p && p.installed_bytes) || 0));
@@ -550,8 +650,7 @@
       <div class="s-have">
         <div class="s-row">${ico('book', 's-ri')}<span><b${i18n('setup.libraryOf', { library: p ? p.title : c.pack || 'Library' })}>${esc(p ? p.title : c.pack || 'Library')} library</b><small>${libraryUpdate ? `<span${i18n('setup.updatedEdition')}>Updated edition available</span> · ` : p ? size(p.installed_bytes) + ' · ' : ''}${esc(home(c.folder))}</small></span>
           ${libraryUpdate ? `<button class="btn" id="libraryUpdate"${i18n('setup.updateLibrary', { library: p.title })}>Update ${esc(p.title)}</button>` : bigger.length ? `<button class="btn" id="upgrade">${ico('up')}<span${i18n('setup.getLibrary', { library: bigger[0].title })}>Get ${esc(bigger[0].title)}</span></button>` : later ? `<span class="s-badge later"${i18n('setup.comesLater', { library: later.title })}>${esc(later.title)} comes later</span>` : `<span class="s-badge here"${i18n('setup.largest')}>The largest</span>`}</div>
-        ${m && m.available !== false ? `<div class="s-row">${ico('ai', 's-ri')}<span><b${i18n('setup.localAi')}>Local AI</b><small${c.model ? i18n('setup.aiHere', { size: size(m.size) }) : aiFits() ? i18n('setup.aiNotInstalled', { size: size(m.size) }) : ''}>${c.model ? 'On this computer · ' + size(m.size) : aiFits() ? 'Not installed · about ' + size(m.size) : esc((S.hardware.ai && S.hardware.ai.why) || 'Not for this computer.')}</small></span>
-          ${c.model ? (!CAN.removeAi ? '' : confirmRemove ? `<span class="s-confirm"><button class="btn danger" id="rmYes"${i18n('setup.remove')}>Remove</button><button class="btn plain" id="rmNo"${i18n('setup.keep')}>Keep</button></span>` : `<button class="btn plain" id="rmAi"${i18n('setup.remove')}>Remove</button>`) : aiFits() ? `<button class="btn" id="addAi"${i18n('setup.add')}>Add</button>` : ''}</div>` : ''}
+        ${manageAiRows(c)}
         ${maps().length ? (() => { const mNow = c.map && c.map !== 'base' ? c.map : packMap(c.pack);
           return `<div class="s-row">${ico('map', 's-ri')}<span><b${mNow ? i18n('setup.detailedMapOf', { map: mapName(mNow) }) : i18n('setup.detailedMap')}>${mNow ? 'Detailed map: ' + esc(mapName(mNow)) : 'Detailed map'}</b><small${i18n(mNow ? (mNow === 'us' ? 'setup.mapEverywhere' : 'setup.mapLocal') : 'setup.mapNone')}>${mNow ? (mNow === 'us' ? 'Local streets and terrain everywhere' : 'Local streets, buildings and terrain') : 'None yet. Add one for your state.'}</small></span>
           <button class="btn plain" id="mapCh"${i18n((c.address_indexes || []).length ? 'setup.chooseRegionButton' : 'setup.addAddresses')}>${(c.address_indexes || []).length ? 'Choose state' : 'Add address search'}</button></div>` })() : ''}
@@ -569,13 +668,37 @@
     wireUpdates();
     cloudPoll(c);
     $('#otherLib').onclick = () => haveLibrary(false, $('#otherLib'), { library: true });   // only another LastbookData, on a USB stick or another drive (#266)
-    if ($('#libraryUpdate')) $('#libraryUpdate').onclick = () => { setPack(c.pack); choice.ai = !!c.model; go('choose') };
-    if ($('#upgrade')) $('#upgrade').onclick = () => { setPack(bigger[0].id); choice.ai = !!c.model; go('choose') };
-    if ($('#mapCh')) $('#mapCh').onclick = () => { choice.pack = c.pack; choice.ai = !!c.model; choice.map = null; go('choose'); const m = $('#mapSel'); if (m) m.focus() };
-    if ($('#addAi')) $('#addAi').onclick = () => { setPack(c.pack); choice.ai = true; go('choose') };
-    if ($('#rmAi')) $('#rmAi').onclick = () => { confirmRemove = true; manageView(); $('#rmNo').focus() };
+    if ($('#libraryUpdate')) $('#libraryUpdate').onclick = () => { setPack(c.pack); choice.ai = !!c.model; choice.model = c.model || bestFittingModel(); go('choose') };
+    if ($('#upgrade')) $('#upgrade').onclick = () => { setPack(bigger[0].id); choice.ai = !!c.model; choice.model = c.model || bestFittingModel(); go('choose') };
+    if ($('#mapCh')) $('#mapCh').onclick = () => { choice.pack = c.pack; choice.ai = !!c.model; choice.model = c.model || bestFittingModel(); choice.map = null; go('choose'); const m = $('#mapSel'); if (m) m.focus() };
+    if ($('#addAi')) $('#addAi').onclick = () => {
+      setPack(c.pack); choice.ai = true;
+      const instIds = installedModels(), avail = models().filter(x => !instIds.includes(x.id) && modelFits(x.id));
+      choice.model = avail.length ? avail.slice().sort((a, b) => (b.memory_bytes || b.size || 0) - (a.memory_bytes || a.size || 0))[0].id : bestFittingModel();
+      go('choose');
+    };
+    if ($('#rmAi') && allModels().length <= 1) $('#rmAi').onclick = () => { confirmRemove = true; manageView(); $('#rmNo').focus() };
     if ($('#rmNo')) $('#rmNo').onclick = () => { confirmRemove = false; manageView(); $('#rmAi').focus() };
     if ($('#rmYes')) $('#rmYes').onclick = () => act('remove-ai', 'The local AI was removed.');   // the engine stops the AI first
+    main.querySelectorAll('[data-use-ai]').forEach(b => b.onclick = () => {
+      const mid = b.dataset.useAi, m = modelById(mid);
+      b.disabled = true;
+      act('select-ai', `Chat now answers with ${(m && m.title) || mid}.`, { model: mid });
+    });
+    main.querySelectorAll('[data-rm-ai]').forEach(b => b.onclick = () => {
+      const mid = b.dataset.rmAi;
+      confirmRemove = mid; manageView();
+      const no = main.querySelector(`[data-rm-no="${CSS.escape(mid)}"]`); if (no) no.focus();
+    });
+    main.querySelectorAll('[data-rm-no]').forEach(b => b.onclick = () => {
+      const mid = b.dataset.rmNo;
+      confirmRemove = false; manageView();
+      const back = main.querySelector(`[data-rm-ai="${CSS.escape(mid)}"]`); if (back) back.focus();
+    });
+    main.querySelectorAll('[data-rm-yes]').forEach(b => b.onclick = () => {
+      const mid = b.dataset.rmYes, m = modelById(mid);
+      act('remove-ai', `${(m && m.title) || 'The local AI'} was removed.`, { model: mid });
+    });
     if ($('#rmOld')) $('#rmOld').onclick = () => { confirmOld = true; manageView(); $('#oldNo').focus() };
     if ($('#oldNo')) $('#oldNo').onclick = () => { confirmOld = false; manageView(); $('#rmOld').focus() };
     if ($('#oldYes')) $('#oldYes').onclick = () => act('delete-old', 'The old library is being deleted.', { path: old.path });
@@ -706,7 +829,7 @@
       <ol class="s-steps" aria-label="Steps">${steps.map((s, i) => `<li class="${i < at ? 'done' : i === at && it.state !== 'failed' ? 'now' : i === at ? 'stop' : ''}">${s[1]}</li>`).join('')}</ol>
     </div>`;
   }
-  const itemTitle = it => it.kind === 'model' ? 'Local AI' : it.kind === 'map' ? `${(mapById(it.id) || it).title || it.id} map` : it.kind === 'addresses' ? it.title : it.id === 'library' || it.id === 'repair' || /library/i.test(it.title) ? it.title : it.title + ' library';
+  const itemTitle = it => it.kind === 'model' ? (allModels().length > 1 && it.title ? `Local AI (${it.title})` : 'Local AI') : it.kind === 'map' ? `${(mapById(it.id) || it).title || it.id} map` : it.kind === 'addresses' ? it.title : it.id === 'library' || it.id === 'repair' || /library/i.test(it.title) ? it.title : it.title + ' library';
   /* an item that needs nothing from the internet: the person's own file, or one stopped after its download was complete.
      source and paused_from come from the engine (docs/SETUP-API.md); without them, a complete download still counts */
   const noDownload = it => it.source === 'found' || (!!it.paused_from && it.paused_from !== 'downloading') || (it.bytes_total > 0 && it.bytes_done >= it.bytes_total);
@@ -914,7 +1037,10 @@
   addEventListener('keydown', e => {
     if (e.key !== 'Escape' || languageHasFocus()) return;
     if (confirmCancel) { confirmCancel = false; jobView(S.job); const b = main.querySelector('[data-act="cancel"]'); if (b) b.focus() }
-    else if (confirmRemove || confirmOld) { const f = confirmRemove ? '#rmAi' : '#rmOld'; confirmRemove = confirmOld = false; manageView(); $(f).focus() }
+    else if (confirmRemove || confirmOld) {
+      const f = confirmRemove ? (typeof confirmRemove === 'string' ? `[data-rm-ai="${CSS.escape(confirmRemove)}"]` : '#rmAi') : '#rmOld';
+      confirmRemove = confirmOld = false; manageView(); const el = main.querySelector(f); if (el) el.focus();
+    }
   });
   /* the window comes back to the front: the job may have moved on, or a restart paused it */
   addEventListener('focus', () => { if (view === 'job') call('job').then(j => { if (!j || view !== 'job' || cancelling) return; S.job = j; if (wasStopping(j)) { cancelled(); return } jobView(j); poll() }).catch(() => { }) });

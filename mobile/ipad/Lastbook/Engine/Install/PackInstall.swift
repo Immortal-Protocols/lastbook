@@ -94,10 +94,11 @@ enum PackInstall {
         }
         let addr = old.appendingPathComponent("derived/geo/addresses")
         for n in (try? fm.contentsOfDirectory(atPath: addr.path)) ?? [] {
-            let ok = n.count == 9 || n.count == 7   // XX.sqlite / XX.json
-            let st = n.prefix(2)
-            guard ok, st.unicodeScalars.allSatisfy({ CharacterSet.uppercaseLetters.contains($0) && $0.isASCII }),
-                  [".sqlite", ".json"].contains(String(n.dropFirst(2))) else { continue }
+            let stem: String
+            if n.hasSuffix(".sqlite") { stem = String(n.dropLast(7)) }
+            else if n.hasSuffix(".json") { stem = String(n.dropLast(5)) }
+            else { continue }
+            guard InstallCatalog.isAddressIndexID(stem) else { continue }
             let s = addr.appendingPathComponent(n), d = new.appendingPathComponent("derived/geo/addresses/\(n)")
             if ZipInstall.isFile(s) && !fm.fileExists(atPath: d.path) { try? ZipInstall.move(s, d) }
         }

@@ -175,10 +175,27 @@ for e in [med, all].compactMap({ $0 }) {
     print("      \(e.title) fits on an otherwise empty iPad of: \(fits.isEmpty ? "none" : fits.map { "\($0) GB" }.joined(separator: ", "))")
 }
 
+func makeAddressZip(_ id: String, payload: String, withTopFolder: Bool = false) throws -> URL {
+    let src = here.appendingPathComponent("addrzip-\(id)-src")
+    try? fm.removeItem(at: src)
+    let rel = withTopFolder ? "LastbookData/derived/geo/addresses/\(id).sqlite" : "derived/geo/addresses/\(id).sqlite"
+    try write(src.appendingPathComponent(rel), payload)
+    let zip = here.appendingPathComponent("Lastbook-Addresses-\(id)-fixture.zip")
+    try? fm.removeItem(at: zip)
+    let pr = Process(); pr.executableURL = URL(fileURLWithPath: "/usr/bin/zip"); pr.currentDirectoryURL = src
+    pr.arguments = ["-qr", zip.path, withTopFolder ? "LastbookData" : "derived"]; try pr.run(); pr.waitUntilExit()
+    guard pr.terminationStatus == 0 else { throw InstallError.damaged("zip failed for \(id)") }
+    return zip
+}
+
 print("== Upgrading Small (with a TX state map, addresses, H.264 copies) to a tiny fake Medium zip")
 do {
     let small = try library("upgrade", pack: "small", map: "base", stateMap: "TX", revision: "2026-11-13-small-v2")
     try addAddresses(small, "TX")
+    let berlinPayload = "DE-BE regional address index fixture"
+    let berlinReceipt = ["Lastbook-Addresses-DE-BE.zip": String(repeating: "d", count: 64)]
+    let berlinZip = try makeAddressZip("DE-BE", payload: berlinPayload)
+    try AddressInstall.install(zip: berlinZip, root: small, id: "DE-BE", installedBytes: Int64(berlinPayload.utf8.count), receipt: berlinReceipt)
     try write(small.appendingPathComponent("derived/video-compat/h264-v1/manifest.json"), "{\"version\": \"h264-v1\", \"items\": {}}")
     let src = here.appendingPathComponent("zip-src")
     let fake = try library("zip-src-tmp", pack: "medium", map: "CA")
@@ -191,15 +208,163 @@ do {
     let s = try PackInstall.stage(zip: zip, target: small, entry: med, includeVideoCopies: true)
     check("fake Medium zip stages (pack.json shape, catalog entry with no revision)", s.pack == "medium", "\(s.pack)")
     let out = try PackInstall.activate(s, settings: settings)
-    if case .switched = out { check("switched to Medium", true) } else { check("switched to Medium", false, "\(out)") }
+    var oldLib: URL? = nil
+    if case .switched(let o) = out { oldLib = o; check("switched to Medium", true) } else { check("switched to Medium", false, "\(out)") }
     check("after upgrade: map is Medium's CA (desktop also copies a state map only on a same-pack refresh)", MapInstall.mapName(small) == "CA",
           MapInstall.mapName(small))
     check("after upgrade: TX addresses carried over", AddressInstall.installed(root: small).contains("TX"), "\(AddressInstall.installed(root: small))")
+    let upgradedAddrs = ((try? fm.contentsOfDirectory(atPath: small.appendingPathComponent("derived/geo/addresses").path)) ?? []).sorted()
+    let upgradedBerlin = try? String(contentsOf: small.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), encoding: .utf8)
+    let upgradedBerlinReceipt = ZipInstall.readJSON(small.appendingPathComponent("derived/geo/addresses/DE-BE.json"))?["files"] as? [String: String]
+    let oldLeftovers = oldLib.map { ((try? fm.contentsOfDirectory(atPath: $0.appendingPathComponent("derived/geo/addresses").path)) ?? []).sorted() } ?? ["missing"]
+    check("after upgrade: DE-BE regional addresses carried over with TX",
+          upgradedAddrs == ["DE-BE.json", "DE-BE.sqlite", "TX.json", "TX.sqlite"]
+              && AddressInstall.present(root: small) == ["DE-BE", "TX"]
+              && upgradedBerlin == berlinPayload && upgradedBerlinReceipt == berlinReceipt && oldLeftovers.isEmpty,
+          "new=\(upgradedAddrs) present=\(AddressInstall.present(root: small)) old=\(oldLeftovers)")
     check("after upgrade: H.264 copies folder carried over (Small's 21 copies match Medium's paths)",
           fm.fileExists(atPath: small.appendingPathComponent("derived/video-compat/h264-v1/manifest.json").path))
     let p = InstallPlan.make(state: "TX", wantAI: false, env: env(small))
     check("after upgrade with state TX: the plan fetches the TX map again", item(p, .map)?.status == .toDownload, "\(String(describing: item(p, .map)?.status))")
     PackInstall.cleanupAfterOpen(target: small, settings: settings)
+}
+
+print("== Regional address-index IDs (#486 parity)")
+do {
+    let dummySHA = String(repeating: "a", count: 64)
+    func manifestJSON(addrIDs: [String], mapID: String = "CA") throws -> Data {
+        let addrEntries: [[String: Any]] = addrIDs.enumerated().map { i, id in
+            [
+                "id": id, "title": id, "available": true, "installed_bytes": 200,
+                "files": [["name": "Lastbook-Addresses-fixture-\(i).zip",
+                           "url": "https://downloads.lastbook.org/addresses/Lastbook-Addresses-fixture-\(i).zip",
+                           "size": 100, "sha256": dummySHA]],
+            ]
+        }
+        let mapEntry: [String: Any] = [
+            "id": mapID, "title": mapID, "available": true, "installed_bytes": 200,
+            "files": [["name": "Lastbook-Map-fixture.zip",
+                       "url": "https://downloads.lastbook.org/maps/Lastbook-Map-fixture.zip",
+                       "size": 100, "sha256": dummySHA]],
+        ]
+        return try JSONSerialization.data(withJSONObject: [
+            "version": 1, "packs": [], "maps": [mapEntry], "address_indexes": addrEntries, "models": [],
+        ])
+    }
+
+    let accepted = ["CA", "DE-BE", "NL-FL", "PT-20", "PT-20w", "ES-CT", "CA-ON", "GB-LON", "TR-34", "FR-2A",
+                    "DE-" + String(repeating: "x", count: 48)]
+    let acceptedFailures = accepted.filter { id in
+        guard InstallCatalog.isAddressIndexID(id),
+              let parsed = try? InstallCatalog.parse(manifestJSON(addrIDs: [id])) else { return true }
+        return parsed.filter { $0.kind == .addresses }.map(\.id) != [id]
+    }
+    check("InstallCatalog.parse accepts valid US and regional address-index IDs (\(accepted.count) cases)",
+          acceptedFailures.isEmpty, "rejected unexpectedly: \(acceptedFailures)")
+
+    let refused = ["de-be", "De-BE", "D", "DEU", "DEU-BE", "DE-", "DE-BE-", "DE-B-E", "DE_BE", "DE BE",
+                   "DE-BE.x", "DE-BE/x", "../DE-BE", "DE-BE\n", "DE-" + String(repeating: "x", count: 49), "ÄÖ"]
+    let refusedFailures = refused.filter { id in
+        InstallCatalog.isAddressIndexID(id) || ((try? InstallCatalog.parse(manifestJSON(addrIDs: [id]))) != nil)
+    }
+    check("InstallCatalog.parse rejects invalid address-index IDs (\(refused.count) cases)",
+          refusedFailures.isEmpty, "accepted unexpectedly: \(refusedFailures)")
+
+    let euAtParsed = try InstallCatalog.parse(manifestJSON(addrIDs: ["CA"], mapID: "eu-at"))
+    check("InstallCatalog.parse still accepts eu-at as a map ID",
+          euAtParsed?.contains { $0.kind == .map && $0.id == "eu-at" } == true, "\(String(describing: euAtParsed))")
+
+    check("InstallCatalog.parse rejects case-only duplicate address-index IDs (PT-20w + PT-20W)",
+          try InstallCatalog.parse(manifestJSON(addrIDs: ["PT-20w", "PT-20W"])) == nil)
+    check("InstallCatalog.parse rejects exact duplicate address-index IDs (CA + CA)",
+          try InstallCatalog.parse(manifestJSON(addrIDs: ["CA", "CA"])) == nil)
+
+    // Real bundled InstallCatalogData.json + regional entries appended
+    let baseline = InstallCatalog.parse(Data(InstallCatalogData.json.utf8)) ?? []
+    var bundledObj = try JSONSerialization.jsonObject(with: Data(InstallCatalogData.json.utf8)) as! [String: Any]
+    var bundledAddrs = bundledObj["address_indexes"] as! [[String: Any]]
+    for (id, title) in [("DE-BE", "Berlin"), ("NL-FL", "Flevoland"), ("PT-20w", "Azores")] {
+        bundledAddrs.append([
+            "id": id, "title": title, "available": true, "installed_bytes": 1024,
+            "files": [["name": "Lastbook-Addresses-\(id).zip",
+                       "url": "https://downloads.lastbook.org/addresses/2026-12-01.0/Lastbook-Addresses-\(id).zip",
+                       "size": 512, "sha256": dummySHA]],
+        ])
+    }
+    bundledObj["address_indexes"] = bundledAddrs
+    let extended = InstallCatalog.parse(try JSONSerialization.data(withJSONObject: bundledObj))
+    let basePacks = baseline.filter { $0.kind == .pack }, extPacks = extended?.filter { $0.kind == .pack } ?? []
+    let baseMaps = baseline.filter { $0.kind == .map }, extMaps = extended?.filter { $0.kind == .map } ?? []
+    let baseModels = baseline.filter { $0.kind == .model }, extModels = extended?.filter { $0.kind == .model } ?? []
+    let baseAddrCount = baseline.filter { $0.kind == .addresses }.count
+    let extAddrIDs = extended?.filter { $0.kind == .addresses }.map(\.id) ?? []
+    check("InstallCatalog.parse parses bundled InstallCatalogData.json with DE-BE, NL-FL, PT-20w appended",
+          extended != nil && extPacks == basePacks && extMaps == baseMaps && extModels == baseModels
+              && extAddrIDs.count == baseAddrCount + 3
+              && ["DE-BE", "NL-FL", "PT-20w"].allSatisfy { extAddrIDs.contains($0) },
+          "packs \(extPacks.count)/\(basePacks.count), maps \(extMaps.count)/\(baseMaps.count), models \(extModels.count)/\(baseModels.count), addrs \(extAddrIDs.count)/\(baseAddrCount + 3)")
+
+    // AddressInstall.install for DE-BE and PT-20w + refusal of invalid IDs
+    let addrRoot = try library("addr-regional", pack: "small", map: "base")
+    let dePayload = "DE-BE fixture sqlite bytes"
+    let ptPayload = "PT-20w fixture sqlite bytes"
+    let deZip = try makeAddressZip("DE-BE", payload: dePayload, withTopFolder: false)
+    let ptZip = try makeAddressZip("PT-20w", payload: ptPayload, withTopFolder: true)
+    let deKind = try Installer.kind(of: ZipReader(url: deZip))
+    let ptKind = try Installer.kind(of: ZipReader(url: ptZip))
+    check("Installer.kind(of:) recognises DE-BE and PT-20w with exact spelling",
+          deKind?.0 == .addresses && deKind?.1 == "DE-BE" && ptKind?.0 == .addresses && ptKind?.1 == "PT-20w",
+          "de=\(String(describing: deKind)), pt=\(String(describing: ptKind))")
+
+    let deRec = ["Lastbook-Addresses-DE-BE.zip": String(repeating: "b", count: 64)]
+    let ptRec = ["Lastbook-Addresses-PT-20w.zip": String(repeating: "c", count: 64)]
+    try AddressInstall.install(zip: deZip, root: addrRoot, id: "DE-BE", installedBytes: Int64(dePayload.utf8.count), receipt: deRec)
+    try AddressInstall.install(zip: ptZip, root: addrRoot, id: "PT-20w", installedBytes: Int64(ptPayload.utf8.count), receipt: ptRec)
+    let installedNames = ((try? fm.contentsOfDirectory(atPath: addrRoot.appendingPathComponent("derived/geo/addresses").path)) ?? []).sorted()
+    let gotDE = try? String(contentsOf: addrRoot.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), encoding: .utf8)
+    let gotPT = try? String(contentsOf: addrRoot.appendingPathComponent("derived/geo/addresses/PT-20w.sqlite"), encoding: .utf8)
+    let gotDERec = ZipInstall.readJSON(addrRoot.appendingPathComponent("derived/geo/addresses/DE-BE.json"))?["files"] as? [String: String]
+    let gotPTRec = ZipInstall.readJSON(addrRoot.appendingPathComponent("derived/geo/addresses/PT-20w.json"))?["files"] as? [String: String]
+    check("AddressInstall.install writes DE-BE and PT-20w under their exact filenames and receipts",
+          installedNames == ["DE-BE.json", "DE-BE.sqlite", "PT-20w.json", "PT-20w.sqlite"]
+              && AddressInstall.present(root: addrRoot) == ["DE-BE", "PT-20w"]
+              && gotDE == dePayload && gotPT == ptPayload && gotDERec == deRec && gotPTRec == ptRec,
+          "files=\(installedNames) present=\(AddressInstall.present(root: addrRoot))")
+
+    var invalidRefusedOK = true
+    var invalidDetail = ""
+    for bad in ["de-be", "DEU", "../DE-BE"] {
+        do {
+            _ = try AddressInstall.install(zip: deZip, root: addrRoot, id: bad, installedBytes: nil, receipt: nil)
+            invalidRefusedOK = false; invalidDetail += "\(bad): did not throw; "
+        } catch InstallError.refused(let msg) {
+            if !msg.contains("not a valid address-index id") {
+                invalidRefusedOK = false; invalidDetail += "\(bad): wrong message '\(msg)'; "
+            }
+        } catch {
+            invalidRefusedOK = false; invalidDetail += "\(bad): unexpected error \(error); "
+        }
+    }
+    check("AddressInstall.install refuses invalid IDs (de-be, DEU, ../DE-BE)", invalidRefusedOK, invalidDetail)
+
+    // PackInstall.carryOver moves only valid address-index .sqlite/.json files
+    let coOld = here.appendingPathComponent("carryover-old"), coNew = here.appendingPathComponent("carryover-new")
+    try fm.createDirectory(at: coOld.appendingPathComponent("derived/geo/addresses"), withIntermediateDirectories: true)
+    try fm.createDirectory(at: coNew, withIntermediateDirectories: true)
+    let carried = ["CA.sqlite", "CA.json", "DE-BE.sqlite", "DE-BE.json", "PT-20w.sqlite", "TR-34.json"]
+    let left = ["de-nw.sqlite", "DE-BE.sqlite-wal", "DE.BE.sqlite", "DE-.sqlite", "ES-CT.txt", "notes.json", "DEU.sqlite"]
+    for name in carried + left {
+        try write(coOld.appendingPathComponent("derived/geo/addresses/\(name)"), name)
+    }
+    PackInstall.carryOver(coOld, coNew)
+    let movedNames = ((try? fm.contentsOfDirectory(atPath: coNew.appendingPathComponent("derived/geo/addresses").path)) ?? []).sorted()
+    let leftNames = ((try? fm.contentsOfDirectory(atPath: coOld.appendingPathComponent("derived/geo/addresses").path)) ?? []).sorted()
+    let movedContentsOK = carried.allSatisfy {
+        (try? String(contentsOf: coNew.appendingPathComponent("derived/geo/addresses/\($0)"), encoding: .utf8)) == $0
+    }
+    check("PackInstall.carryOver moves valid regional and US address files and leaves others behind",
+          movedNames == carried.sorted() && leftNames == left.sorted() && movedContentsOK,
+          "moved=\(movedNames) left=\(leftNames)")
 }
 
 print("")

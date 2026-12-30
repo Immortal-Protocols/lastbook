@@ -13,8 +13,8 @@ enum AddressInstall {
     @discardableResult
     static func install(zip: URL, root: URL, id: String, installedBytes: Int64?, receipt: [String: String]?,
                         progress: (Int64, Int64) -> Void = { _, _ in }, isCancelled: () -> Bool = { false }) throws -> URL {
-        guard id.count == 2, id == id.uppercased(), id.unicodeScalars.allSatisfy({ CharacterSet.uppercaseLetters.contains($0) }) else {
-            throw InstallError.refused("That is not a state code (\(id)).")
+        guard InstallCatalog.isAddressIndexID(id) else {
+            throw InstallError.refused("That is not a valid address-index id (\(id)).")
         }
         let relative = rel(id)
         let z = try ZipInstall.open(zip, what: "address index")

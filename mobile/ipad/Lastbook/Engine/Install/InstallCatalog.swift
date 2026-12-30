@@ -43,6 +43,21 @@ enum InstallCatalog {
         return s.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0)) }
     }
 
+    /// An address-index id (also its file stem in derived/geo/addresses/): two ASCII uppercase letters, optionally '-'
+    /// followed by 1..48 ASCII letters, digits or underscores (desktop manifest.ADDRESS_INDEX_ID).
+    static func isAddressIndexID(_ s: String) -> Bool {
+        let u = Array(s.utf8)
+        let isUpper: (UInt8) -> Bool = { (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0) }
+        let isSuffix: (UInt8) -> Bool = {
+            (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains($0)
+                || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains($0)
+                || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0)
+                || $0 == UInt8(ascii: "_")
+        }
+        guard u.count == 2 || (u.count >= 4 && u.count <= 51), isUpper(u[0]), isUpper(u[1]) else { return false }
+        return u.count == 2 || (u[2] == UInt8(ascii: "-") && u.dropFirst(3).allSatisfy(isSuffix))
+    }
+
     static func isSHA(_ s: String) -> Bool { s.count == 64 && s.unicodeScalars.allSatisfy { "0123456789abcdef".unicodeScalars.contains($0) } }
 
     static func isAllowedURL(_ s: String) -> Bool {
@@ -69,9 +84,12 @@ enum InstallCatalog {
         }
         var out: [CatalogEntry] = []
         for (key, kind) in [("packs", CatalogEntry.Kind.pack), ("maps", .map), ("address_indexes", .addresses)] {
+            var seenAddrIDs = Set<String>()
             for x in m[key] as? [[String: Any]] ?? [] {
                 guard let id = x["id"] as? String, isName(id), let fs = files(x) else { return nil }
-                if kind == .addresses && !(id.count == 2 && id == id.uppercased()) { return nil }
+                if kind == .addresses {
+                    guard isAddressIndexID(id), seenAddrIDs.insert(id.lowercased()).inserted else { return nil }
+                }
                 let rev = x["revision"] as? String
                 if let rev, !rev.isEmpty, !isName(rev) { return nil }
                 let ib = int(x["installed_bytes"])

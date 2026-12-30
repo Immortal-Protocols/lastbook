@@ -730,6 +730,7 @@
       "TW-YUN"
     ],
     "polygons_in_source": 695,
+    "bbox_scope": "Full NLSC COUNTY_MOI_1090820 administrative envelope (all 695 polygon parts, including 120 distant parts outside Geofabrik's taiwan.geojson extract cut: TW-ILA 100, TW-KHH 16, TW-LIE 4).",
     "bbox": {
       "west": 114.35928247200002,
       "south": 10.371347663000051,
@@ -741,6 +742,13 @@
       "south": 10.22,
       "east": 124.72,
       "north": 26.54
+    },
+    "pilot_coverage_source": "Geofabrik taiwan-261227.osm.pbf (taiwan.geojson outline covers 575 of 695 NLSC parts; see osm_extract.outline_bbox and osm_extract.outside_outline).",
+    "pilot_coverage_bbox": {
+      "west": 118.1036,
+      "south": 20.72799,
+      "east": 122.9312,
+      "north": 26.60305
     },
     "layers": "country_layers",
     "bbox_source": "#/bbox_source"
@@ -818,8 +826,10 @@
     "technical": "https://download.geofabrik.de/technical.html"
   },
   "trial": {
+    "result_status": "scratch trial result (not a shipped pack)",
     "tool": "tools/build_places_region.py",
     "revision": "a6f85ba",
+    "command": "python -B tools/build_places_region.py taiwan-261227.osm.pbf --region Taiwan --out <scratch-dir>",
     "arguments": "--region Taiwan, dedicated output directory, no bbox filter",
     "source": "osm_extract",
     "notes": "Row counts after insert, not distinct physical sites. Memberships count all hits in the 22 padded boxes. Polygon counts use raw lon/lat and include edges, without datum correction. The tool inserts with a unique index on (cls, name, lon, lat) for POIs. Counts include separate representations of the same facility. No road or map pack build.",

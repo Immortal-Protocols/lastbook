@@ -307,9 +307,14 @@ separately. A street fragment alone must never produce a guessed house.
 ## Suggested first pilot build
 
 Start with **`TW` places and help points only**. Make the first builder PR a reproducible build recipe and
-coverage test around the existing regional tool. The experiment already ran with `--region Taiwan`, an isolated
-`--out` and no `--bbox`. Expect about **7.30 MiB** for the two SQLite files from a **324.9 MiB** input.
-This estimate excludes a base map and compression.
+coverage test around the existing regional tool. The scratch trial ran
+`python -B tools/build_places_region.py taiwan-261227.osm.pbf --region Taiwan --out <scratch-dir>` at
+`a6f85ba` (no `--bbox`). Expect about **7.30 MiB** (scratch trial result: 17,859 place rows and 45,061
+help-point rows) for the two SQLite files from a **324.9 MiB** input. In `regions-tw-proposed.json`,
+`country.bbox` records the full 695-part NLSC envelope (`114.36°–124.56° E`, `10.37°–26.39° N`) while
+`country.pilot_coverage_bbox` records the narrower Geofabrik extract coverage (`118.10°–122.93° E`,
+`20.73°–26.60° N`, enclosing 575 of 695 parts and omitting 120 distant parts in `TW-ILA`, `TW-KHH` and
+`TW-LIE`). This estimate excludes a base map and compression.
 
 1. Pin [`taiwan-261227.osm.pbf`](https://download.geofabrik.de/asia/taiwan/taiwan-261227.osm.pbf) (data through 2026-12-27 21:21:36 UTC,
    SHA-256 `1b493035…4ef0c329`), its cut polygon and the NLSC county ZIP by their full digests

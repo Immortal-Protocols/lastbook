@@ -276,9 +276,24 @@ add a polygon check after assembling complete ways and relations, then pass acce
 and area centroids through the existing classifiers. Keep the output in an isolated directory.
 
 I tried that selection in scratch using pyosmium 4.4.0, Shapely 2.2.0 and the repository’s place
-and POI routines. These are stored rows after the builder’s uniqueness checks.
+and POI routines at `a6f85ba`. The numbers below are **scratch trial results** (stored rows after the
+builder’s uniqueness checks across all `build_places_region.py` POI classes, including both nodes and
+area centroids, excluding `emergency=defibrillator`):
 
-| Selection | Place rows | Help rows | `places.sqlite` | `national.sqlite` (POIs only) |
+- **Padded URA rectangle baseline:** repeatable with
+  `python -B tools/build_places_region.py --pbf malaysia-singapore-brunei-261227.osm.pbf --region Singapore --bbox=103.45,1.00,104.24,1.63 --out <scratch-dir>`.
+- **OSM relation `536780` cut (full pilot coverage):** assemble all 17 outer ways into all three closed
+  rings — main ring `(103.5655797, 1.1266175, 104.1305702, 1.4787511)` plus both detached eastern rings
+  `(104.3459327, 1.3166493, 104.5712337, 1.5143183)` and `(104.3881992, 1.2925863, 104.3970232, 1.3014363)` —
+  without pre-clipping to the URA planning box, then filter nodes and area centroids by point-in-polygon
+  using the same classifiers. In `regions-sg-proposed.json`, `country.bbox` records the URA planning-area
+  envelope while `country.pilot_coverage_bbox` records this full three-ring pilot extent.
+- **Note on class counts:** the seven raw tag counts in `help_points_osm_counts` (1,195 nodes total,
+  including 238 `emergency=defibrillator` nodes that the builder ignores) are only a **node-only subset**
+  inside the dissolved URA planning polygons; they do not sum to the `4,678` scratch-trial help-point total,
+  which includes area centroids and all other `build_places_region.py` POI classes across relation `536780`.
+
+| Selection (scratch trial) | Place rows | Help rows (trial) | `places.sqlite` | `national.sqlite` (POIs only) |
 |---|---:|---:|---:|---:|
 | Padded URA rectangle | 1,865 | 6,118 | 417,792 bytes | 647,168 bytes |
 | OSM relation `536780`, all three polygons | 1,235 | 4,678 | 286,720 bytes | 499,712 bytes |
@@ -288,9 +303,16 @@ The difference between cuts is not a count of foreign facilities. A node and an 
 same place. Ang Mo Kio, for instance, appears twice at slightly different coordinates.
 
 Turn the checks that passed into regression tests. The relation excluded the Johor Bahru city node
-(103.7649059, 1.4581986) and a control point on northern Batam (104.02, 1.16) inside Natural Earth’s
-Indonesian polygon. Both points fit the raw URA box. The finder kept Sentosa, Pulau Ubin, Pulau Tekong
-and the named Pedra Branca islet. Searching for 宏茂桥 returned Ang Mo Kio. Review duplicates and
+`254237831` (`103.7649059, 1.4581986`) and the verified northern Batam land node **Batu Merah**
+(`OSM node 1308369225`, `place=suburb`, `104.0132322, 1.1851267`, Batu Ampar, Batam, Indonesia — opened
+live on `api.openstreetmap.org` on 30 December 2026). Both points sit inside the raw URA box and outside
+relation `536780`. Because Geofabrik’s `malaysia-singapore-brunei` extract excludes Batam, the Batam check
+exercises the polygon mask directly and guards global rasters or address datasets (an earlier rough check
+at `(104.02, 1.16)` only used Natural Earth 1:10m’s generalized Indonesian coastline, which is too coarse
+for shoreline verification). For the detached eastern islands, assert all three closed outer rings assemble
+to `[103.5655797, 1.1266175, 104.5712337, 1.5143183]`, keep Sentosa, Pulau Ubin, Pulau Tekong and the named
+Pedra Branca islet (near `104.406° E`, outside the URA planning box), and review any points east of
+`104.0886° E`. Searching for 宏茂桥 returned Ang Mo Kio. Review duplicates and
 offshore results. Keep roads, buildings, terrain, water, crops, address
 search, emergency-register imports, new UI classes, Setup and publication outside this first PR.
 The size and completeness of a full installed map are **not checked**.

@@ -818,6 +818,7 @@
       "SG-05"
     ],
     "polygons_in_source": 51,
+    "bbox_scope": "URA Master Plan 2025 covered planning regions (no sea) — main island and covered offshore planning areas only; omits detached eastern territory such as Pedra Branca.",
     "bbox": {
       "west": 103.60570070513404,
       "south": 1.1586987006322145,
@@ -831,6 +832,19 @@
       "north": 1.63
     },
     "bbox_source": "bbox_source",
+    "pilot_coverage_source": "OpenStreetMap relation 536780 (all 3 closed outer rings, including both detached eastern rings; see bbox_source.cross_checks)",
+    "pilot_coverage_bbox": {
+      "west": 103.5655797,
+      "south": 1.1266175,
+      "east": 104.5712337,
+      "north": 1.5143183
+    },
+    "pilot_coverage_bbox_with_margin": {
+      "west": 103.41,
+      "south": 0.97,
+      "east": 104.73,
+      "north": 1.67
+    },
     "sha256": "532ab664dcb20c277e9800682a8383ca722e295a7819e377af302cbcd11f5c89",
     "layers": "country_layers"
   },
@@ -1128,23 +1142,47 @@
     "scope": "Place finder and help points only. No app, pack or release test.",
     "input": "osm_extract",
     "mask_relation": 536780,
-    "method": "Scratch Python probe using the existing build_places_region classifiers, area centroids, database schema, FTS rebuild and INSERT OR IGNORE. Compare inclusive rectangle with point-in-polygon for nodes and area centroids. Counts include near duplicates.",
+    "method": "Scratch trial result (not a shipped pack) using the existing tools/build_places_region.py classifiers, area centroids, database schema, FTS rebuild and INSERT OR IGNORE at snapshot_code. Compare the inclusive padded URA rectangle with point-in-polygon selection across all 3 closed outer rings of OSM relation 536780 for both nodes and area centroids. Counts include near duplicates and cover all build_places_region.py POI classes (excluding emergency=defibrillator).",
+    "reproduce": {
+      "padded_ura_rectangle_command": "python -B tools/build_places_region.py --pbf malaysia-singapore-brunei-261227.osm.pbf --region Singapore --bbox=103.45,1.00,104.24,1.63 --out <scratch-dir>",
+      "relation_mask_rule": "Assemble all 17 outer ways of OSM relation 536780 from the same pinned PBF into 3 closed rings without pre-clipping to the URA box, then filter candidate place/POI nodes and area centroids by point-in-polygon before passing them to the build_places_region.py classifiers at a6f85ba."
+    },
     "snapshot_code": "a6f85ba650e38e68d003ee96525e3c247a9bf04d",
     "rectangle": {
+      "result_status": "scratch trial result",
       "places": 1865,
       "pois": 6118
     },
     "relation": {
+      "result_status": "scratch trial result",
       "places": 1235,
       "pois": 4678,
+      "pois_scope": "All build_places_region.py POI classes (nodes and area centroids) inside OSM relation 536780; not limited to the raw node-only subset in help_points_osm_counts.",
       "places_bytes": 286720,
       "poi_database_bytes": 499712,
       "integrity_check": "ok"
     },
+    "eastern_detached_check": {
+      "rings": [
+        {
+          "name": "Main Singapore ring",
+          "bbox": [103.5655797, 1.1266175, 104.1305702, 1.4787511]
+        },
+        {
+          "name": "Detached eastern ring 1 (Pedra Branca area)",
+          "bbox": [104.3459327, 1.3166493, 104.5712337, 1.5143183]
+        },
+        {
+          "name": "Detached eastern ring 2",
+          "bbox": [104.3881992, 1.2925863, 104.3970232, 1.3014363]
+        }
+      ],
+      "verification": "Polygonise all 17 outer ways of OSM relation 536780 into 3 closed rings without pre-clipping to the URA planning box, assert combined extent [103.5655797, 1.1266175, 104.5712337, 1.5143183], assert Pedra Branca (near 104.406, 1.330) is retained in places.sqlite, and review any features east of the URA planning-area east edge (104.0886 E) explicitly."
+    },
     "expected_size": "About 0.75 MiB uncompressed for these two SQLite files only. Whole pack size not checked.",
     "checks": [
       "Exclude Johor Bahru and Indonesian control points.",
-      "Keep Pulau Ubin, Pulau Tekong, Sentosa and the named Pedra Branca islet. Review offshore outliers.",
+      "Keep Pulau Ubin, Pulau Tekong, Sentosa and the named Pedra Branca islet. Review offshore outliers east of the URA planning envelope.",
       "Check duplicate names and language aliases. Do not turn generic shelters into civil defence sites."
     ],
     "controls": [
@@ -1157,12 +1195,13 @@
         "in_country_relation": false
       },
       {
-        "name": "Northern Batam",
-        "lon": 104.02,
-        "lat": 1.16,
-        "source": "Point checked against the Natural Earth IDN polygon",
+        "name": "Batu Merah (Batu Ampar, northern Batam)",
+        "lon": 104.0132322,
+        "lat": 1.1851267,
+        "source": "OSM node 1308369225 (place=suburb, ref=21.71.02.1003, wikidata=Q12475250), opened live on api.openstreetmap.org on 2026-12-30",
         "in_raw_box": true,
-        "in_country_relation": false
+        "in_country_relation": false,
+        "notes": "Verifiable Indonesian land point inside the raw URA box and outside OSM relation 536780. Note that Geofabrik's malaysia-singapore-brunei extract excludes Batam, so this control tests the polygon mask directly and guards global raster/address layers. The earlier rough probe point (104.02, 1.16) only tested Natural Earth 1:10m's coarse generalized coastline and is superseded by this named land node."
       }
     ]
   },
@@ -1235,7 +1274,8 @@
   },
   "help_points_osm_counts": {
     "verified": "opened",
-    "method": "Tagged nodes in the dissolved URA planning polygons, excluding areas. Raw tags, not unique facilities or operational status.",
+    "scope": "subset only — raw tagged nodes inside the dissolved URA planning polygons (excluding ways/areas and other build_places_region.py POI classes)",
+    "method": "Direct pyosmium node scan over malaysia-singapore-brunei-261227.osm.pbf counting raw tag matches for these 7 tags on nodes falling inside the dissolved URA Master Plan 2025 polygons, excluding ways/areas. Raw tags, not unique facilities or operational status. These counts are a node-only subset and do not sum to pilot.relation.pois (4,678), which is the scratch trial total across all build_places_region.py POI classes (nodes plus area centroids) inside OSM relation 536780 and excludes emergency=defibrillator.",
     "amenity=hospital": 12,
     "amenity=clinic": 452,
     "amenity=police": 96,

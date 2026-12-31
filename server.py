@@ -1413,16 +1413,36 @@ def water_places(q, limit=10, near=None):
     return [o for _, o in out[:limit]]
 
 
-def places(q, limit=20, near=None):
-    if address_search.is_address_query(q):
-        found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
-        if found or not address_search.is_german_postcode_query(q, HERE / 'derived' / 'geo'):
-            return found    # '10117 Berlin' is number-first too, but a place where a German index knows it
-    elif address_search.is_german_address_query(q):
-        # 'Unter den Linden 77' and 'Route 66' look alike: an address only when an installed index has that house
-        found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
-        if found:
-            return found
+def places(q, limit=20, near=None, parcel_offset=0):
+    if len(q) > 400:
+        return []
+    geo = HERE / 'derived' / 'geo'
+    is_address = address_search.is_address_query(q)
+    if is_address or address_search.is_german_address_query(q):
+        addresses = address_search.find_addresses(q, geo, limit=min(limit, 8), near=near,
+                                                  model=assistant.LOCAL, parcel_offset=parcel_offset, parcel_limit=min(limit, 30))
+        if addresses:
+            return addresses
+        # A rural-looking name can still be an ordinary gazetteer place. Keep
+        # house-number and parcel-number misses strict rather than guessing a place.
+        is_address = address_search.is_address_query(q, include_rural=False)
+        if is_address and address_search.is_german_postcode_query(q, geo):
+            is_address = False
+    try:
+        named = [] if is_address else named_places(q, limit, near)
+    except sqlite3.Error:
+        named = []
+    if limit > 0:
+        wording = address_search.locality_wording(q, HERE / 'derived' / 'geo', parcel_offset, min(limit, 30),
+                                                  named)
+        if wording is not None:
+            return wording
+    if is_address or parcel_offset:
+        return []
+    return named
+
+
+def named_places(q, limit=20, near=None):
     if not PLACEDB.exists():
         return []
     words = re.findall(r'\w+', NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', q))
@@ -2141,7 +2161,8 @@ class Handler(library.Handler):
                     near_pt = tuple(map(float, qs['near'].split(',')))[:2] if qs.get('near') else None
                 except ValueError:
                     near_pt = None
-                return self.send_json(places(qs.get('q', '')[:100], near=near_pt))
+                return self.send_json(places(qs.get('q', ''), near=near_pt,
+                                             parcel_offset=max(0, int(qs.get('parcelOffset', '0')))))
             if path == '/api/library':
                 s = json.loads((LIB / 'summary.json').read_text(encoding='utf-8'))
                 sources = (catalog()['by_path'].get(SOURCES_PAGE) or {}).get('id')

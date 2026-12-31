@@ -713,6 +713,40 @@ FREQ_REGRESSION = {
 }
 TOPS = sorted({*TOPS, *FREQ_REGRESSION})
 
+# "mesh network", "mesh", "mesh networking" and "meshtastic" reached the comms guide and stopped at its seven
+# choices, "lora" found nothing at all, and "mesh radio" opened the NOAA weather-radio choice (#592). All of them
+# are the Meshtastic reading on the neighbours choice: "Meshtastic: text over a LoRa mesh", whose note is about
+# "low-power LoRa radios that pass text messages without cell or internet service". The word "mesh" appears
+# nowhere else in any topic file. Phrases with an "unless" list, never hint words (#591): [guide, choice] first.
+MESH = {
+    'mesh network': ['comms', 'local-radio'], 'mesh': ['comms', 'local-radio'],
+    'mesh networking': ['comms', 'local-radio'], 'meshtastic': ['comms', 'local-radio'],
+    'lora': ['comms', 'local-radio'],                   # found nothing at all before
+    'mesh radio': ['comms', 'local-radio'],             # opened the weather-radio choice before
+}
+# What the phrases must not disturb. "radio" is in the context list, so the weather-radio choice is the one to
+# watch: it keeps every one of its searches, and a weather alert named beside a mesh word still wins (the trap in
+# #577). A breathing word switches the phrases off in both wordings.
+MESH_UNDISTURBED = {
+    'noaa weather radio': ['comms', 'alerts-radio'], 'weather radio': ['comms', 'alerts-radio'],
+    'crank radio': ['comms', 'alerts-radio'], 'emergency alerts': ['comms', 'alerts-radio'],
+    'mesh network and weather alerts': ['comms', 'alerts-radio'],
+    'ham radio': ['comms', 'ham'],
+    'mesh and not breathing': ['hurt', 'breathing'],
+    'mesh network and unable to breathe': ['hurt', 'breathing'],
+    'walkie talkie': ['comms', 'local-radio'], 'neighborhood radio': ['comms', 'local-radio'],
+    'frs': ['comms', 'frequencies'], 'gmrs': ['comms', 'frequencies'],
+    'text without internet': ['comms', 'phones-down'],
+    # The context words on their own, measured rather than assumed.
+    'radio': ['comms', 'alerts-radio'], 'radios': ['comms', 'alerts-radio'],
+    'internet': ['comms', 'phones-down'], 'phone': ['comms', 'phones-down'],
+    'phones': ['power', 'batteries-solar'], 'neighbors': ['comms', 'local-radio'],
+    'text': ['comms', None], 'texting': ['comms', None],
+}
+# Context words that found nothing before and must still find nothing.
+MESH_STILL_NOTHING = ['network', 'networking', 'networks', 'message', 'messages', 'without', 'cell']
+TOPS = sorted({*TOPS, *MESH, *MESH_UNDISTURBED, *MESH_STILL_NOTHING})
+
 CASES = {
     'stop': QSTOP, 'fold': list(FOLD), 'match': [m[:2] for m in MATCH], 'rank': ENGLISH, 'topics': TOPICS,
     'rankOwn': RANK_OWN, 'rankForms': [[q, FORM_TOPICS] for q in RANK_FORMS],
@@ -1093,6 +1127,16 @@ class TopicSearch(unittest.TestCase):
             for q, first in {**SLIDES_AND_ERUPTIONS, **SLIDES_UNDISTURBED}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+
+    def test_the_mesh_network_says_which_choice(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**MESH, **MESH_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in MESH_STILL_NOTHING:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], [])
 
 if __name__ == '__main__':
     unittest.main()

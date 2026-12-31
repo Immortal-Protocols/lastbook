@@ -69,6 +69,7 @@
     let r; try { r = await fetch('/api/setup/' + path, opts) } catch { throw Object.assign(new Error('Lastbook did not answer. Close it and open it again.'), { status: 0 }) }
     let d = null; try { d = await r.json() } catch { }
     if (!r.ok && !(d && (d.error || d.need_bytes))) throw Object.assign(new Error(r.status === 404 ? 'Not available.' : 'Lastbook sent an unreadable reply.'), { status: r.status });
+    if (S && d?.kept_files && (path === 'use' || path === 'start')) S.kept_files = d.kept_files;
     return d;
   }
   const errCode = e => e && (typeof e === 'object' ? e.code : null);
@@ -250,7 +251,7 @@
     const back = sel && main.querySelector(sel);
     if (back && !back.disabled) back.focus({ preventScroll: true });
   }
-  function go(v) { view = v; confirmCancel = confirmRemove = confirmOld = false; note = ''; srv.open = false; srv.note = ''; if (v === 'manage' || v === 'choose') repair = null; render(true) }
+  function go(v, message = '') { view = v; confirmCancel = confirmRemove = confirmOld = false; note = message; srv.open = false; srv.note = ''; if (v === 'manage' || v === 'choose') repair = null; render(true) }
 
   /* ---- this computer */
   function computer() {
@@ -302,6 +303,7 @@
     main.innerHTML = `${c ? `<button class="s-link" id="toManage">${ico('back')}<span data-i18n="setup.settingsTitle">Library and local AI</span></button>` : ''}
       ${c ? '<h1 data-i18n="setup.changeLibrary">Change the library</h1>' : '<h1 data-i18n="setup.title">Set up Lastbook</h1>'}
       ${c ? '' : '<p class="lead" data-i18n="setup.chooseIntro">Choose your library. Lastbook downloads it for offline use; a state map is optional.</p>'}
+      ${keptNote()}
       ${computer()}
       ${c ? '' : recommendLine()}
       ${found ? `<h2${i18n('setup.foundHere')}>Found on this computer</h2><div class="s-founds">${found}</div>` : ''}
@@ -318,7 +320,7 @@
         <button class="s-link" id="haveFile"${i18n('setup.haveFile')}>Choose a library zip or AI model file</button>
       </div>
       ${c ? '' : '<p class="s-hint" id="zipHint" data-i18n="setup.zipHint">A library zip is installed as it is, on its own. The local AI, a map and address search can be added after, from Library and local AI.</p>'}
-      <p class="s-note" id="haveNote" hidden></p>`;
+      <p class="s-note" id="haveNote" role="status" hidden></p>`;
     main.querySelectorAll('input[name=pack]').forEach(r => r.onchange = () => { setPack(r.value); shortfall = null; mapSection(); summary() });
     const box = $('#aiBox'); if (box && !box.disabled) box.onchange = () => { choice.ai = box.checked; shortfall = null; summary() };
     main.querySelectorAll('[data-use]').forEach(b => b.onclick = () => useFile((S.found || [])[+b.dataset.use].path, b));
@@ -547,6 +549,7 @@
     const larger = packs().filter(x => (x.installed_bytes || 0) > ((p && p.installed_bytes) || 0));
     const bigger = larger.filter(x => x.available !== false), later = larger.find(x => x.available === false);
     main.innerHTML = `<h1 data-i18n="setup.settingsTitle">Library and local AI</h1>
+      ${keptNote()}
       <div class="s-have">
         <div class="s-row">${ico('book', 's-ri')}<span><b${i18n('setup.libraryOf', { library: p ? p.title : c.pack || 'Library' })}>${esc(p ? p.title : c.pack || 'Library')} library</b><small>${libraryUpdate ? `<span${i18n('setup.updatedEdition')}>Updated edition available</span> · ` : p ? size(p.installed_bytes) + ' · ' : ''}${esc(home(c.folder))}</small></span>
           ${libraryUpdate ? `<button class="btn" id="libraryUpdate"${i18n('setup.updateLibrary', { library: p.title })}>Update ${esc(p.title)}</button>` : bigger.length ? `<button class="btn" id="upgrade">${ico('up')}<span${i18n('setup.getLibrary', { library: bigger[0].title })}>Get ${esc(bigger[0].title)}</span></button>` : later ? `<span class="s-badge later"${i18n('setup.comesLater', { library: later.title })}>${esc(later.title)} comes later</span>` : `<span class="s-badge here"${i18n('setup.largest')}>The largest</span>`}</div>
@@ -564,7 +567,7 @@
       <div class="s-have"><div class="s-row">${ico('folder', 's-ri')}<span><b data-i18n="setup.copyTitle">Copy for someone else</b><small${i18n('setup.copyAbout')}>Puts this library on a drive, with a START-HERE.txt, so someone can set up Lastbook with no internet. Nothing of yours is copied.</small></span><button class="btn plain" id="copyOut"${i18n('setup.copyToDrive')}>Copy to a drive…</button></div></div>
       <div class="s-go left">${CAN.repair ? `<button class="btn plain" id="repair">${ico('repair')}<span${i18n('setup.repair')}>Check and repair</span></button>` : ''}
         <button class="s-link" id="otherLib">${ico('folder')}<span${i18n('setup.otherLibrary')}>Open another library folder</span></button></div>
-      <p class="s-note${noteOk ? ' ok' : ''}" id="haveNote"${note ? '' : ' hidden'}>${esc(note)}</p>
+      <p class="s-note${noteOk ? ' ok' : ''}" id="haveNote" role="status"${note ? '' : ' hidden'}>${esc(note)}</p>
       ${U && U.supported ? `<h2${i18n('setup.appUpdates')}>App updates</h2>${updatesBox()}` : ''}`;
     wireUpdates();
     cloudPoll(c);
@@ -778,6 +781,7 @@
       shapeKey = key;
       const lead = jobLead(j);
       main.innerHTML = `<h1>${head}</h1>${lead ? `<p class="lead">${lead}</p>` : ''}
+        ${keptNote(j)}
         ${j.state === 'failed' ? errorBox(j) : ''}
         <div class="s-items">${j.items.map(it => itemHTML(it, j)).join('')}</div>
         ${j.state === 'failed' ? '' : `<div class="s-go left">${confirmCancel
@@ -838,7 +842,9 @@
   /* back to Setup once the cancelled work has stopped */
   async function cancelled() {
     const was = S.job && S.job.copy, wasCheck = S.job && S.job.check;
-    S = await call('state').catch(() => S); S.job = null; go(cur() ? 'manage' : 'choose');
+    S = await call('state').catch(() => S);
+    if (S.job?.kept_files) S.kept_files = S.job.kept_files;
+    S.job = null; go(cur() ? 'manage' : 'choose');
     live.textContent = wasCheck ? 'The check was stopped. Nothing was changed.' : was ? 'The copy was stopped. What was copied is on the drive.' : 'The download was cancelled.';
   }
   function poll() {
@@ -855,6 +861,13 @@
   }
 
   /* ---- done */
+  function keptNote(j = S.job) {
+    const folder = j?.kept_files || S.kept_files;
+    return folder ? `<p class="s-note" role="status">Lastbook kept files from the previous update in
+      <code dir="auto">${esc(folder)}</code><br>
+      To recover a missing model or address index, close Lastbook first. Copy only missing files from
+      <bdi>models</bdi> or <bdi>derived/geo/addresses</bdi> to the same subfolders in your original <bdi>LastbookData</bdi> folder.</p>` : '';
+  }
   function doneView() {
     if (S.job && S.job.copy) return copiedView();
     if (S.job && S.job.check) return checkedView();
@@ -864,6 +877,7 @@
     const got = j.items.filter(i => i.id !== 'repair' && i.id !== 'library').map(i => esc(itemTitle(i))).join(', ').replace(/, ([^,]*)$/, ' and $1');
     main.innerHTML = `<div class="s-done">${ico('ok', 's-big')}<h1>${unsure ? 'Checked' : checked ? 'All good' : fixed ? 'Repaired' : 'Ready'}</h1>
       <p class="lead">${unsure ? 'The library was checked and is complete. Anything that was damaged was downloaded again.' : checked ? 'The library was checked and is complete.' : fixed ? repairedWords(r || {}) : got ? `Installed: ${got}.` : j.items.some(i => i.id === 'library') ? 'The library you chose is ready to open.' : 'The library is installed.'}</p>
+      ${keptNote(j)}
       <button class="btn big" id="open">Open the library</button><p class="s-note" id="openNote" hidden></p></div>`;
     live.textContent = checked ? 'The library was checked.' : fixed ? 'Repaired. Ready to open.' : 'Installed. Ready to open.';
     $('#open').onclick = async () => {
@@ -905,7 +919,7 @@
     $('#back').onclick = async () => { S = await call('state').catch(() => S); go('manage') };
     if ($('#doRepair')) $('#doRepair').onclick = async () => {
       const x = await call('start', { repair: true, ai: !!(S.current && S.current.model) }).catch(e => ({ error: e.message }));
-      if (!x || x.error) { note = (x && x.error) || 'Repair could not start.'; go('manage'); return }
+      if (!x || x.error) { noteOk = false; go('manage', (x && x.error) || 'Repair could not start.'); return }
       repair = { fixed: false, sure: true }; S.job = x; go('job'); poll();
     };
   }

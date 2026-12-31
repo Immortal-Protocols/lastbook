@@ -741,8 +741,10 @@ def apply_pending(pend, work):
     pend, work = Path(pend), Path(work)
     try:
         d = json.loads(pend.read_text(encoding='utf-8'))
-    except (OSError, ValueError):
+    except FileNotFoundError:
         return None, None
+    except (OSError, ValueError) as e:
+        return None, {'unreadable': True, 'error': f'Lastbook could not read the waiting update ({type(e).__name__}).'}
     if not _pending_ok(d, work):
         print('setup: a pending switch that does not match its work folder was ignored', flush=True)
         try:
@@ -755,6 +757,15 @@ def apply_pending(pend, work):
     if d.get('kind') == 'map':
         return _apply_map(work, pend, d, target, note)
     old = d.get('old')
+    attempts = d.get('attempts', 0)
+    if type(attempts) is not int or attempts < 0:
+        return None, {'unreadable': True, 'error': 'Lastbook could not read the waiting update’s retry count.'}
+    if not d.get('switched') and attempts >= SWITCH_ATTEMPTS:
+        # The last refusal was recorded before opened() could set the person's files aside.
+        # Finish that step even after a crash. Never install an expired or partly cleared unpack.
+        note['error'] = 'Lastbook could not finish the waiting update and stopped trying.'
+        note['expired'] = True
+        return (target if is_library(target) else None), note
     if not d.get('switched') and old and Path(old).exists() and not Path(d['new']).exists() and is_library(target):
         d['switched'] = True       # stopped after the new library went in, before this record said so: the switch is made,
         _write_json(pend, d)       # and the old library stays where it was recorded, for opened() to keep
@@ -768,22 +779,43 @@ def apply_pending(pend, work):
                 os.replace(old, target)
             except OSError as e:     # left for the next start to try again
                 note['error'] = f'Lastbook could not put the old library back ({type(e).__name__}). It is at {old}; rename it to {target.name} to use it again.'
+                note['again'] = True
                 return None, note
         old = old_name(target) if target.exists() else None
         if old:
             d['old'] = str(old)
-            _write_json(pend, d)       # recorded before anything moves, so a stop part-way is found next start
+            try:
+                _write_json(pend, d)       # recorded before anything moves, so a stop part-way is found next start
+            except OSError as e:
+                # Even here a previous attempt may already have moved files to the unpack.
+                note['error'] = f'Lastbook could not save the update record ({e}). The waiting update is in {d["new"]}.'
+                note['again'] = True
+                return (target if is_library(target) else None), note
         try:
             old = switch(d['new'], target, old)
         except Refused as e:
             say('setup: switch failed:', e.message)
-            d['attempts'] = d.get('attempts', 0) + 1
-            if d['attempts'] < SWITCH_ATTEMPTS and is_library(target):      # a file in use may be free at the next start: tried again then (only if nothing was left half done)
-                _write_json(pend, d)
+            d['attempts'] = attempts + 1
+            note['error'] = e.message
+            if is_library(target):
+                try:
+                    _write_json(pend, d)
+                except OSError as err:
+                    # The prior atomic record still points at the unpack. Don't let startup discard it:
+                    # a failed rollback can have left the person's only copy there.
+                    note['error'] += f' Lastbook could not save the retry count ({err}). The waiting update is in {d["new"]}.'
+                    note['again'] = True
+                else:
+                    if d['attempts'] < SWITCH_ATTEMPTS:
+                        note['again'] = True
+                    else:
+                        note['expired'] = True      # opened() retires the record once the files are safe
+            elif old and Path(old).exists() and not target.exists():
+                # Both the new-library rename and its rollback failed. Keep the existing
+                # record so the next start can put the old one back before any retry.
                 note['again'] = True
             else:
                 pend.unlink()
-            note['error'] = e.message
             return (target if is_library(target) else None), note
         d['switched'], d['old'] = True, old and str(old)
         _write_json(pend, d)

@@ -158,6 +158,8 @@ def _same_disk(a, b):
         return False
 
 
+RETRY_BLOCKED = {'code': 'pending', 'error': 'Lastbook could not set aside your files from the waiting update. '
+                                              'Close anything using them and restart Lastbook before trying again.'}
 STOPPING = {'error': 'Lastbook is still stopping the previous download. Try again in a moment.', 'code': 'busy'}     # a cancelled worker outlived the join
 FINISHING = 'Cancelled. Lastbook is finishing the cancellation: the files of this download are cleared when the step it is on ends.'
 
@@ -247,6 +249,18 @@ class Setup:
             return None
         if not job:
             return None
+        if self._stages(job) and not job['plan'].get('check_only'):
+            # opened() may have been unable to remove an old job. Cancel, resume and retry
+            # must not treat a switch's only copy as the remains of that download.
+            try:
+                pending = json.loads(_pending_file(self.settings_dir).read_text(encoding='utf-8'))
+            except FileNotFoundError:
+                pass
+            except (OSError, ValueError):
+                return None
+            else:
+                if _deferred(pending):
+                    return None
         if job.get('state') in ACTIVE:      # this program stopped while it ran: carry on only when the person says so
             job['state'] = 'paused'
             for it in job['items']:
@@ -586,6 +600,7 @@ class Setup:
         self.manifest.fetch_once()
         hw = self.hardware()
         return {'mode': self.mode, 'hardware': hw, 'manifest': self.manifest.public(), 'current': self.current_info(),
+                'kept_files': _kept_files(_pending_file(self.settings_dir)),
                 'found': self.found(), 'recommend': self.recommend(hw), 'job': self.public_job(), 'model_server': self.model_server()}
 
     # ------------------------------------------------------------------------- a model server on this computer (#78) --
@@ -755,7 +770,10 @@ class Setup:
             if model:
                 items.append({'id': model['id'], 'kind': 'model', 'title': model['title'], 'state': 'waiting', 'bytes_done': 0,
                               'bytes_total': model['size'], 'rate_bps': 0, 'eta_s': None, 'error': None})
-            self.job = {'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(),
+            recovery = self._drop_deferred_switch() if pack or mp else {}
+            if 'error' in recovery:
+                return recovery
+            self.job = {**recovery, 'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(),
                         'folder': str(target),
                         'plan': {'pack': pack, 'model': model, 'map': mp, 'addresses': addresses, 'parent': str(parent), 'target': str(target), 'work': str(work),
                                  'sources': {k: v for k, v in srcs.items() if k in names}, 'explicit': explicit,
@@ -811,7 +829,10 @@ class Setup:
                         items.insert(1, {'id': mp['id'], 'kind': 'map', 'title': mp['title'], 'state': 'waiting', 'bytes_done': 0,
                                          'bytes_total': mp['download_bytes'], 'rate_bps': 0, 'eta_s': None, 'error': None})
             names = [f['name'] for f in pack['files']] + ([model['file']] if model else []) + ([f['name'] for f in mp['files']] if mp else [])
-            self.job = {'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(), 'folder': str(target),
+            recovery = self._drop_deferred_switch() if not check_only else {}
+            if 'error' in recovery:
+                return recovery
+            self.job = {**recovery, 'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(), 'folder': str(target),
                         'repair': True, 'check': check_only,
                         'plan': {'pack': pack, 'model': model, 'map': mp, 'parent': str(parent), 'target': str(target), 'work': str(work),
                                  'sources': {} if check_only else {k: v for k, v in srcs.items() if k in names}, 'explicit': False, 'retried': {},
@@ -1022,27 +1043,72 @@ class Setup:
         return bool(t and t.is_alive() and t is not threading.current_thread())
 
     def _run(self):
-        if self._stages(self.job):
-            self._drop_deferred_switch()
         self.control = download.Control()
         self._run_id += 1
         self.thread = threading.Thread(target=self._work, args=(self.control, self._run_id), daemon=True, name='setup-job')
         self.thread.start()
 
     def _drop_deferred_switch(self, keep_for=None):
-        """A switch refused at a restart and kept for the next (its pending file counts `attempts`) is dropped when a job would
-        replace what it uses (a library or map download rewrites the unpack and the pending file), or when the person chooses
-        another library (keep_for: the one chosen; its staged unpack goes too, as nothing will use it). A job adding only the
-        AI or addresses keeps it, and so does a switch staged as usual."""
+        """Before choosing a library or starting a replacement, protect the files of a refused switch.
+        The pending record must still work if we cannot move the unpack. Return details for the job or an error.
+        """
         pend = _pending_file(self.settings_dir)
         try:
-            d = json.loads(pend.read_text(encoding='utf-8'))
-            if 'attempts' in d and not (keep_for and install._real(d['target']) == install._real(keep_for)):
+            raw = pend.read_bytes()
+            d = json.loads(raw)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            return dict(RETRY_BLOCKED)
+        if not _deferred(d):
+            return {}      # a switch staged as usual waits for the restart
+        try:
+            work = self._settings().get('work')
+            if not work or not install._pending_ok(d, work):
+                return dict(RETRY_BLOCKED)
+            if d.get('old') and not Path(d['target']).exists() and Path(d['old']).exists():
+                return dict(RETRY_BLOCKED)   # the old library itself still needs to be put back
+            work = Path(work)
+            staged = work / 'unpack'
+            moved = _finish_kept_move(pend, work, raw)
+            if moved:
+                return moved
+            if keep_for and install._real(d['target']) == install._real(keep_for):
+                return {}
+            lib = staged / DATA_NAME
+            if keep_for and Path(install._real(keep_for)).is_relative_to(Path(install._real(staged))):
+                return dict(RETRY_BLOCKED)    # the chosen library would itself move
+            _check_pack_paths(work, staged, lib, lib / 'derived', lib / 'derived' / 'geo',
+                              *(lib / part for part in _PERSONS_FILES))
+            # A successful carry-back can leave empty folders. They must not hide an earlier recovery.
+            keep = [part for part in _PERSONS_FILES if (lib / part).is_dir() and any((lib / part).iterdir())]
+            if not keep:
                 pend.unlink()
                 if keep_for:
-                    shutil.rmtree(_work_for(Path(d['target'])) / 'unpack', ignore_errors=True)
-        except (OSError, ValueError, TypeError):
-            pass
+                    shutil.rmtree(staged, ignore_errors=True)
+                return {}
+            # A local model or a file left by a blocked rollback may be the only copy.
+            # Move both directories together, before replacing the pending record or starting any worker.
+            kept = work / ('kept-' + uuid.uuid4().hex)
+            _record_kept_move(pend, kept, raw)
+            os.replace(staged, kept)
+            result = {'kept_files': str((kept / DATA_NAME).absolute())}
+            try:
+                pend.unlink()
+            except OSError:
+                try:
+                    os.replace(kept, staged)
+                except OSError:
+                    result = _kept_error(result['kept_files'])
+                else:
+                    return dict(RETRY_BLOCKED)
+        except (OSError, ValueError, TypeError, download.Failed):
+            return dict(RETRY_BLOCKED)
+        try:
+            _drop_except(kept, [kept / DATA_NAME / part for part in keep])
+        except OSError:
+            pass     # an extra copy is safe here
+        return result
 
     @staticmethod
     def _stages(job):
@@ -1177,8 +1243,10 @@ class Setup:
             with self.lock:
                 if self.job and self.job['state'] in ACTIVE:
                     return {'error': 'A download is under way. Pause or cancel it first.', 'code': 'busy'}
-                self._drop_deferred_switch(keep_for=lib)
-                self.job = {'id': uuid.uuid4().hex[:12], 'state': 'done', 'error': None, 'started': _now(), 'folder': str(lib),
+                recovery = self._drop_deferred_switch(keep_for=lib)
+                if 'error' in recovery:
+                    return recovery
+                self.job = {**recovery, 'id': uuid.uuid4().hex[:12], 'state': 'done', 'error': None, 'started': _now(), 'folder': str(lib),
                             'items': [{'id': 'library', 'kind': 'pack', 'title': lib.name, 'state': 'done', 'bytes_done': 0, 'bytes_total': 0,
                                        'rate_bps': 0, 'eta_s': None, 'error': None}],
                             'plan': {'use_library': str(lib), 'work': str(_work_for(lib)), 'target': str(lib)}}
@@ -1848,6 +1916,85 @@ def _pending_file(settings_dir):
     return Path(settings_dir) / 'setup' / 'pending.json'
 
 
+def _kept_record(pend):
+    try:
+        saved = json.loads(pend.with_name('kept.json').read_text(encoding='utf-8'))
+        return saved if isinstance(saved, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _kept_at(path):
+    """For display only. Never move or clean anything based on a saved location."""
+    try:
+        lib = Path(path)
+        kept = lib.parent
+        if (not lib.is_absolute() or lib.name != DATA_NAME or not kept.parent.name.endswith(WORK_SUFFIX)
+                or kept.name != 'kept-' + uuid.UUID(kept.name.removeprefix('kept-')).hex):
+            return None
+        _check_pack_paths(kept.parent, kept, lib, lib / 'derived', lib / 'derived' / 'geo',
+                          *(lib / part for part in _PERSONS_FILES))
+        if any((lib / part).is_dir() and any((lib / part).iterdir()) for part in _PERSONS_FILES):
+            return str(lib)
+    except (OSError, ValueError, TypeError, download.Failed):
+        pass
+    return None
+
+
+def _kept_files(pend):
+    saved = _kept_record(pend)
+    return _kept_at(saved.get('path')) or _kept_at(saved.get('previous'))
+
+
+def _record_kept_move(pend, kept, raw):
+    # A stop right after the rename must leave directions to the files. If the move fails
+    # or is undone, its destination does not exist and the previous location still shows.
+    install._write_json(pend.with_name('kept.json'), {'path': str((kept / DATA_NAME).absolute()),
+                                                     'previous': _kept_files(pend), 'retry': hashlib.sha256(raw).hexdigest()})
+
+
+def _kept_error(path):
+    return {'code': 'pending', 'kept_files': path,
+            'error': f'Lastbook kept your files in {path}. The waiting update could not be cleared. '
+                     'Close anything using the setup files and try again.'}
+
+
+def _finish_kept_move(pend, work, raw):
+    """Retire just the obsolete retry after an interrupted move. A fresh unpack always wins."""
+    # A removable drive can disappear before the first move, when there is no kept.json yet.
+    # Neither startup nor choosing another library can then tell whether the unpack is empty.
+    if not work.parent.is_dir():
+        try:
+            pending = json.loads(raw)
+        except ValueError:
+            return None
+        if _deferred(pending) and install._pending_ok(pending, work):
+            return {'code': 'pending', 'error': 'Reconnect the drive with the waiting update and try again.'}
+    saved = _kept_record(pend)
+    if saved.get('retry') != hashlib.sha256(raw).hexdigest() or not isinstance(saved.get('path'), str):
+        return None
+    if Path(saved['path']).parent.parent != work.absolute():
+        return None
+    if not work.is_dir():
+        return {'code': 'pending', 'error': 'Reconnect the drive with the waiting update and try again.'}
+    if (work / 'unpack').exists():
+        return None
+    path = _kept_at(saved['path'])
+    if path:
+        try:
+            pend.unlink()
+        except OSError:
+            return _kept_error(path)
+        return {'kept_files': path}
+    return None
+
+
+def _deferred(d):
+    """The first refusal can fill the disk before the retry count is saved. The old path was
+    recorded before carry_over, so the unpack may already hold the person's only copy."""
+    return isinstance(d, dict) and ('attempts' in d or (bool(d.get('old')) and not d.get('switched')))
+
+
 def startup(settings_dir, only=None):
     """app/main.py calls this first: a staged switch is made now, before the engine opens anything. Returns the library to open
     (or None to look as usual) and a note: {target, old, model_file, error, again: a refused switch kept for the next start}."""
@@ -1863,6 +2010,18 @@ def startup(settings_dir, only=None):
         return None, None        # opened with --data: a switch staged for another library waits for a normal start
     pend = _pending_file(settings_dir)
     try:
+        moved = _finish_kept_move(pend, Path(work), pend.read_bytes())
+        if moved:
+            # There is no staged library to activate. Do not retry the obsolete switch.
+            target = Path(work).with_name(Path(work).name[:-len(WORK_SUFFIX)])
+            note = {**moved, 'target': str(target), 'old': None, 'recovery': True}
+            return (target if install.is_library(target) else None), note
+    except FileNotFoundError:
+        return None, None
+    except OSError as e:
+        # A stale finished job cannot authorize cleanup when the retry record is locked.
+        return None, {'unreadable': True, 'error': f'Lastbook could not read the waiting update ({type(e).__name__}).'}
+    try:
         return install.apply_pending(pend, work)
     except Exception as e:        # whatever is wrong with it, the app still starts, on the library as it is
         print('setup: the pending switch was not carried out:', type(e).__name__, e, flush=True)
@@ -1873,16 +2032,31 @@ def startup(settings_dir, only=None):
         return None, None
 
 
-def _keep_unpacked(work, note):
-    """A failed switch leaves the staged library, which may hold the person's model. Set it aside as kept-<time>, so the next
-    job unpacks fresh and _fresh_unpack never empties a folder with the model in it."""
+def _keep_unpacked(work, note, pend):
+    """A failed switch leaves the staged library, which may hold the person's model. Set it aside under kept-*, so the next
+    job unpacks fresh and _fresh_unpack never empties a folder with the model in it. Return False if still waiting."""
     if work.is_symlink():
-        return
+        return False
     staged = work / 'unpack'
     kept = _kept_name(work)
+    if note.get('expired') and staged.is_dir():
+        # A startup note alone cannot direct someone back here after closing Lastbook.
+        kept = work / ('kept-' + uuid.uuid4().hex)
+        try:
+            _record_kept_move(pend, kept, pend.read_bytes())
+        except OSError:
+            note['error'] += f' Your files are still in {staged / DATA_NAME}. Free some space and restart Lastbook.'
+            return False
     try:
         os.replace(staged, kept)
-    except OSError:     # something in it is still open: set aside only the person's files, and drop the rest so none is reused
+    except OSError as e:     # something in it is still open: set aside only the person's files, and drop the rest so none is reused
+        if note.get('expired'):
+            if isinstance(e, FileNotFoundError) and not staged.exists():
+                return True     # the move completed before the previous process stopped
+            # Keep one discoverable location until the whole move works. The expired record
+            # guards this unpack against cancellation and allows only set-aside on restart.
+            note['error'] += f' Your files are still in {staged / DATA_NAME}. Close anything using them and restart Lastbook.'
+            return False
         stuck = _set_aside(staged, kept)     # what could not move is the last copy: it stays where it is, and the message says so
         blocked = _drop_except(staged, stuck)       # #86's note goes too: a file still open stops the next job instead of being reused
         if stuck:
@@ -1891,10 +2065,14 @@ def _keep_unpacked(work, note):
             note['error'] = str(note['error']) + ' These files are still open and were left in place: ' + ', '.join(map(str, blocked)) + '.'
         if not any(p.exists() for p in (kept / DATA_NAME / part for part in _PERSONS_FILES)):
             shutil.rmtree(kept, ignore_errors=True)
-            return
+            return not stuck
+        if stuck:
+            note['error'] = str(note['error']) + f' What could be moved is kept in {kept}.'
+            return False
     else:
         note['error'] = str(note['error']).replace(str(staged), str(kept))
     note['error'] = str(note['error']) + f' What was unpacked is kept in {kept}.'
+    return True
 
 
 _PERSONS_FILES = (Path('models'), Path('derived', 'geo', 'addresses'))     # what install.carry_over moves into a new library
@@ -1952,6 +2130,10 @@ def _clear_work(work, s):
 
 def opened(settings_dir, data, note):
     """The library opened. Record the old one for deleting later, mark the model checked, and clear the work folder."""
+    if note and note.get('unreadable'):
+        return     # a failed read is not permission to clear the job or the unpack
+    if note and note.get('recovery'):
+        return     # no switch made, no job or work folder to clear
     settings_dir = Path(settings_dir)
     try:
         s = json.loads((settings_dir / 'setup.json').read_text(encoding='utf-8'))
@@ -1972,14 +2154,17 @@ def opened(settings_dir, data, note):
         except OSError:
             pass
     elif work:
-        install.confirm(_pending_file(settings_dir))
+        if not (note and note.get('expired')):
+            install.confirm(_pending_file(settings_dir))
         try:
             job = json.loads(_job_file(settings_dir).read_text(encoding='utf-8'))
         except (OSError, ValueError):
             job = None
         if note or (isinstance(job, dict) and job.get('state') == 'done' and not job.get('check')):   # a check installed nothing
             if note and note.get('error'):
-                _keep_unpacked(work, note)
+                safe = _keep_unpacked(work, note, _pending_file(settings_dir))
+                if note.get('expired') and safe:
+                    install.confirm(_pending_file(settings_dir))
             else:
                 _clear_work(work, s)
             try:

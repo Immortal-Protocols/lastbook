@@ -2629,7 +2629,7 @@ class Switching(Base):
                          'needs #313 applied first: a refused switch is retried at the next starts')
     def test_two_refused_starts_keep_the_upgrade_and_the_third_sets_it_aside(self):
         """wonderdawg on #195: apply #313, then this. The first two refused starts leave unpack/ and pending.json,
-        so the upgrade can be tried again. The third sets those files aside in work/kept-<time>/, the model included,
+        so the upgrade can be tried again. The third sets those files aside in work/kept-*/, the model included,
         and the error names that folder."""
         cur, new = self.with_files()
         pend = api._pending_file(self.settings)
@@ -2661,15 +2661,222 @@ class Switching(Base):
                 self.assertFalse(any(p.name.startswith('kept-') for p in work.iterdir()))
             lib, note = api.startup(self.settings)
             self.assertFalse(note.get('again'))
-            self.assertFalse(pend.exists())                                 # given up: the record goes
+            self.assertEqual(json.loads(pend.read_text(encoding='utf-8'))['attempts'], 3)     # expired: protect the files until opened
             self.assertEqual(staged_model.read_bytes(), self.model)         # the files are still in unpack until opened()
             api.opened(self.settings, lib, note)
+            self.assertFalse(pend.exists())
         kept = [p for p in work.iterdir() if p.name.startswith('kept-')]
         self.assertEqual(len(kept), 1)
         self.assertFalse((work / 'unpack').exists())
         self.assertEqual((kept[0] / 'LastbookData' / 'models' / 'model.gguf').read_bytes(), self.model)
-        self.assertIn(str(kept[0]), note['error'])                          # the person is told where the files are
+        self.assertIn(str(kept[0]), note['error'])
+        # The startup note goes to a log. The person must still find this folder in Setup.
+        self.assertEqual(self.kept_location(self.setup('manage', current=cur)), str(kept[0] / 'LastbookData'))
+        self.assertEqual(api.startup(self.settings), (None, None))
+        api.opened(self.settings, cur, None)
+        self.assertEqual(self.kept_location(self.setup('manage', current=cur)), str(kept[0] / 'LastbookData'))
         self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
+
+    def blocked_switch(self):
+        cur, new = self.with_files()
+        work = self.failed_switch_settings()
+        files = {Path('models/model.gguf'): self.model, Path('derived/geo/addresses/NJ.sqlite'): b'addr',
+                 Path('derived/geo/addresses/NJ.json'): b'{"files":{}}'}
+        (cur / 'derived/geo/addresses/NJ.json').write_bytes(files[Path('derived/geo/addresses/NJ.json')])
+        pend = api._pending_file(self.settings)
+        install.stage_switch(pend, new, cur)
+        api._job_file(self.settings).write_text(json.dumps({'state': 'done'}), encoding='utf-8')
+        return cur, new, work, pend, files
+
+    def assert_personal(self, library, files):
+        for path, data in files.items():
+            self.assertTrue((library / path).is_file(), library / path)
+            self.assertEqual((library / path).read_bytes(), data)
+
+    def full_retry(self):
+        cur, new, work, pend, files = self.blocked_switch()
+        write = install._write_json
+
+        def full(path, record):
+            if path == pend and 'attempts' in record:
+                raise OSError(errno.ENOSPC, 'disk full')
+            write(path, record)
+
+        with self.fail_replace(lambda a, b: a == cur or a in (new / p for p in files)), mock.patch.object(install, '_write_json', full):
+            lib, note = api.startup(self.settings)
+            api.opened(self.settings, lib or cur, note)
+        self.assert_personal(new, files)
+        self.assertTrue(note.get('again'))
+        self.assertIn(str(new), note['error'])
+        self.assertNotIn('attempts', json.loads(pend.read_text(encoding='utf-8')))
+        self.assertFalse(api._job_file(self.settings).exists())
+        self.assertEqual((cur / install.CATALOG).read_text(encoding='utf-8'), 'old')
+        return cur, new, work, pend, files
+
+    def test_full_retry_record_survives_another_full_restart_then_completes(self):
+        cur, new, work, pend, files = self.full_retry()
+        before = pend.read_bytes()
+        with mock.patch.object(install, '_write_json', side_effect=OSError(errno.ENOSPC, 'disk full')):
+            lib, note = api.startup(self.settings)
+            api.opened(self.settings, lib, note)
+        self.assertEqual(lib, cur)
+        self.assertTrue(note.get('again'))
+        self.assertEqual(pend.read_bytes(), before)
+        self.assert_personal(new, files)
+        lib, note = api.startup(self.settings)
+        api.opened(self.settings, lib, note)
+        self.assertEqual((lib / install.CATALOG).read_text(encoding='utf-8'), 'new')
+        self.assert_personal(lib, files)
+        self.assertFalse(pend.exists())
+
+    def test_full_retry_record_still_protects_files_on_replacement_and_cancel(self):
+        cur, new, work, pend, files = self.full_retry()
+        s = self.setup('manage', current=cur)
+        with mock.patch.object(s, '_run'):
+            job = s.start('small')
+        s.cancel()
+        self.assertFalse(pend.exists())
+        self.assert_personal(Path(job['kept_files']), files)
+        self.assertEqual(api.startup(self.settings), (None, None))
+        api.opened(self.settings, cur, None)
+        self.assert_personal(Path(job['kept_files']), files)
+
+    def test_expired_switch_survives_interruption_blocked_set_aside_and_cancel(self):
+        cur, new, work, pend, files = self.blocked_switch()
+        with self.fail_replace(lambda a, b: a == cur or a in (new / p for p in files)):
+            for attempt in range(install.SWITCH_ATTEMPTS):
+                lib, note = api.startup(self.settings)
+                if attempt < install.SWITCH_ATTEMPTS - 1:
+                    api.opened(self.settings, lib, note)
+        # Stop here before opened. The next launch may finish recovery but cannot install the expired pack.
+        with self.fail_replace(lambda a, b: a in (new.parent, new / 'models', new / 'derived/geo/addresses')):
+            lib, note = api.startup(self.settings)
+            api.opened(self.settings, lib or cur, note)
+            self.assertEqual((cur / install.CATALOG).read_text(encoding='utf-8'), 'old')
+            self.assert_personal(new, files)
+            self.assertIn(str(new), note['error'])
+            self.assertEqual(json.loads(pend.read_text(encoding='utf-8'))['attempts'], install.SWITCH_ATTEMPTS)
+            s = self.setup('manage', current=cur)
+            with mock.patch.object(s, '_run') as worker:
+                self.assertEqual(s.start('small').get('code'), 'pending')
+                worker.assert_not_called()
+            s.cancel()
+            self.assert_personal(new, files)
+        with mock.patch.object(s, '_run'):
+            job = s.start('small')
+        s.cancel()
+        self.assertEqual(api.startup(self.settings), (None, None))
+        api.opened(self.settings, cur, None)
+        self.assertEqual((cur / install.CATALOG).read_text(encoding='utf-8'), 'old')
+        self.assert_personal(Path(job['kept_files']), files)
+        self.assertFalse(pend.exists())
+
+    def test_expired_switch_waits_when_the_recovery_location_cannot_be_saved(self):
+        cur, new, work, pend, files = self.blocked_switch()
+        with self.fail_replace(lambda a, b: a == cur or a in (new / p for p in files)):
+            for attempt in range(install.SWITCH_ATTEMPTS):
+                lib, note = api.startup(self.settings)
+                if attempt < install.SWITCH_ATTEMPTS - 1:
+                    api.opened(self.settings, lib, note)
+        saved = install._write_json
+
+        def full(path, data):
+            if path == pend.with_name('kept.json'):
+                raise OSError(errno.ENOSPC, 'full')
+            return saved(path, data)
+
+        with mock.patch.object(install, '_write_json', full):
+            api.opened(self.settings, cur, note)
+        self.assertTrue(pend.exists())
+        self.assert_personal(new, files)
+        lib, note = api.startup(self.settings)
+        api.opened(self.settings, lib, note)
+        self.assertFalse(pend.exists())
+        self.assert_personal(Path(self.kept_location(self.setup('manage', current=cur))), files)
+
+    def test_missing_target_needs_its_old_library_back_before_replacement(self):
+        cur, new, work, pend, files = self.blocked_switch()
+        with self.fail_replace(lambda a, b: b == cur):
+            lib, note = api.startup(self.settings)
+        self.assertIsNone(lib)
+        self.assertTrue(note.get('again'))
+        old = Path(json.loads(pend.read_text(encoding='utf-8'))['old'])
+        self.assertEqual((old / install.CATALOG).read_text(encoding='utf-8'), 'old')
+        s = self.setup()
+        with mock.patch.object(s, '_run') as worker:
+            self.assertEqual(s.start('small').get('code'), 'pending')
+            worker.assert_not_called()
+        s.cancel()
+        self.assert_personal(new, files)
+        lib, note = api.startup(self.settings)
+        api.opened(self.settings, lib, note)
+        self.assert_personal(cur, files)
+        self.assertEqual((cur / install.CATALOG).read_text(encoding='utf-8'), 'new')
+        self.assertFalse(pend.exists())
+
+    def test_locked_done_job_cannot_cancel_recovery_even_when_pending_read_fails(self):
+        cur, new, work, pend, files = self.blocked_switch()
+        s = self.setup('manage', current=cur)
+        with mock.patch.object(s, '_run'):
+            s.start('small')
+        s.job['state'] = 'done'
+        s._save_job()
+        with self.fail_replace(lambda a, b: a == cur or a in (new / p for p in files)):
+            lib, note = api.startup(self.settings)
+        with mock.patch.object(Path, 'unlink', side_effect=PermissionError):
+            api.opened(self.settings, lib, note)
+        self.assertTrue(api._job_file(self.settings).exists())
+        cancelled = self.setup('manage', current=cur).cancel()
+        self.assert_personal(new, files)
+        self.assertIsNone(cancelled)
+        # The recovery receipt and the switch reader use different ways to open the record.
+        for method in ('read_text', 'read_bytes', 'open'):
+            read = getattr(Path, method)
+
+            def locked(path, *args, **kw):
+                if path == pend:
+                    raise PermissionError('pending file locked')
+                return read(path, *args, **kw)
+
+            with self.subTest(method=method), mock.patch.object(Path, method, locked):
+                lib, note = api.startup(self.settings)
+                self.assertTrue(note and note.get('unreadable'))
+                api.opened(self.settings, lib or cur, note)
+                self.assertIsNone(self.setup('manage', current=cur).cancel())
+                self.assert_personal(new, files)
+                self.assertTrue(pend.exists())
+        lib, note = api.startup(self.settings)
+        api.opened(self.settings, lib, note)
+        self.assert_personal(cur, files)
+        self.assertFalse(pend.exists())
+
+    def test_cancelling_a_freshly_staged_job_still_frees_the_unpack(self):
+        cur, new, work, pend, files = self.blocked_switch()
+        s = self.setup('manage', current=cur)
+        with mock.patch.object(s, '_run'):
+            s.start('small')
+        s.job['state'] = 'done'
+        s._save_job()
+        self.assertEqual(self.setup('manage', current=cur).cancel()['error']['code'], 'cancelled')
+        self.assertFalse(new.parent.exists())
+        self.assertFalse(pend.exists())
+        self.assert_personal(cur, files)
+
+    def test_bad_retry_count_does_not_authorize_cleanup(self):
+        for value in (None, '3', -1, True):
+            with self.subTest(value=value):
+                cur, new, work, pend, files = self.blocked_switch()
+                install.carry_over(cur, new)
+                record = json.loads(pend.read_text(encoding='utf-8'))
+                install._write_json(pend, dict(record, attempts=value))
+                lib, note = api.startup(self.settings)
+                api.opened(self.settings, lib or cur, note)
+                self.assert_personal(new, files)
+                self.assertTrue(pend.exists())
+                install._write_json(pend, dict(record, attempts=1))
+                lib, note = api.startup(self.settings)
+                api.opened(self.settings, lib, note)
+                self.assert_personal(cur, files)
 
     def test_ai_only_in_manage_mode(self):
         cur = self.lib(self.parent / 'LastbookData', '{}')
@@ -2810,6 +3017,307 @@ class Switching(Base):
         self.assertFalse((self.parent / 'LastbookData.setup' / 'unpack').exists())
         self.assertEqual(api.startup(self.settings), (None, None))
 
+    def deferred_with_files(self):
+        cur, new = self.deferred()
+        files = {Path('models', 'local.gguf'): b'only local model',
+                 Path('derived', 'geo', 'addresses', 'DE.sqlite'): b'only address index'}
+        for part, data in files.items():
+            (new / part).parent.mkdir(parents=True, exist_ok=True)
+            (new / part).write_bytes(data)
+        return self.setup('manage', current=cur), new, {part: sha(data) for part, data in files.items()}
+
+    def assert_recovered(self, folder, hashes):
+        self.assertEqual({part: sha((folder / part).read_bytes()) for part in hashes}, hashes)
+
+    def test_another_library_keeps_both_files_after_a_refused_switch(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        job = s.use(str(other))
+        self.assertEqual(job['state'], 'done')
+        self.assertEqual(job['folder'], str(other))
+        self.assertEqual(set(hashes.values()), {sha(p.read_bytes()) for p in new.parent.parent.rglob('*') if p.is_file()})
+        kept = Path(job['kept_files'])
+        self.assertEqual(kept.parent.parent, new.parent.parent)
+        self.assertTrue(kept.parent.name.startswith('kept-'))
+        self.assertFalse((kept / install.CATALOG).exists())
+        self.assertFalse(api._pending_file(self.settings).exists())
+        self.assert_recovered(kept, hashes)
+        api.opened(self.settings, other, None)
+        self.assert_recovered(kept, hashes)
+
+    def test_blocked_recovery_leaves_the_original_switch_retryable(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        before = pend.read_bytes()
+        settings = (self.settings / 'setup.json').read_bytes()
+        with self.in_use(new.parent, 99):
+            for attempt in (lambda: s.use(str(other)), lambda: s.start('small', False)):
+                response = attempt()
+                self.assertTrue(pend.exists())
+                self.assertEqual(pend.read_bytes(), before)
+                self.assertEqual(response.get('code'), 'pending')
+                self.assertIn('restart', response['error'])
+                self.assertEqual((self.settings / 'setup.json').read_bytes(), settings)
+                self.assertFalse(api._job_file(self.settings).exists())
+                self.assertFalse(s._running())
+                self.assert_recovered(new, hashes)
+        lib, note = api.startup(self.settings)
+        self.assertFalse(note.get('error'))
+        self.assert_recovered(lib, hashes)
+
+    def test_cancel_after_blocked_replacement_keeps_both_files_and_retry(self):
+        s, new, hashes = self.deferred_with_files()
+        pending = api._pending_file(self.settings)
+        before = pending.read_bytes()
+        # Block both a move of the whole unpack and attempts to save its folders separately.
+        with (self.in_use(new.parent, 99), self.in_use(new / 'models', 99),
+              self.in_use(new / 'derived' / 'geo' / 'addresses', 99)):
+            response = s.start('small', False)
+            if s.public_job():  # Old Setup starts the replacement and fails in the worker.
+                self.assertEqual(self.wait(s)['state'], 'failed')
+            self.assert_recovered(new, hashes)
+        # Once the lock is gone, even a late Cancel must leave the refused upgrade alone.
+        s.cancel()
+        remaining = {sha(p.read_bytes()) for part in hashes for p in self.parent.rglob(part.name) if p.is_file()}
+        self.assertEqual(remaining, set(hashes.values()))
+        self.assert_recovered(new, hashes)
+        self.assertEqual(pending.read_bytes(), before)
+        self.assertEqual(response.get('code'), 'pending')
+        self.assertIsNone(s.public_job())
+        lib, note = api.startup(self.settings)
+        self.assertFalse(note.get('error'))
+        self.assert_recovered(lib, hashes)
+
+    def test_replacement_download_cannot_discard_the_only_copies_on_cancel(self):
+        s, new, hashes = self.deferred_with_files()
+        # A retry of the same download reuses the unpack instead of calling _set_aside.
+        stamp = {'pack': 'small', 'revision': s.manifest.pack('small')['revision'], 'files': [sha(self.zip)]}
+        (new.parent / 'unpacked-from.json').write_text(json.dumps(stamp), encoding='utf-8')
+        hold = self.files.hold['Lastbook-Small.zip'] = Hold(10)
+        try:
+            job = s.start('small', False)
+            self.assertTrue(hold.reached.wait(10), job)
+            # Let the server finish the response as soon as cancel has signalled the worker.
+            join = s._join
+            def release_and_join():
+                hold.release.set()
+                join()
+            with mock.patch.object(s, '_join', release_and_join):
+                self.assertEqual(s.cancel()['error']['code'], 'cancelled')
+        finally:
+            hold.release.set()
+        self.assertFalse(api._pending_file(self.settings).exists())
+        for part, digest in hashes.items():
+            self.assertIn(digest, [sha(p.read_bytes()) for p in new.parent.parent.rglob(part.name)])
+        self.assertIn('kept_files', job)
+        self.assert_recovered(Path(job['kept_files']), hashes)
+
+    def test_selecting_the_waiting_unpack_itself_leaves_the_switch_alone(self):
+        s, new, hashes = self.deferred_with_files()
+        self.assertEqual(s.use(str(new)).get('code'), 'pending')
+        self.assertTrue(api._pending_file(self.settings).is_file())
+        self.assert_recovered(new, hashes)
+
+    def test_unable_to_clear_the_retry_record_restores_the_staged_files(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        before = pend.read_bytes()
+        with mock.patch.object(Path, 'unlink', side_effect=PermissionError):
+            self.assertEqual(s.use(str(other)).get('code'), 'pending')
+        self.assertEqual(pend.read_bytes(), before)
+        self.assert_recovered(new, hashes)
+
+    def kept_location(self, s):
+        with mock.patch.object(s, 'hardware', return_value={}), mock.patch.object(s, 'recommend', return_value={}):
+            return s.state().get('kept_files')
+
+    def test_kept_location_when_both_record_removal_and_restoring_the_unpack_fail(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        before = pend.read_bytes()
+        decoy = new.parent.parent / 'kept-earlier' / install.DATA_NAME / 'models'
+        decoy.mkdir(parents=True)
+        (decoy / 'local.gguf').write_bytes(b'another model')
+        replace, unlink = os.replace, Path.unlink
+
+        def lock_return(src, dst):
+            if Path(dst) == new.parent:
+                raise PermissionError
+            replace(src, dst)
+
+        def lock_record(path, *args, **kw):
+            if path == pend:
+                raise PermissionError
+            unlink(path, *args, **kw)
+
+        with mock.patch.object(os, 'replace', lock_return), mock.patch.object(Path, 'unlink', lock_record):
+            error = s.use(str(other))
+            self.assertEqual(error.get('code'), 'pending')
+            self.assertIn('kept_files', error)
+            kept = Path(error['kept_files'])
+            self.assertIn(str(kept), error['error'])
+            self.assertFalse(new.exists())
+            self.assert_recovered(kept, hashes)
+            self.assertEqual(s.start('small', False).get('kept_files'), str(kept))
+            self.assertIsNone(s.cancel())    # a late click must not discard the only copies
+            self.assertFalse(s._running())
+            self.assertEqual(pend.read_bytes(), before)
+            lib, note = api.startup(self.settings)
+            self.assertEqual(lib, s.current)
+            self.assertEqual((lib / install.CATALOG).read_text(encoding='utf-8'), 'old')
+            self.assertIn(str(kept), note['error'])
+            api.opened(self.settings, lib, note)
+            s = self.setup('manage', current=lib)
+            self.assertEqual(self.kept_location(s), str(kept))
+            self.assertEqual(pend.read_bytes(), before)
+            self.assert_recovered(kept, hashes)
+        job = s.use(str(other))
+        self.assertEqual(job['state'], 'done')
+        self.assertEqual(job['kept_files'], str(kept))
+        self.assertFalse(pend.exists())
+        self.assertEqual(s.finish()['folder'], str(other))
+        api.opened(self.settings, other, None)
+        reopened = self.setup('manage', current=other)
+        self.assertEqual(self.kept_location(reopened), str(kept))
+        self.assert_recovered(kept, hashes)
+        self.assertEqual((decoy / 'local.gguf').read_bytes(), b'another model')
+
+    def test_kept_location_after_a_stop_between_move_and_record_removal(self):
+        s, new, hashes = self.deferred_with_files()
+        with mock.patch.object(Path, 'unlink', side_effect=SystemExit), self.assertRaises(SystemExit):
+            s.start('small', False)
+        self.assertFalse(new.exists())
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, s.current)
+        self.assertEqual((lib / install.CATALOG).read_text(encoding='utf-8'), 'old')
+        api.opened(self.settings, lib, note)
+        s = self.setup('manage', current=lib)
+        kept = self.kept_location(s)
+        self.assertIsNotNone(kept)
+        self.assert_recovered(Path(kept), hashes)
+        # A new, local download stages and activates normally. No old retry is applied to it.
+        job = s.use(str(self.tmp / 'Lastbook-Small.zip'))
+        self.assertEqual(self.wait(s)['state'], 'done', job)
+        lib, note = api.startup(self.settings)
+        self.assertNotIn('error', note)
+        self.assertEqual((lib / install.CATALOG).read_text(encoding='utf-8'), '{"records": []}')
+        api.opened(self.settings, lib, note)
+        self.assert_recovered(Path(kept), hashes)
+        self.assertFalse(api._pending_file(self.settings).exists())
+
+    def test_kept_location_after_a_stop_during_cleanup(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        with mock.patch.object(api, '_drop_except', side_effect=SystemExit), self.assertRaises(SystemExit):
+            s.use(str(other))
+        self.assertFalse(api._pending_file(self.settings).exists())
+        self.assertEqual(api.startup(self.settings), (None, None))
+        api.opened(self.settings, s.current, None)
+        s = self.setup('manage', current=s.current)
+        kept = self.kept_location(s)
+        self.assertIsNotNone(kept)
+        self.assert_recovered(Path(kept), hashes)
+        self.assertEqual(s.use(str(other))['state'], 'done')
+        self.assert_recovered(Path(kept), hashes)
+
+    def test_kept_location_does_not_override_a_fresh_unpack_or_disappear_on_a_blocked_move(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        retry = pend.read_bytes()
+        kept = s.use(str(other))['kept_files']
+        self.lib(new, 'another')
+        (new / 'models').mkdir()
+        (new / 'models' / 'next.gguf').write_bytes(b'next model')
+        pend.write_bytes(retry)      # even reusing the exact retry, a new unpack has priority
+        with self.in_use(new.parent, 99):
+            self.assertEqual(s.use(str(other)).get('code'), 'pending')
+        self.assertEqual(self.kept_location(s), kept)
+        self.assertEqual(pend.read_bytes(), retry)
+        lib, note = api.startup(self.settings)
+        self.assertNotIn('error', note)
+        self.assertEqual((lib / install.CATALOG).read_text(encoding='utf-8'), 'another')
+        self.assertEqual((lib / 'models' / 'next.gguf').read_bytes(), b'next model')
+        self.assert_recovered(Path(kept), hashes)
+
+    def test_unplugged_drive_before_recovery_preserves_a_retry_on_startup(self):
+        s, _, hashes = self.deferred_with_files()
+        other = self.lib(self.tmp / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        retry = pend.read_bytes()
+        removed = self.parent.rename(self.tmp / 'disconnected')
+        lib, note = api.startup(self.settings)
+        self.assertIsNone(lib)
+        api.opened(self.settings, other, note)
+        self.assertTrue(pend.exists())
+        self.assertEqual(pend.read_bytes(), retry)
+        removed.rename(self.parent)
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, s.current)
+        api.opened(self.settings, lib, note)
+        self.assertFalse(pend.exists())
+        self.assert_recovered(lib, hashes)
+
+    def test_unplugged_drive_before_choosing_another_library_keeps_files_on_cancel(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.tmp / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        retry = pend.read_bytes()
+        removed = self.parent.rename(self.tmp / 'disconnected')
+        result = s.use(str(other))
+        after = pend.read_bytes() if pend.exists() else None
+        removed.rename(self.parent)
+        self.assert_recovered(new, hashes)
+        with mock.patch.object(s, '_run'):
+            job = s.start('small')
+        s.cancel()
+        self.assertEqual({sha(p.read_bytes()) for p in new.parent.parent.rglob('*') if p.is_file()}, set(hashes.values()))
+        self.assertIn('kept_files', job)
+        self.assert_recovered(Path(job['kept_files']), hashes)
+        self.assertEqual(after, retry)
+        self.assertEqual(result.get('code'), 'pending')
+        self.assertIn('Reconnect', result['error'])
+        self.assertFalse(pend.exists())
+
+    def test_kept_location_when_the_drive_is_temporarily_unavailable(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.tmp / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        retry = pend.read_bytes()
+        with mock.patch.object(Path, 'unlink', side_effect=SystemExit), self.assertRaises(SystemExit):
+            s.use(str(other))
+        removed = self.parent.rename(self.tmp / 'disconnected')
+        lib, note = api.startup(self.settings)
+        self.assertIsNone(lib)
+        api.opened(self.settings, other, note)
+        self.assertEqual(s.use(str(other)).get('code'), 'pending')
+        self.assertEqual(pend.read_bytes(), retry)
+        removed.rename(self.parent)
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, s.current)
+        self.assertFalse(pend.exists())
+        self.assert_recovered(Path(self.kept_location(s)), hashes)
+
+    def test_kept_location_is_not_replaced_by_empty_folders_after_carry_back(self):
+        s, new, hashes = self.deferred_with_files()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        pend = api._pending_file(self.settings)
+        retry = pend.read_bytes()
+        kept = s.use(str(other))['kept_files']
+        self.lib(new, 'another')
+        for part in hashes:
+            (new / part).parent.mkdir(parents=True)
+        pend.write_bytes(retry)
+        with mock.patch.object(Path, 'iterdir', side_effect=PermissionError):
+            self.assertEqual(s.use(str(other)).get('code'), 'pending')     # unreadable is not empty
+        self.assertEqual(pend.read_bytes(), retry)
+        self.assertNotIn('kept_files', s.use(str(other)))
+        self.assertEqual(self.kept_location(s), kept)
+        self.assert_recovered(Path(kept), hashes)
+
     def test_choosing_the_switch_target_keeps_a_deferred_switch(self):
         """With another library open, choosing the one the refused switch upgrades keeps the switch and its unpack."""
         cur, new = self.deferred()
@@ -2839,8 +3347,8 @@ class Switching(Base):
             with self.in_use(cur, 99):
                 lib, note = api.startup(self.settings)
             self.assertIn('error', note)
-            self.assertEqual(api._pending_file(self.settings).exists(), attempt < 3)
             api.opened(self.settings, lib, note)
+            self.assertEqual(api._pending_file(self.settings).exists(), attempt < 3)
         self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
         self.assertFalse(new.exists())          # given up: cleared as before
 

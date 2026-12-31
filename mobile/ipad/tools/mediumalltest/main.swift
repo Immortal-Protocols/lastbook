@@ -75,6 +75,37 @@ check("video copies listed for Medium", InstallCatalog.entry(.videoCopies, "medi
 check("video copies listed for All", InstallCatalog.entry(.videoCopies, "all") != nil,
       "InstallCatalog.videoCopies has only \"small\"")
 
+// ---------------------------------------------------------------- local AI model selection --
+print("== local AI: download selection and installed status")
+do {
+    let gemma = InstallCatalog.entry(.model, Gemma4.spec.id)!
+    let lfm = CatalogEntry(kind: .model, id: LFM25.spec.id, title: "LFM2.5 2.6B", installedBytes: LFM25.spec.size,
+                           revision: nil, files: [CatalogFile(name: LFM25.spec.file, url: gemma.files[0].url,
+                                                              size: LFM25.spec.size, sha256: LFM25.spec.sha256)],
+                           available: false, memoryBytes: 1)
+    let lfm3 = CatalogEntry(kind: .model, id: LFM3.spec.id, title: "LFM3 1.7B", installedBytes: LFM3.spec.size,
+                            revision: nil, files: [CatalogFile(name: LFM3.spec.file, url: gemma.files[0].url,
+                                                               size: LFM3.spec.size, sha256: LFM3.spec.sha256)],
+                            available: false, memoryBytes: 1)
+    check("model selection prefers available Gemma when disabled entries are reordered ahead of it",
+          InstallCatalog.model(in: [lfm, gemma])?.id == Gemma4.spec.id,
+          "selected \(String(describing: InstallCatalog.model(in: [lfm, gemma])?.id)) from [LFM2.5 (disabled), Gemma]")
+
+    let root = try library("model-fixture", pack: "small", map: "base", revision: "2026-11-13-small-v2")
+    try sparse(root.appendingPathComponent("models/\(LFM3.spec.file)"), LFM3.spec.size)
+    let p = InstallPlan.make(state: "TX", wantAI: true, env: env(root))
+    let m = item(p, .model)
+    check("a manually placed LFM3 at its expected size does not mark Gemma installed",
+          m?.id == "model:\(Gemma4.spec.id)" && m?.status == .toDownload,
+          "model item \(String(describing: m))")
+    check("the same manually placed LFM3 is installed for its own row",
+          InstallPlan.modelPlaced(root: root, entry: lfm3), "modelPlaced(LFM3) = false")
+    try sparse(root.appendingPathComponent("models/\(Gemma4.spec.file)"), Gemma4.spec.size)
+    let q = InstallPlan.make(state: "TX", wantAI: true, env: env(root))
+    check("Gemma's row is installed once Gemma's own file is in place", item(q, .model)?.status == .installed,
+          "model item \(String(describing: item(q, .model)))")
+}
+
 // ---------------------------------------------------------------- plans --
 let medium = try library("medium", pack: "medium", map: "CA")
 let allLib = try library("all", pack: "all", map: "us")

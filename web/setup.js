@@ -137,7 +137,8 @@
   const selectedState = () => skippedMap() ? '' : ((choice.map !== 'none' && choice.map) || (mapNow() !== 'us' && mapNow()) || ((cur() || {}).address_indexes || [])[0] || '');
   const addresses = () => (S.manifest && S.manifest.address_indexes) || [];
   const addressById = id => addresses().find(a => a.id === id);
-  const addressAdds = () => { const a = addressById(selectedState()); return a && a.available !== false && !((cur() || {}).address_indexes || []).includes(a.id) ? a : null };
+  const addressForMap = id => addressById(mapById(id)?.address_index || id);
+  const addressAdds = () => { const a = addressForMap(selectedState()); return a && a.available !== false && !((cur() || {}).address_indexes || []).includes(a.id) ? a : null };
   const mapMissing = () => !selectedState() && !skippedMap();
   const mapAdds = () => choice.map && choice.map !== 'none' && choice.map !== mapNow() && mapNow() !== 'us' ? mapById(choice.map) : null;
   function packSummary(p) {
@@ -340,8 +341,8 @@
     main.querySelectorAll('[data-pack-summary]').forEach(el => { el.textContent = packSummary(packById(el.dataset.packSummary)) });
     const selected = selectedState();
     const opts = maps().map(m => {
-      const a = addressById(m.id), included = now === 'us' || m.id === now;
-      const addressIncluded = ((cur() || {}).address_indexes || []).includes(m.id);
+      const a = addressForMap(m.id), included = now === 'us' || m.id === now;
+      const addressIncluded = ((cur() || {}).address_indexes || []).includes(a?.id);
       const off = !included && m.available === false;
       const bytes = (included ? 0 : packDl(m)) + (a && a.available !== false && !addressIncluded ? packDl(a) : 0);
       const details = off ? 'coming later' : bytes ? size(bytes) + ' download' : 'included';
@@ -351,7 +352,8 @@
     const mapIncluded = now === 'us' || selected === now;
     const bytes = (sel && !mapIncluded ? packDl(sel) : 0) + (a ? packDl(a) : 0);
     const disk = (sel && !mapIncluded ? sel.installed_bytes || 0 : 0) + (a ? a.installed_bytes || 0 : 0);
-    const unavailable = selected && addresses().length && (!addressById(selected) || addressById(selected).available === false);
+    const selectedAddress = addressForMap(selected);
+    const unavailable = selected && addresses().length && (!selectedAddress || selectedAddress.available === false);
     const sizes = { download: size(bytes), disk: size(disk) };
     let hint = skippedMap() ? (now === 'us' ? ['setup.addressesSkipped', 'No street-address search. You can add it later from Settings.'] : ['setup.mapSkipped', 'No local map. You can add one later from Settings.'])
       : !sel ? ['setup.chooseRegionHint', 'Select your state to continue.']
@@ -442,7 +444,8 @@
   async function start() {
     if (mapMissing()) { $('#mapSel')?.focus(); return }
     const b = $('#start'); b.disabled = true;
-    const r = await call('start', { pack: packNeedsInstall(packById(choice.pack)) ? choice.pack : null, ai: !!choice.ai && aiFits() && !(cur() || {}).model, map: mapAdds() ? choice.map : null, address_id: addressById(selectedState())?.available !== false && addressById(selectedState()) ? selectedState() : null, folder }).catch(e => ({ error: e.message }));
+    const address = addressForMap(selectedState());
+    const r = await call('start', { pack: packNeedsInstall(packById(choice.pack)) ? choice.pack : null, ai: !!choice.ai && aiFits() && !(cur() || {}).model, map: mapAdds() ? choice.map : null, address_id: address && address.available !== false ? address.id : null, folder }).catch(e => ({ error: e.message }));
     if (r && r.need_bytes) { shortfall = r; summary(); return }
     if (!r || r.error) { b.disabled = false; const n = $('#haveNote'); n.hidden = false; n.textContent = (r && r.error) || 'Setup could not start.'; return }
     S.job = r; go('job'); poll();

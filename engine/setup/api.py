@@ -672,8 +672,10 @@ class Setup:
             if map_id and (not mp or not mp['available']):
                 return {'error': 'That state’s map is not available yet.', 'code': 'unavailable'}
             requested_address = address_id
-            if not as_is:      # a library zip used as it is (use()) brings no address index its pack's map would add
-                address_id = address_id or map_id or (pack or {}).get('map') or cur.get('map')
+            if not as_is and not address_id:      # a library zip used as it is brings no extra address index
+                address_map = map_id or (pack or {}).get('map') or cur.get('map')
+                address_source = mp or (self.manifest.map(address_map) if address_map else None)
+                address_id = (address_source or {}).get('address_index') or address_map
             if address_id in ('base', 'us'):
                 address_id = next(iter(cur.get('address_indexes', [])), None)
             addresses = self.manifest.address_index(address_id) if address_id else None

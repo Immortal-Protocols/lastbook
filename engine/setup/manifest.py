@@ -102,10 +102,16 @@ def validate(m, allowed=None, *, bundled=False):
                         and isinstance(f.get('sha256'), str) and SHA.match(f['sha256']) and _from(f.get('url'), LIBRARY_HOSTS, allowed)):
                     return None
                 files.append({'name': f['name'], 'url': f['url'], 'size': f['size'], 'sha256': f['sha256'], 'kind': f.get('kind') or 'zip'})
+            pairing = {}
+            if key == 'maps' and 'address_index' in x:
+                address_id = x['address_index']
+                if not isinstance(address_id, str) or not NAME.fullmatch(address_id):
+                    return None
+                pairing['address_index'] = address_id
             available = bool(x.get('available')) and bool(files) and all(f['size'] for f in files)
             if available and not _int(x.get('installed_bytes')):
                 return None
-            entries.append({'id': x['id'], 'title': str(x.get('title') or x['id']), 'kind': str(x.get('kind') or 'state'),
+            entries.append({**pairing, 'id': x['id'], 'title': str(x.get('title') or x['id']), 'kind': str(x.get('kind') or 'state'),
                          'includes': str(x.get('includes') or ''),
                          'installed_bytes': x.get('installed_bytes') if _int(x.get('installed_bytes')) else None,
                          'download_bytes': sum(f['size'] for f in files), 'available': available, 'files': files})

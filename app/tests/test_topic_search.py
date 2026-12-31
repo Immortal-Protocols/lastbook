@@ -531,6 +531,44 @@ NOT_LANDSLIDE = ['bulging can', 'bulging cans', 'can is bulging', 'bulging disc'
                  'cracks in the wall', 'cracked wall', 'cracks', 'cracks in the foundation']
 TOPS = sorted({*TOPS, *BULGING, *NOT_LANDSLIDE})
 
+# The sanitation guide answered these searches and then did not say which choice. "latrine" and "latrines" are
+# keywords of the guide but of no choice, so they opened the guide with nothing chosen, and "trench", which the
+# latrine readings use twice ("Build a simple trench latrine", "WHO: shallow trench and family latrines"), was in
+# no guide at all. Same for the flood choice's own reading, "Clean dishes and utensils after flood contact":
+# "dishes" reached the guide alone and "utensils" reached nothing. [guide, choice] that must come first.
+#
+# These are gated phrases with an "unless" list, NOT hint words. The first revision of this PR made them hint
+# words, with a comment saying a hint word "ranks without jumping the queue". That was wrong, and it is worth
+# writing down why: a hint word scores 1.5, and so does "unable to breathe" on the breathing choice, so the hint
+# word ties it and wins the tie -- and "trench latrine" scored 4, which beat it outright. As hint words these
+# took "latrine and unable to breathe", "trench latrine and unable to breathe" and "wash dishes and unable to
+# breathe" away from the breathing choice. A hint word has no off switch; a phrase does. See #591.
+SANITATION_WORDS = {
+    'trench': ['sanitation', 'latrine'], 'trench latrine': ['sanitation', 'latrine'],
+    'dig a trench': ['sanitation', 'latrine'], 'shallow trench': ['sanitation', 'latrine'],
+    'latrine': ['sanitation', 'latrine'], 'latrines': ['sanitation', 'latrine'],
+    'dishes': ['sanitation', 'floodmess'], 'utensils': ['sanitation', 'floodmess'],
+    'wash dishes': ['sanitation', 'floodmess'], 'how to wash dishes': ['sanitation', 'floodmess'],
+    'washing utensils': ['sanitation', 'floodmess'],
+}
+# What those hint words must leave alone. "open ground" keeps the latrine choice it already had, and "high ground"
+# is untouched -- which is why "groundwater" is not a hint word here, even though the latrine readings use it:
+# "ground" starts "groundwater", so it would put a sanitation row on "high ground".
+SANITATION_UNDISTURBED = {
+    # Urgent controls, in BOTH wordings. "not breathing" scores 2.5 on the breathing choice and "unable to
+    # breathe" only 1.5, so the weak wording is the one a new word can tie and beat. These three were wrong in
+    # the first revision of this PR and are what the "unless" list exists for.
+    'latrine and not breathing': ['hurt', 'breathing'],
+    'latrine and unable to breathe': ['hurt', 'breathing'],
+    'trench latrine and unable to breathe': ['hurt', 'breathing'],
+    'wash dishes and unable to breathe': ['hurt', 'breathing'],
+    'open ground': ['sanitation', 'latrine'], 'high ground': ['disaster', 'earthquake-now'],
+    'mud': ['disaster', 'landslide'], 'flooded rooms': ['sanitation', 'floodmess'],
+    'backed up drain': ['sanitation', 'floodmess'],
+    'clean dishes after a flood': ['disaster', 'earthquake-after'],
+}
+TOPS = sorted({*TOPS, *SANITATION_WORDS, *SANITATION_UNDISTURBED})
+
 # A plural reached the guide and then no choice, because a search word has to START a hay word: "generator" is in
 # three choices' labels, but "generators" starts none of them, so the plural lost all three. Same for "seeds"
 # against "seed" and, one letter further out, "fermentation" against the hint's "fermenting" and "distilling"
@@ -1041,6 +1079,13 @@ class TopicSearch(unittest.TestCase):
             for q in DRANK_NOT_POISON:
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertNotIn(['hurt', 'poison'], top[q])
+
+    def test_the_sanitation_guide_says_which_choice(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**SANITATION_WORDS, **SANITATION_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
 
     def test_a_plural_reaches_the_same_choices_as_its_singular(self):
         for r in self.modes:

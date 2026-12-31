@@ -572,5 +572,127 @@ class VideoSearch(unittest.TestCase):
         self.assertNotIn('tx-alone', [h['doc_id'] for h in assistant.hybrid('rain barrel', 6, 'video')])
 
 
+class TranscriptPlacement567(unittest.TestCase):
+    """The transcript box lands after the outermost player that owns the captions
+    <track>, on every page shape the issue collected, and the served page stays in
+    standards mode (issue #567)."""
+
+    VTT = (b'WEBVTT\n\n00:01.000 --> 00:05.000\nhello\n')
+
+    def read(self, src):
+        return self.VTT if src.endswith('.vtt') else None
+
+    def placed(self, page):
+        rendered = saved_pages.rewrite(page, self.read)
+        self.assertEqual(rendered.count(b'class="lb-transcript"'), 1,
+                         'exactly one transcript box, on every page shape')
+        return rendered
+
+    def test_audio_then_video_transcript_directly_after_the_audio(self):
+        page = (b'<!DOCTYPE html><html><body>'
+                b'<audio controls><track src="captions.vtt"></audio>'
+                b'<video controls></video>'
+                b'</body></html>')
+        rendered = self.placed(page)
+        i_close_audio = rendered.find(b'</audio>') + len(b'</audio>')
+        i_box = rendered.find(b'class="lb-transcript"')
+        i_open_video = rendered.find(b'<video')
+        self.assertTrue(i_close_audio < i_box < i_open_video,
+                        'the box sits directly after the audio, before the uncaptioned video')
+
+    def test_uppercase_video_close_is_found(self):
+        page = b'<!DOCTYPE html><html><body><VIDEO controls><track src="captions.vtt"></VIDEO></body></html>'
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'),
+                           rendered.rfind(b'</VIDEO>'), 'the box is past the real close, not inside <!DOCTYPE>')
+        self.assertTrue(rendered.startswith(b'<!DOCTYPE html><'), 'the doctype stays whole')
+
+    def test_unclosed_video_places_the_box_at_the_end(self):
+        page = b'<!DOCTYPE html><html><body><video controls><track src="captions.vtt"></body></html>'
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'), page.find(b'<track'))
+
+    def test_unclosed_video_followed_by_audio(self):
+        page = (b'<!DOCTYPE html><html><body><video controls><track src="captions.vtt">'
+                b'<audio controls></audio></body></html>')
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'), rendered.rfind(b'</audio>'))
+
+    def test_close_inside_a_comment_does_not_end_the_player(self):
+        page = (b'<!DOCTYPE html><html><body><video controls><!-- </video> -->'
+                b'<track src="captions.vtt"></video></body></html>')
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'), rendered.rfind(b'</video>'))
+
+    def test_commented_out_track_before_the_real_one(self):
+        page = (b'<!DOCTYPE html><html><body><video controls>'
+                b'<!-- <track src="nope.vtt"> --><track src="captions.vtt"></video></body></html>')
+        rendered = self.placed(page)
+        self.assertEqual(rendered.count(b'class="lb-transcript"'), 1)
+
+    def test_nested_video_with_the_track_in_the_inner_one(self):
+        page = (b'<!DOCTYPE html><html><body>'
+                b'<video id="outer"><video id="inner"><track src="captions.vtt"></video></video>'
+                b'</body></html>')
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'),
+                           rendered.rfind(b'</video>'), 'outside every player')
+
+    def test_player_named_in_script_text_is_not_the_owner(self):
+        page = (b'<!DOCTYPE html><html><body><script>'
+                b'var x = "<video><track src=\'captions.vtt\'>";'
+                b'</script><video controls><track src="captions.vtt"></video></body></html>')
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'), rendered.rfind(b'</video>'))
+
+    def test_gt_inside_a_quoted_attribute_does_not_end_the_tag(self):
+        page = (b'<!DOCTYPE html><html><body>'
+                b'<video data-x="a>b" controls><track src="captions.vtt"></video>'
+                b'</body></html>')
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'), rendered.rfind(b'</video>'))
+
+    def test_custom_element_before_the_player(self):
+        page = (b'<!DOCTYPE html><html><body><style-guide>'
+                b'<video controls><track src="captions.vtt"></video></style-guide></body></html>')
+        rendered = self.placed(page)
+        self.assertEqual(rendered.count(b'class="lb-transcript"'), 1)
+
+    def test_noscript_player_is_rendered_and_found(self):
+        page = (b'<!DOCTYPE html><html><body>'
+                b'<noscript><video controls><track src="captions.vtt"></video></noscript>'
+                b'</body></html>')
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'), rendered.rfind(b'</video>'))
+
+    def test_svg_title_before_the_player(self):
+        page = (b'<!DOCTYPE html><html><body><svg><title/></svg>'
+                b'<video controls><track src="captions.vtt"></video></body></html>')
+        rendered = self.placed(page)
+        self.assertEqual(rendered.count(b'class="lb-transcript"'), 1)
+
+    def test_audio_inside_video_the_box_goes_after_the_outer_video(self):
+        page = (b'<!DOCTYPE html><html><body>'
+                b'<video controls><audio><track src="captions.vtt"></audio></video>'
+                b'</body></html>')
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'),
+                           rendered.rfind(b'</video>'), 'outside every player')
+
+    def test_closed_audio_is_not_the_owner_of_a_track_outside_it(self):
+        page = (b'<!DOCTYPE html><html><body>'
+                b'<video><audio></audio><track src="captions.vtt"></video>'
+                b'<div hidden><audio></audio></div>'
+                b'</body></html>')
+        rendered = self.placed(page)
+        self.assertLess(rendered.find(b'class="lb-transcript"'),
+                        rendered.find(b'<div hidden'), 'not sent after the hidden, unrelated player')
+
+    def test_ordinary_video_still_places_after_its_close(self):
+        page = b'<!DOCTYPE html><html><body><video><track src="captions.vtt"></video></body></html>'
+        rendered = self.placed(page)
+        self.assertGreater(rendered.find(b'class="lb-transcript"'), rendered.rfind(b'</video>'))
+
+
 if __name__ == '__main__':
     unittest.main()

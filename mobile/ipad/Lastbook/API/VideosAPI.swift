@@ -91,8 +91,13 @@ struct VideosAPI: RouteGroup {
         if row == "guides" { rs = guideVideos().compactMap { Catalog.shared.get($0.s("id")) } }
         else { rs = Catalog.shared.records.filter { $0.s("kind") == "video" && (row == "" || row == "all" || vrowOf($0) == row) } }
         if !q.isEmpty {
-            let words = q.lowercased().split(separator: " ").map(String.init)
-            rs = rs.filter { r in let t = (r.s("title") + " " + r.s("publisher")).lowercased(); return words.allSatisfy(t.contains) }
+            // the words as typed, or as the search reads them: no stop words, a plural finds its singular, a few other words
+            let words = q.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+            let groups = LibraryAPI.queryGroups(q).1
+            rs = rs.filter { r in
+                let t = (r.s("title") + " " + r.s("publisher")).lowercased()
+                return words.allSatisfy(t.contains) || groups.allSatisfy { $0.contains(where: t.contains) }
+            }
         }
         let d: (Rec) -> Double = { $0.d("duration") }
         switch length {

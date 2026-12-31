@@ -35,7 +35,7 @@ if __name__ == '__main__':  # --data must be known before the paths below are wo
 
 import engine.paths as lastbook_paths  # noqa: E402  (data folder and program folder can differ in the packaged app)
 from engine.paths import ro_uri  # noqa: E402
-from engine import saved_pages, address_search, encyclopedias  # noqa: E402
+from engine import saved_pages, address_search, encyclopedias, water_geometry  # noqa: E402
 from engine.setup import api as setup_api  # noqa: E402  (the one module that may download: only when the person asks)
 HERE = lastbook_paths.DATA  # holds derived/
 APP = lastbook_paths.APP  # holds web/ and content/
@@ -913,11 +913,19 @@ def _map_tile(z, x, y, version):
                       'WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=? ORDER BY f.id',
                       (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)).fetchall()
     if WATERDB.exists():  # NHD lakes, reservoirs, ponds and marsh outlines
-        wdb = getattr(_tls, 'water', None) or sqlite3.connect(ro_uri(WATERDB), uri=True, check_same_thread=False)
-        _tls.water = wdb
-        rows += wdb.execute('SELECT f.layer,f.cls,f.name,f.geom FROM feat_idx i JOIN feat f ON f.id=i.id '
-                            'WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=?',
-                            (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)).fetchall()
+        if getattr(_tls, 'water', None) is None:
+            wdb = sqlite3.connect(ro_uri(WATERDB), uri=True, check_same_thread=False)
+            try:
+                codec = water_geometry.encoding(wdb)
+            except ValueError:
+                codec = None   # An unknown encoding leaves the other map layers usable.
+            _tls.water = wdb, codec
+        wdb, codec = _tls.water
+        if codec is not None:
+            water_rows = wdb.execute('SELECT f.layer,f.cls,f.name,f.geom FROM feat_idx i JOIN feat f ON f.id=i.id '
+                                     'WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=?',
+                                     (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)).fetchall()
+            rows.extend(water_geometry.rows_as_legacy(water_rows) if codec == water_geometry.COMPACT else water_rows)
     layers = {}
     tol = 2.0 if z <= 6 else 1.2 if z <= 9 else 0.7 if z < 15 else 0.4
     for layer, cls, name, geom in rows:

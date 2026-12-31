@@ -1,6 +1,6 @@
 #!/bin/sh
 # lastbooksrc: the GStreamer source for lastbook://app/videos/ (WebKitGTK's player has none for a custom scheme; shell_linux.py points
-# the web process at gst/). One build command for every Linux package (build_app_linux.sh, and the Flatpak pilot of #424).
+# the web process at gst/). One build command for every Linux package (build_app_linux.sh, flatpak/org.lastbook.Lastbook.yml).
 #   sh packaging/linux/gst/build_lastbooksrc.sh OUT.so
 # Needs gcc, pkg-config and GStreamer's development files.
 set -eu

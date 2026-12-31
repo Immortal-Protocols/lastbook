@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The app folder every Linux package ships: /opt/lastbook in the .deb (build_app_linux.sh), and /app/lastbook in the Flatpak
-pilot (#424). One list of program files for all of them, so a module the app starts importing reaches every
+(flatpak/org.lastbook.Lastbook.yml). One list of program files for all of them, so a module the app starts importing reaches every
 package or none: app/tests/test_stage_linux.py follows the app's imports and fails when one is missing here.
 
   python3 -I -B packaging/linux/stage_linux.py --source . --ship SHIP --vendor VENDOR --plugin libgstlastbooksrc.so --opt OPT

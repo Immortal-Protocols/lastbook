@@ -33,6 +33,7 @@ SAVE_EVERY = 2.0
 RECOMMEND_MARGIN = 5 * 10 ** 9     # beyond what the install needs, so the disk is not left full
 RECOMMEND_MARGIN_MAX = 20 * 10 ** 9
 MAX_BODY = 64 * 1024
+MODEL_COPY_CHUNK = 8 * 1024 * 1024
 ACTIVE = ('waiting', 'downloading', 'verifying', 'unpacking', 'activating', 'copying')
 FAT_MAX = 4 * 2 ** 30 - 1        # the largest file FAT32 can hold
 CLOUD_RECHECK_S = 600             # how long a count of the library's iCloud-only files is kept before the next one (#362)
@@ -78,6 +79,24 @@ def _sha256(path, control, progress):
             done += len(b)
             progress(done, total)
     return h.hexdigest()
+
+
+def _copy_model(src, dest, size, control, progress):
+    """Copy to Setup's scratch file. Never write more than the space allowed for this model."""
+    done = 0
+    with open(src, 'rb') as source, open(dest, 'xb') as copy:
+        while done < size:
+            control.check()
+            chunk = source.read(min(MODEL_COPY_CHUNK, size - done))
+            control.check()
+            if not chunk:
+                break
+            copy.write(chunk)
+            done += len(chunk)
+            progress(done)
+        control.check()
+        if done != size or source.read(1):
+            raise download.Failed('copy', 'The model file changed size. Check the original file and retry.')
 
 
 def _drop_cache(fd):
@@ -295,8 +314,10 @@ class Setup:
         if {(i.get('kind'), i.get('id')) for i in items} != wanted:
             return None
         names = ([f['name'] for f in pack['files']] if pack else []) + ([f['name'] for f in mp['files']] if mp else []) + ([f['name'] for f in addresses['files']] if addresses else []) + ([model['file']] if model else [])
+        # A local model drive can be reconnected between Resume and Retry.
+        local_model = model['file'] if model and pack and plan.get('switch') else None
         sources = {n: str(v) for n, v in (plan.get('sources') or {}).items()
-                   if n in names and isinstance(v, str) and Path(v).name == n and Path(v).is_file()}
+                   if n in names and isinstance(v, str) and Path(v).name == n and (n == local_model or Path(v).is_file())}
         check_only = bool(plan.get('check_only'))
         if check_only:            # Check now stays read-only after a restart: nothing to fetch, switch or take from elsewhere
             if mp or addresses or not plan.get('repair') or target != self.current:
@@ -324,14 +345,31 @@ class Setup:
         if plan.get('map_new'):
             clean['map_new'] = str(work / 'unpack-map' / DATA_NAME)
         if plan.get('model_file') and model:
+            # Recover the path only. A saved job cannot vouch for the current model bytes.
             clean['model_file'] = str((target if switch else Path(self.current or target)) / 'models' / model['file'])
-            if plan.get('model_sha256'):
-                clean['model_sha256'] = model['sha256']
+        for owner in [job, *items]:
+            error = owner.get('error')
+            if not isinstance(error, dict) or 'staged_model' not in error:
+                continue
+            # Only show recovery instructions for a file still in this job's own unpack.
+            lib = work / 'unpack' / DATA_NAME
+            staged = lib / 'models' / model['file'] if switch and model else None
+            try:
+                if staged and error['staged_model'] == str(staged):
+                    _check_pack_paths(work, work / 'unpack', lib, staged.parent, staged)
+                    if staged.is_file():
+                        continue
+            except (OSError, download.Failed):
+                pass
+            error.pop('staged_model')
+            error['message'] = 'Retry to check the model and the available space again.'
         job['plan'] = clean
         return job
 
     def _done_after_restart(self, plan, it, was):
         """(bytes done, bytes total) for an item found mid-run at startup, from what is on disk for the step it was in."""
+        if it['kind'] == 'model' and it.get('source') == 'found' and was in ('copying', 'verifying'):
+            return 0, plan['model']['size']                 # the local copy or check starts again
         if was == 'unpacking' and it['kind'] == 'map' and plan.get('map'):
             total = plan['map']['installed_bytes']
             return min(_tree_size(Path(plan['work']) / 'unpack-map'), total), total
@@ -1138,11 +1176,22 @@ class Setup:
 
     def _clean(self, job):
         """What the job made in its work folder goes; the person's own files and any library stay."""
-        work = Path(job['plan']['work'])
+        plan = job['plan']
+        work = Path(plan['work'])
         try:
             _check_pack_paths(work)
+            if self._stages(job):
+                # The manifest can change the name too. Clear no model left by an earlier job.
+                saved = _keep_staged_model(work, job=job)
+                if plan.get('switch') and plan.get('model'):
+                    if saved and (saved / plan['model']['file']).is_file():
+                        job['kept_model'] = str(saved / plan['model']['file'])
+                    for it in job['items']:     # Retry cannot reuse the unpack we are about to clear
+                        it['state'] = 'failed'
+                    if job is self.job:
+                        self._save_job()
         except (download.Failed, OSError):
-            return  # Cancel still completes when the work folder is linked or its drive is unavailable.
+            return  # Never clear the unpack if the model could not be set aside.
         subs = ('downloads', 'unpack', 'unpack-map', 'unpack-addresses') if self._stages(job) else ('downloads', 'unpack-addresses')
         for sub in subs:
             shutil.rmtree(work / sub, ignore_errors=True)
@@ -1365,7 +1414,10 @@ class Setup:
             elif plan.get('check_only') and 'map_damaged' not in plan:   # Check now: a state map against its map-set.json, from the files as they are now
                 plan['map_damaged'] = _separate_map(Path(plan['target'])) and _map_damaged(Path(plan['target']), 'check')
             for it in job['items']:
-                if it['state'] == 'done':
+                # Resume or Retry after the model was saved as done but the switch did not finish.
+                # Recheck the staged local model against the current manifest before staging again.
+                recheck = plan.get('switch') and it['kind'] == 'model' and it.get('source') == 'found'
+                if it['state'] == 'done' and not recheck:
                     continue
                 if it['kind'] == 'copy':
                     self._do_copy(it, plan, control)
@@ -1392,6 +1444,8 @@ class Setup:
                     return          # a late worker writes nothing
                 if s.why == 'paused':
                     if it is not None:
+                        if it['kind'] == 'model' and it['state'] == 'copying':
+                            it.update(paused_from='copying', bytes_done=0)
                         it['state'], it['rate_bps'], it['eta_s'] = 'paused', 0, None
                     job['state'] = 'paused'
                 self._save_quietly()
@@ -1412,6 +1466,8 @@ class Setup:
                                            'Check the drive is still connected, then copy again to the same place to carry on.')
             elif download.disk_full(e):
                 self._fail(it, 'no_space', 'The disk filled up. Free some space, then try again.')
+            elif it and it['kind'] == 'model' and it.get('source') == 'found':
+                self._fail(it, 'copy', 'Lastbook could not read or write the model. Check both drives and retry.')
             else:
                 traceback.print_exc()
                 self._fail(it, 'unpack' if it and job['state'] == 'unpacking' else 'network', f'Lastbook could not write a file ({type(e).__name__}: {e.strerror or e}).')
@@ -1441,20 +1497,37 @@ class Setup:
                 job['error'] = {'code': 'cancelled', 'message': 'Cancelled. Nothing was changed.'}
                 self._save_job()
 
-    def _get_file(self, it, f, plan, work, control, offset, *, part=False):
+    def _get_file(self, it, f, plan, work, control, offset, *, part=False, model_copy=None):
         """The file, checked against its SHA-256: one already on this computer, or a download. Returns its path."""
         tracker = self._track(it)
         name = f['name']
         src = None if part else plan['sources'].get(name)
-        if src and os.path.isfile(src) and name in plan.setdefault('verified', []):
+        if src and os.path.isfile(src) and name in plan.setdefault('verified', []) and not model_copy:
             return src, False
         explicit_use = bool(plan.get('explicit'))
         if src and os.path.isfile(src):
-            self._set(it, 'verifying')
-            digest = _sha256(src, control, lambda d, t: tracker.progress(offset + d, it['bytes_total'], 'verifying'))
+            if model_copy:
+                self._set(it, 'copying', bytes_done=0, bytes_total=f['size'], rate_bps=0, eta_s=None)
+                tracker = self._track(it)
+                try:
+                    _copy_model(src, model_copy, f['size'], control, lambda n: tracker.progress(n, f['size'], 'copying'))
+                except OSError:
+                    control.check()     # cancel may already have cleared the work folder
+                    raise
+                self._set(it, 'verifying', bytes_done=0, rate_bps=0, eta_s=None)
+                tracker = self._track(it)
+            else:
+                self._set(it, 'verifying')
+            digest = _sha256(model_copy or src, control, lambda d, t: tracker.progress(offset + d, it['bytes_total'], 'verifying'))
             if digest == f['sha256']:
+                if model_copy:
+                    return model_copy, False
                 plan['verified'].append(name)
                 return src, False
+            if model_copy:
+                model_copy.unlink()     # free the space before trying a download
+                if _sha256(src, control, lambda d, t: tracker.progress(d, t, 'verifying')) == f['sha256']:
+                    raise download.Failed('copy', 'The original model is correct but the copy did not match. Check the drive and retry.')
             st = os.stat(src)
             self.rejected[src] = (st.st_size, st.st_mtime_ns)
             plan['sources'].pop(name, None)       # a retry downloads it instead; the file itself is left where it is, untouched
@@ -1487,7 +1560,7 @@ class Setup:
                                       need_bytes=still, free_bytes=free)
         while True:
             if not part or it['state'] != 'downloading':
-                self._set(it, 'downloading')
+                self._set(it, 'downloading', source='download')
             d = download.Download(f['url'], dest, f['size'], f['sha256'], control,
                                   lambda done, total, phase: tracker.progress(offset + done, it['bytes_total'], phase),
                                   allowed=self.allowed, context=self.context, waiting=tracker.waiting)
@@ -1646,26 +1719,74 @@ class Setup:
 
     def _do_model(self, it, plan, work, control):
         m = plan['model']
-        path, ours = self._get_file(it, {'name': m['file'], 'url': m['url'], 'size': m['size'], 'sha256': m['sha256']}, plan, work, control, 0)
         lib = (work / 'unpack' / DATA_NAME) if plan['switch'] else Path(self.current or plan['target'])
         dest = lib / 'models' / m['file']
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        self._set(it, 'activating')
-        src = path
-        if not (ours or _same_disk(path, dest)):
-            src = dest.with_name(dest.name + '.partial')
-            shutil.copyfile(path, src)        # minutes for a large model: cancel() may have given up on this worker meanwhile
-        with self.lock:
-            if self._stale():                 # cancelled while copying: the open library does not get it
-                if src != path:
-                    try:
-                        os.unlink(src)
-                    except OSError:
-                        pass
-                raise download.Stopped('cancelled')
-            os.replace(src, dest)
-        plan['model_file'] = str(Path(plan['target']) / 'models' / m['file']) if plan['switch'] else str(dest)
-        plan['model_sha256'] = m['sha256']           # what _get_file just matched: the streamed or re-read hash equalled this
+        final = Path(plan['target']) / 'models' / m['file'] if plan['switch'] else dest
+        source = plan['sources'].get(m['file'])
+        # Repair checks the installed model in place. If the library changes, switch() carries it over at restart.
+        # A file from anywhere else belongs to the person, even on the same disk. Only move our own copies.
+        installed = source and Path(source) == final
+        if plan['switch']:
+            installed = installed and install.is_library(plan['target']) and not dest.exists()
+        # A stop after replace(), before staging the switch, can leave the only free model-sized slot
+        # occupied by the right file. Check the actual bytes, even if the source drive is gone.
+        plan.pop('model_sha256', None)
+        recovered = False
+        staged = False
+        if (plan['switch'] or it['state'] in ('paused', 'done')) and it.get('source') == 'found' and not installed:
+            if plan['switch']:
+                _check_pack_paths(work, work / 'unpack')
+            _check_pack_paths(lib, dest.parent, dest)
+            if dest.is_file() and dest.stat().st_size == m['size']:
+                self._set(it, 'verifying', bytes_done=0, bytes_total=m['size'], rate_bps=0, eta_s=None)
+                tracker = self._track(it)
+                recovered = _sha256(dest, control, lambda d, t: tracker.progress(d, t, 'verifying')) == m['sha256']
+            staged = plan['switch'] and not recovered and dest.is_file()
+        copy = None
+        if source and not installed and not recovered:
+            # One worker, one model. Reserve a name outside the manifest's filename rules
+            # so Resume can reclaim the scratch space even if the published hash has changed.
+            copy = work / 'downloads' / '.model-copy.partial'
+            _check_pack_paths(work, copy.parent, copy)
+            copy.unlink(missing_ok=True)
+        if copy or staged:
+            # Retry and Repair can reach here without start's space check. Count the staged
+            # model until the person moves it, even when its source drive is disconnected.
+            need = m['size'] + install.SPACE_MARGIN
+            free, _ = hardware.disk_of(work)
+            if free < need:
+                if staged:
+                    raise download.Failed('no_space', f'The staged model no longer matches. Move {dest} to another drive, then retry.',
+                                          staged_model=str(dest), need_bytes=need, free_bytes=free)
+                raise download.Failed('no_space', f'Keeping the original model and installing a copy needs {_gb(need)} free.',
+                                      need_bytes=need, free_bytes=free)
+            if staged and not (source and os.path.isfile(source)):
+                raise download.Failed('copy', f'The original model is unavailable. Reconnect its drive and retry. The earlier model is still at {dest}.')
+        try:
+            if recovered:
+                path, ours = dest, False
+            else:
+                path, ours = self._get_file(it, dict(m, name=m['file']), plan, work, control, 0, model_copy=copy)
+            control.check()
+            self._set(it, 'activating')
+            if ours or copy:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                with self.lock:
+                    if self._stale():
+                        raise download.Stopped('cancelled')
+                    if plan['switch']:
+                        if _keep_staged_model(work, m['file'], job=self.job):
+                            self._save_job()
+                    os.replace(path, dest)
+        finally:
+            if copy:
+                try:
+                    copy.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        plan['model_file'] = str(final)
+        if ours or copy:     # only the file staged here was verified for the switch. An installed model can change before restart.
+            plan['model_sha256'] = m['sha256']
         if plan.get('repair'):
             plan['model_ok'] = not ours              # Repair downloaded it only if the installed one was damaged or missing
         if not plan['switch'] and self.current:      # the library open now: the AI can use it at once
@@ -1692,6 +1813,8 @@ class Setup:
                 lib = work / 'unpack' / DATA_NAME
                 if not install.is_library(lib):
                     raise install.Refused('activate', 'The new library is not complete.')
+                if not plan.get('model'):     # Choose again can reuse the same unpack without its previous local model.
+                    _keep_staged_model(work, job=self.job)
                 install.stage_switch(_pending_file(self.settings_dir), lib, plan['target'], plan.get('model_file'), model_sha256=plan.get('model_sha256'))
             elif plan.get('map_new'):
                 install.stage_switch(_pending_file(self.settings_dir), plan['map_new'], plan['target'], kind='map')
@@ -1937,10 +2060,38 @@ def _drop_except(p, keep, blocked=None):
     return blocked
 
 
+def _keep_staged_model(work, name=None, *, job=None):
+    """Keep the previous model before replacement, or any models an earlier job left in the unpack before cleanup."""
+    unpack = work / 'unpack'
+    models = unpack / DATA_NAME / 'models'
+    src = models / name if name else models
+    _check_pack_paths(work, unpack, unpack / DATA_NAME, models, src)
+    try:
+        src.lstat()
+    except FileNotFoundError:
+        return None
+    if not name and not any(models.iterdir()):
+        return None
+    if job is not None:
+        job['kept_model'] = str(src)     # still here if the drive refuses the move
+    kept = work / ('kept-' + uuid.uuid4().hex[:12])
+    kept.mkdir()     # Never merge into a pre-existing directory on a removable drive.
+    saved = kept / src.relative_to(unpack)
+    saved.parent.mkdir(parents=True)
+    os.replace(src, saved)
+    if job is not None:
+        job['kept_model'] = str(saved)
+    return saved
+
+
 def _clear_work(work, s):
     """A setup that worked: what jobs made goes. A folder a failed switch set aside stays: it may hold the person's model."""
     if work.is_symlink():     # never follow it: it may point at a library (rmtree refused it before, too)
         s.pop('work', None)
+        return
+    try:
+        _keep_staged_model(work)    # Choose again may have completed a different job.
+    except (OSError, download.Failed):
         return
     for p in (work.iterdir() if work.is_dir() else ()):
         if not p.name.startswith('kept-'):

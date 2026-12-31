@@ -301,6 +301,7 @@
 
     main.innerHTML = `${c ? `<button class="s-link" id="toManage">${ico('back')}<span data-i18n="setup.settingsTitle">Library and local AI</span></button>` : ''}
       ${c ? '<h1 data-i18n="setup.changeLibrary">Change the library</h1>' : '<h1 data-i18n="setup.title">Set up Lastbook</h1>'}
+      ${keptModel(S.job)}
       ${c ? '' : '<p class="lead" data-i18n="setup.chooseIntro">Choose your library. Lastbook downloads it for offline use; a state map is optional.</p>'}
       ${computer()}
       ${c ? '' : recommendLine()}
@@ -547,6 +548,7 @@
     const larger = packs().filter(x => (x.installed_bytes || 0) > ((p && p.installed_bytes) || 0));
     const bigger = larger.filter(x => x.available !== false), later = larger.find(x => x.available === false);
     main.innerHTML = `<h1 data-i18n="setup.settingsTitle">Library and local AI</h1>
+      ${keptModel(S.job)}
       <div class="s-have">
         <div class="s-row">${ico('book', 's-ri')}<span><b${i18n('setup.libraryOf', { library: p ? p.title : c.pack || 'Library' })}>${esc(p ? p.title : c.pack || 'Library')} library</b><small>${libraryUpdate ? `<span${i18n('setup.updatedEdition')}>Updated edition available</span> · ` : p ? size(p.installed_bytes) + ' · ' : ''}${esc(home(c.folder))}</small></span>
           ${libraryUpdate ? `<button class="btn" id="libraryUpdate"${i18n('setup.updateLibrary', { library: p.title })}>Update ${esc(p.title)}</button>` : bigger.length ? `<button class="btn" id="upgrade">${ico('up')}<span${i18n('setup.getLibrary', { library: bigger[0].title })}>Get ${esc(bigger[0].title)}</span></button>` : later ? `<span class="s-badge later"${i18n('setup.comesLater', { library: later.title })}>${esc(later.title)} comes later</span>` : `<span class="s-badge here"${i18n('setup.largest')}>The largest</span>`}</div>
@@ -653,22 +655,36 @@
   STEPS.addresses = STEPS.map;
   STEPS.check = [['verifying', 'Check']];   // Check now: every item is only read
   STEPS.copy = [['copying', 'Copy']];
+  STEPS.import = [...STEPS.copy, ...STEPS.model.slice(1)];
+  // An import copies the model before checking it. Repair normally checks the installed file in place.
+  const modelCopy = (it, j) => it.kind === 'model' && !j.check &&
+    (it.state === 'copying' || it.paused_from === 'copying' || (it.source === 'found' && !j.repair));
+  const importing = j => (j.items || []).some(it => modelCopy(it, j) && it.state !== 'waiting' && it.state !== 'done');
   const WORD = { waiting: 'Waiting', downloading: 'Downloading', paused: 'Paused', verifying: 'Checking', unpacking: 'Unpacking', activating: 'Finishing', copying: 'Copying', done: 'Done', failed: 'Stopped' };
   const ACTIVE = new Set(['waiting', 'downloading', 'verifying', 'unpacking', 'activating', 'copying']);
   let shapeKey = '', lastAct = null;   // lastAct: the button just pressed, so focus lands on what replaced it
 
   function errorBox(j) {
     const e = j.error, code = errCode(e) || j.code, c = cur();
-    const failedModel = (j.items || []).some(it => it.kind === 'model' && it.state === 'failed');
-    const blockedModel = failedModel && (code === 'unreachable' || (code === 'network' && (j.items || []).some(it => it.kind === 'model' && it.state === 'failed' && !it.bytes_done)));
+    const failedModel = (j.items || []).find(it => it.kind === 'model' && it.state === 'failed');
+    const blockedModel = failedModel && (code === 'unreachable' || (code === 'network' && !failedModel.bytes_done));
     const safe = c ? 'Your library is untouched and still works.' : 'Nothing else on this computer was changed.';
     const d = diskFor(j.folder || folder);
+    const staged = code === 'no_space' && !j.copy && typeof e?.staged_model === 'string' && e.staged_model;
+    const short = staged && e.need_bytes - e.free_bytes;
+    const room = staged ? 'Setup kept the previous model. This may be your only copy.'
+      : failedModel?.source === 'found' && !j.repair ? 'Lastbook needs space for a copy so you can keep your original model. Free some space, then retry.'
+      : 'Free some space, then retry, or go back and choose less.';
     const T = {
       found_mismatch: (() => {   // a file of the person's own that did not match: nothing was downloaded, and their file is left alone
         const f = String((e && e.file) || ''), name = f.split(/[\\/]/).pop() || 'file', at = f.split(/[\\/]/).slice(-2, -1)[0];
         return [`The ${esc(name)}${at ? ' in ' + esc(at) : ''} doesn’t match the published file, so it was not used.`, 'It was left as it is. Download it instead?', 'download'];
       })(),
-      no_space: j.copy ? ['The drive is full.', 'What was copied is kept. Free some space on it, then retry.', 'retry'] : [`Not enough room on ${esc(diskName(d))}${e && e.need_bytes ? `: this needs ${size(e.need_bytes)}, and ${size(e.free_bytes)} is free` : ''}.`, 'Free some space, then retry, or go back and choose less.', 'retry'],
+      no_space: j.copy ? ['The drive is full.', 'What was copied is kept. Free some space on it, then retry.', 'retry']
+        : [short > 0 && size(e.need_bytes) === size(e.free_bytes)
+          ? `Not enough room on ${esc(diskName(d))}. Setup needs ${short.toLocaleString()} more ${short === 1 ? 'byte' : 'bytes'}.`
+          : e && e.need_bytes ? `Not enough room. This needs ${size(e.need_bytes)}, but ${esc(diskName(d))} has ${size(e.free_bytes)} free.`
+          : `Not enough room on ${esc(diskName(d))}.`, room, 'retry'],
       network: blockedModel
         ? ['This network could not reach the local AI download server.', 'What is downloaded is kept. Retry, or choose the published AI model file downloaded another way.', 'retry']
         : ['The internet connection dropped.', 'What is downloaded is kept. Retry when you are online again.', 'retry'],
@@ -684,8 +700,18 @@
       cancelled: j.check ? ['The check was cancelled.', 'Nothing was changed or downloaded.', 'back'] : j.copy ? ['The copy was cancelled.', 'What was copied is still on the drive: copy again to the same place to carry on.', 'back'] : ['The download was cancelled.', 'Start again when you are ready.', 'back'],
     }[code] || [esc(errText(e) || 'Something went wrong.'), 'Retry, or go back and choose again.', 'retry'];
     return `<div class="s-err" role="alert">${ico('warn')}<div><b>${T[0]}</b><p>${T[1]}${code === 'found_mismatch' && !c ? '' : ' ' + safe}</p>
+      ${staged ? `${modelPath(staged)}
+        <p>Move this file to an empty folder on another drive. If you’ve verified an identical copy elsewhere, you can delete just this file instead, including from the ${WIN ? 'Recycle Bin' : 'Trash'}. If in doubt, keep it.</p>
+        <p>Check that the model you want to install is where Setup first found it. Then choose Retry.</p>` : ''}
+      ${keptModel(j)}
       ${code === 'unreachable' && e && e.name ? facts(e) : ''}
       <p class="s-acts">${T[2] === 'retry' ? `<button class="btn" data-act="retry">${ico('retry')}Retry</button>` : T[2] === 'download' ? `<button class="btn" data-act="retry">${ico('down')}Download it</button>` : ''}${blockedModel ? '<button class="btn plain" data-act="model-file">Choose AI model file</button>' : ''}<button class="btn ${T[2] === 'back' ? '' : 'plain'}" data-act="back">Choose again</button></p>${blockedModel ? '<p class="s-note" id="haveNote" role="status" hidden></p>' : ''}</div></div>`;
+  }
+  function modelPath(path, label = 'File') {
+    return `<dl class="s-facts"><dt>${label}</dt><dd><code dir="auto" style="white-space:pre-wrap">${esc(path)}</code></dd></dl>`;
+  }
+  function keptModel(j) {
+    return j?.kept_model ? `<div class="s-note" role="status">Setup kept the model here. Save this location for later.${modelPath(j.kept_model, 'Location')}</div>` : '';
   }
   /* the published file a download could not reach, to fetch elsewhere and check by hand: name, exact size, address, SHA-256 */
   function facts(e) {
@@ -694,7 +720,7 @@
   }
   function itemHTML(it, j) {
     const FAILED_AT = { checksum: 'verifying', found_mismatch: 'verifying', unpack: 'unpacking', activate: 'activating' };
-    const steps = j.check ? STEPS.check : STEPS[it.kind] || STEPS.pack;
+    const steps = j.check ? STEPS.check : modelCopy(it, j) ? STEPS.import : STEPS[it.kind] || STEPS.pack;
     const st = it.state === 'paused' && noDownload(it) ? (it.paused_from && it.paused_from !== 'downloading' ? it.paused_from : 'verifying')
       : it.state === 'paused' || it.state === 'waiting' ? 'downloading' : it.state === 'failed' ? FAILED_AT[errCode(it.error) || errCode(j.error)] || 'downloading' : it.state;
     const at = it.state === 'done' ? steps.length : (it.state === 'waiting' || it.state === 'paused') && !it.bytes_done && (!noDownload(it) || it.state === 'waiting') ? -1 : Math.max(0, steps.findIndex(s => s[0] === st));
@@ -734,6 +760,8 @@
     else if (it.state === 'downloading') t = [`${size(it.bytes_done)} of ${size(it.bytes_total)}`, it.retry_in_s ? retryIn(it.retry_in_s) : rate(it.rate_bps), eta(it.eta_s)].filter(Boolean).join(' · ');
     else if (it.kind === 'copy' && it.state === 'waiting') t = it.bytes_total ? `${size(it.bytes_total)} to copy` : '';   // a copy's lines come before a download's: it downloads nothing
     else if (it.kind === 'copy' && (it.state === 'copying' || it.state === 'paused' || it.state === 'failed')) t = [`${size(it.bytes_done)} of ${size(it.bytes_total)} copied and checked`, it.state === 'copying' ? rate(it.rate_bps) : '', it.state === 'copying' ? eta(it.eta_s) : ''].filter(Boolean).join(' · ');
+    else if (it.kind === 'model' && it.state === 'copying') t = [`${size(it.bytes_done)} of ${size(it.bytes_total)} copied`, rate(it.rate_bps), eta(it.eta_s)].filter(Boolean).join(' · ');
+    else if (it.kind === 'model' && it.state === 'paused' && it.paused_from === 'copying') t = 'Copy paused.';
     else if (it.state === 'paused' && noDownload(it)) t = `${STOPPED[it.paused_from] || 'Stopped'}${it.paused_from === 'unpacking' && it.bytes_done && it.bytes_total ? ` at ${size(it.bytes_done)} of ${size(it.bytes_total)}` : ''}. Nothing to download.`;
     else if (S.job && S.job.check && !it.bytes_done && (it.state === 'waiting' || it.state === 'paused')) t = it.bytes_total ? `Already on this computer: ${size(it.bytes_total)} to check${afterAbove(it) ? ', after the one above' : ''}` : '';
     else if (it.state === 'waiting' && !it.bytes_done && checkOnly(it)) t = it.bytes_total ? `Already on this computer: ${size(it.bytes_total)} to check${afterAbove(it) ? ', after the one above' : ''}` : '';
@@ -762,7 +790,7 @@
     if (cancelling || j.stopping) {   // the cancelled work has not stopped yet: nothing new can start until it has (#463 review)
       if (shapeKey !== 'stopping') {
         shapeKey = 'stopping';
-        main.innerHTML = `<h1>Finishing cancellation…</h1><p class="lead" role="status">${j.copy ? 'Lastbook is stopping the copy.' : j.check ? 'Lastbook is stopping the check.' : 'Lastbook is stopping the download and clearing its files.'} You can choose again once it has stopped.</p>`;
+        main.innerHTML = `<h1>Finishing cancellation…</h1><p class="lead" role="status">${j.copy ? 'Lastbook is stopping the copy.' : j.check ? 'Lastbook is stopping the check.' : importing(j) ? 'Lastbook is stopping the installation.' : 'Lastbook is stopping the download and clearing its files.'} You can choose again once it has stopped.</p>`;
         if (!languageHasFocus()) { const h = main.querySelector('h1'); h.tabIndex = -1; h.focus({ preventScroll: true }) }
         live.textContent = 'Finishing cancellation…';
       }
@@ -771,7 +799,7 @@
     syncRepair(j);
     const key = j.state + '|' + errCode(j.error) + '|' + confirmCancel + '|' + j.items.map(i => i.kind + ':' + i.id + ':' + i.state).join(',');
     const head = jobHead(j);
-    if (key !== shapeKey) {
+    if (key !== shapeKey || lastAct === 'retry') {   // an immediate repeat failure needs fresh details and an enabled Retry
       const had = lastAct || (document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.act : null);
       lastAct = null;
       const first = !shapeKey;
@@ -781,7 +809,7 @@
         ${j.state === 'failed' ? errorBox(j) : ''}
         <div class="s-items">${j.items.map(it => itemHTML(it, j)).join('')}</div>
         ${j.state === 'failed' ? '' : `<div class="s-go left">${confirmCancel
-          ? `<span class="s-confirm"><span>${j.check ? 'Stop checking? Nothing is changed.' : j.copy ? 'Stop copying? What is copied stays on the drive.' : 'Stop and throw away the download?'}</span><button class="btn danger" data-act="cancel-yes">Stop</button><button class="btn plain" data-act="cancel-no">Keep going</button></span>`
+          ? `<span class="s-confirm"><span>${j.check ? 'Stop checking? Nothing is changed.' : j.copy ? 'Stop copying? What is copied stays on the drive.' : importing(j) ? 'Stop installing and discard temporary files? Your original model will be kept.' : 'Stop and throw away the download?'}</span><button class="btn danger" data-act="cancel-yes">Stop</button><button class="btn plain" data-act="cancel-no">Keep going</button></span>`
           : jobControls(j)}</div>`}`;
       main.querySelectorAll('[data-act]').forEach(b => b.onclick = () => jobAct(b.dataset.act, b));
       const again = had && main.querySelector(`[data-act="${had}"]`) || (had && main.querySelector('[data-act]'));
@@ -804,6 +832,8 @@
       : 'You can keep using this computer. If Lastbook closes, copy again to the same place to carry on.';
     if (j.check) return j.state === 'paused' ? 'Nothing was downloaded or changed. Resume to check again from the start, even after closing Lastbook.'
       : 'You can keep using this computer. Checking reads every file and downloads nothing.';
+    if (j.state === 'paused' && j.items.some(it => it.kind === 'model' && it.paused_from === 'copying'))
+      return 'Resume copies the model again from the beginning. Your original file stays in place.';
     const quiet = j.state === 'paused' && j.items.filter(i => i.state === 'paused').every(noDownload);
     return quiet ? 'Stopped when Lastbook closed. Resume to finish; nothing needs downloading.'
       : j.state === 'paused' ? 'What is downloaded is kept. Resume when you are ready, even after closing Lastbook.'
@@ -837,9 +867,11 @@
   function wasStopping(j) { return shapeKey === 'stopping' && j && !j.stopping && j.state === 'failed' && errCode(j.error) === 'cancelled' }
   /* back to Setup once the cancelled work has stopped */
   async function cancelled() {
-    const was = S.job && S.job.copy, wasCheck = S.job && S.job.check;
-    S = await call('state').catch(() => S); S.job = null; go(cur() ? 'manage' : 'choose');
-    live.textContent = wasCheck ? 'The check was stopped. Nothing was changed.' : was ? 'The copy was stopped. What was copied is on the drive.' : 'The download was cancelled.';
+    const was = S.job && S.job.copy, wasCheck = S.job && S.job.check, wasImport = S.job && importing(S.job);
+    S = await call('state').catch(() => S);
+    if (!S.job?.kept_model) S.job = null;   // show where the model was saved, as on reopening Setup
+    go(cur() ? 'manage' : 'choose');
+    live.textContent = wasCheck ? 'The check was stopped. Nothing was changed.' : was ? 'The copy was stopped. What was copied is on the drive.' : wasImport ? 'Installation was cancelled. Your original model was kept.' : 'The download was cancelled.';
   }
   function poll() {
     clearTimeout(pollT);
@@ -864,6 +896,7 @@
     const got = j.items.filter(i => i.id !== 'repair' && i.id !== 'library').map(i => esc(itemTitle(i))).join(', ').replace(/, ([^,]*)$/, ' and $1');
     main.innerHTML = `<div class="s-done">${ico('ok', 's-big')}<h1>${unsure ? 'Checked' : checked ? 'All good' : fixed ? 'Repaired' : 'Ready'}</h1>
       <p class="lead">${unsure ? 'The library was checked and is complete. Anything that was damaged was downloaded again.' : checked ? 'The library was checked and is complete.' : fixed ? repairedWords(r || {}) : got ? `Installed: ${got}.` : j.items.some(i => i.id === 'library') ? 'The library you chose is ready to open.' : 'The library is installed.'}</p>
+      ${keptModel(j)}
       <button class="btn big" id="open">Open the library</button><p class="s-note" id="openNote" hidden></p></div>`;
     live.textContent = checked ? 'The library was checked.' : fixed ? 'Repaired. Ready to open.' : 'Installed. Ready to open.';
     $('#open').onclick = async () => {

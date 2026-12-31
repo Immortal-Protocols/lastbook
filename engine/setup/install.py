@@ -267,7 +267,7 @@ def need_bytes(pack, model, have_files=()):
     if pack:
         n += sum(f['size'] for f in pack['files'] if f['name'] not in have_files) + (pack.get('installed_bytes') or 0)
     if model:
-        n += model['size'] if model['file'] not in have_files else 0
+        n += model['size']     # a model already on this computer is copied, so the original stays where it is
     return n
 
 

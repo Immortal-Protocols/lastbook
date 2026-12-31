@@ -142,9 +142,9 @@ enum PackInstall {
             }
             changed()
             if let recoveredURL {
-                return "Moved unfinished staging files to \(recoveredURL.lastPathComponent) in On My iPad › Lastbook and moved the unreadable switch record aside as \(q.lastPathComponent). You can install again now."
+                return "Moved unfinished staging files to \(recoveredURL.lastPathComponent) in On My iPad › Lastbook and moved the unreadable switch record aside as \(q.lastPathComponent). Open Files › On My iPad › Lastbook to copy recovered files, or tap Use a LastbookData folder to reopen an earlier library. You can install again now."
             }
-            return "Moved the unreadable switch record aside as \(q.lastPathComponent). Any existing library folders in On My iPad › Lastbook were kept, and you can install again now."
+            return "Moved the unreadable switch record aside as \(q.lastPathComponent). Any earlier or failed folders in On My iPad › Lastbook were kept — tap Use a LastbookData folder to reopen an earlier library, or open Files › On My iPad › Lastbook to inspect recovered files. You can install again now."
         }
     }
 
@@ -721,6 +721,14 @@ enum PackInstall {
         return ((try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? [])
             .filter { $0.hasPrefix(target.lastPathComponent + ".old-") || $0 == target.lastPathComponent + ".failed" }.sorted()
             .map { (parent.appendingPathComponent($0), ZipInstall.treeSize(parent.appendingPathComponent($0))) }
+    }
+
+    /// True for folders created during recovery or a failed switch (may hold the only copy of an index or model),
+    /// false for ordinary earlier backups like LastbookData.old-20261230.
+    static func isRecoveryFolder(_ u: URL, target: URL) -> Bool {
+        let name = u.lastPathComponent
+        return name == target.lastPathComponent + ".failed"
+            || name.hasPrefix(target.lastPathComponent + ".old-recovered-")
     }
 
     static func deleteOld(_ u: URL, target: URL, settings: URL = MapInstall.defaultSettings) throws {

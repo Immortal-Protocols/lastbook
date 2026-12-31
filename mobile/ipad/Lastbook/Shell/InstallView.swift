@@ -48,6 +48,17 @@ struct InstallView: View {
             Button("Replace it", role: .destructive) { m.confirmReplace(state: run.state) { run.replan() } }
             Button("Keep the whole-US map", role: .cancel) { m.confirm = nil }
         } message: { Text(m.confirm?.text ?? "") }
+        .alert("Delete recovered files?", isPresented: Binding(get: { m.confirmDeleteOld != nil }, set: { if !$0 { m.confirmDeleteOld = nil } })) {
+            Button("Delete permanently", role: .destructive) {
+                if let u = m.confirmDeleteOld {
+                    m.confirmDeleteOld = nil
+                    m.deleteOld(u) { run.replan() }
+                }
+            }
+            Button("Keep", role: .cancel) { m.confirmDeleteOld = nil }
+        } message: {
+            Text("“\(m.confirmDeleteOld?.lastPathComponent ?? "")” may hold the only copy of an address index or model. Copy anything you need from Files › On My iPad › Lastbook before deleting it.")
+        }
     }
 
     // ------------------------------------------------------------------ sections ----
@@ -55,6 +66,8 @@ struct InstallView: View {
         VStack(alignment: .leading, spacing: 12) {
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .font(.title3).foregroundStyle(.red)
+            Text("Finish recovery preserves unfinished files in On My iPad › Lastbook without deleting them. To reopen an earlier LastbookData folder, tap Use a LastbookData folder below.")
+                .font(.callout).foregroundStyle(.secondary)
             Button("Finish recovery") { m.resolveCorruptPending { run.replan() } }
                 .buttonStyle(.borderedProminent).controlSize(.large)
                 .disabled(run.running || m.busy)
@@ -190,12 +203,37 @@ struct InstallView: View {
     private func oldSection(_ old: [(url: URL, bytes: Int64)]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Earlier libraries").font(.title2.bold())
+            Text("Open Files › On My iPad › Lastbook to copy recovered files, or tap Use a LastbookData folder above to reopen an earlier library.")
+                .font(.callout).foregroundStyle(.secondary)
             ForEach(old, id: \.url) { o in
-                HStack {
-                    Text("\(o.url.lastPathComponent) (\(bytes(o.bytes)))")
+                let isRecovery = PackInstall.isRecoveryFolder(o.url, target: Installer.packTarget)
+                let isFailed = o.url.lastPathComponent == Installer.packTarget.lastPathComponent + ".failed"
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(o.url.lastPathComponent) (\(bytes(o.bytes)))")
+                            .fontWeight(isRecovery ? .semibold : .regular)
+                        if isRecovery {
+                            Label(isFailed
+                                  ? "Failed switch folder — may hold the only copy of an address index or model"
+                                  : "Recovered staging files — may hold the only copy of an address index or model",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout).foregroundStyle(.orange)
+                        } else {
+                            Text("Earlier library backup")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer()
-                    Button("Delete", role: .destructive) { m.deleteOld(o.url) { run.replan() } }.buttonStyle(.bordered).disabled(run.running)
+                    Button("Delete", role: .destructive) {
+                        if isRecovery {
+                            m.confirmDeleteOld = o.url
+                        } else {
+                            m.deleteOld(o.url) { run.replan() }
+                        }
+                    }.buttonStyle(.bordered).disabled(run.running || m.busy)
                 }
+                .padding(isRecovery ? 12 : 0)
+                .background(isRecovery ? Color.orange.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }
@@ -217,6 +255,8 @@ final class InstallModel: ObservableObject {
     @Published var pickFolder = false
     /// A map zip chosen for a library with the whole-US map: asked before it replaces it.
     @Published var confirm: (url: URL, text: String)?
+    /// A recovery folder (.old-recovered-* or .failed) awaiting confirmation before permanent deletion.
+    @Published var confirmDeleteOld: URL?
     static var stateKey: String { InstallRun.stateKey }
 
     func confirmReplace(state: String?, then: @escaping () -> Void) {

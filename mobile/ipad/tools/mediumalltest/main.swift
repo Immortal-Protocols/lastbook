@@ -1418,13 +1418,15 @@ do {
         do { _ = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
         catch InstallError.activate { stageRefused = true }
 
-        _ = try PackInstall.resolveCorruptPending(target: target, settings: settings)
+        let resolveMsgWithoutUnpack = try PackInstall.resolveCorruptPending(target: target, settings: settings)
         let quarantined = ((try? fm.contentsOfDirectory(atPath: settings.path)) ?? [])
             .filter { $0.hasPrefix("pack-pending.corrupt-") && $0.hasSuffix(".json") }
         let resolvedOK = MapInstall.isLibrary(old)
             && !fm.fileExists(atPath: pending.path)
             && quarantined.count == 1
             && Installer.status(settings: settings).corruptPending == nil
+            && resolveMsgWithoutUnpack.contains("On My iPad › Lastbook")
+            && resolveMsgWithoutUnpack.contains("Use a LastbookData folder")
 
         let s = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
         try PackInstall.deleteOld(old, target: target, settings: settings)
@@ -1473,7 +1475,7 @@ do {
             && (try? String(contentsOf: stranded, encoding: .utf8)) == "stranded-e2e-berlin"
 
         // Retry resolveCorruptPending cleanly -> unpack moved to LastbookData.old-recovered-*, pending quarantined
-        _ = try PackInstall.resolveCorruptPending(target: target, settings: settings)
+        let resolveMsgWithUnpack = try PackInstall.resolveCorruptPending(target: target, settings: settings)
         let recovered = PackInstall.oldLibraries(target).first { $0.url.lastPathComponent.hasPrefix("LastbookData.old-recovered-") }
         let recoveredStranded = recovered?.url.appendingPathComponent("LastbookData/derived/geo/addresses/DE-BE.sqlite")
         let quarantined = ((try? fm.contentsOfDirectory(atPath: settings.path)) ?? [])
@@ -1485,6 +1487,8 @@ do {
             && quarantined.count == 1
             && quarantinedBytes == rawCorrupt
             && Installer.status(settings: settings).corruptPending == nil
+            && resolveMsgWithUnpack.contains("On My iPad › Lastbook")
+            && resolveMsgWithUnpack.contains("Use a LastbookData folder")
 
         let s = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
         let stageCleanAndPreserved = s.pack == "medium"
@@ -1507,6 +1511,17 @@ do {
         check("resolveCorruptPending preserves unpack in LastbookData.old-recovered-*, handles move failure, unblocks stage/deleteOld, and refuses valid pendingRecovery",
               noticeOK && intactAfterStep1Fail && resolvedOK && stageCleanAndPreserved && deletedRecovered && validUntouched,
               "notice=\(noticeOK) s1fail=\(intactAfterStep1Fail) res=\(resolvedOK) stg=\(stageCleanAndPreserved) del=\(deletedRecovered) valRef=\(validUntouched)")
+    }
+
+    // 11k: PackInstall.isRecoveryFolder distinguishes .old-recovered-* and .failed from ordinary backups and target
+    do {
+        let base = here.appendingPathComponent("recovery-folder-kind")
+        let target = base.appendingPathComponent("LastbookData")
+        let recOK = PackInstall.isRecoveryFolder(base.appendingPathComponent("LastbookData.old-recovered-20261231-010000"), target: target)
+            && PackInstall.isRecoveryFolder(base.appendingPathComponent("LastbookData.failed"), target: target)
+            && !PackInstall.isRecoveryFolder(base.appendingPathComponent("LastbookData.old-20261230"), target: target)
+            && !PackInstall.isRecoveryFolder(target, target: target)
+        check("PackInstall.isRecoveryFolder distinguishes recovery/failed folders from ordinary earlier backups", recOK)
     }
 }
 

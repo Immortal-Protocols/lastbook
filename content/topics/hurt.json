@@ -284,6 +284,9 @@
    "id": "head",
    "label": "Head, neck or back injury",
    "hint": "Fall or fell, car crash, blow to the head, spinal or vertebral injury, fractured skull, spine or vertebrae, dislocated neck, confused or numb after an accident",
+   "phrases": ["concussion", "concussed", "concussions"],
+   "context": ["mild", "possible", "suspected", "symptoms", "symptom", "signs", "sign", "think", "maybe", "worried", "bad", "after", "fall", "fell"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "read": [
     {
      "doc": "med-443ae5cfaa6ecc68",

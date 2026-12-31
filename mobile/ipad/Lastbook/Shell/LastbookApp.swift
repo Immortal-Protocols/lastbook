@@ -24,7 +24,7 @@ final class AppState: ObservableObject {
     static var launchNotes: [String] = []
     @Published var hasLibrary = Library.shared.root != nil
     @Published var message: String? = AppState.launchNotes.isEmpty ? nil : AppState.launchNotes.joined(separator: " ")
-    @Published var revision = 0          // bumps after an install, so the web view and the readiness notice reload
+    @Published var revision = 0          // bumps after an install or a folder pick, so every screen reloads from the library
     func refresh() { hasLibrary = Library.shared.locate(); revision += 1 }
 }
 
@@ -62,7 +62,8 @@ struct RootView: View {
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result {
-                if Library.shared.choose(url) { state.message = nil; state.hasLibrary = true }
+                // Another folder while the app is open: rebuild the screens, or Videos keeps the old library's titles.
+                if Library.shared.choose(url) { state.message = nil; state.refresh() }
                 else { state.message = "That folder has no Lastbook library in it. Pick the LastbookData folder (it holds library-data)." }
             }
         }

@@ -315,6 +315,9 @@
    "id": "heatcold",
    "label": "Too hot or too cold (heat stroke, hypothermia, frostbite)",
    "hint": "Heatstroke or heat wave, no AC, confused and hot, shivering, frostnip, numb white fingers",
+   "phrases": ["frostbitten", "frostbit", "hypothermic"],
+   "context": ["toes", "toe", "fingers", "finger", "hands", "hand", "feet", "foot", "nose", "ears", "ear", "patient", "person", "casualty"],
+   "unless": ["breathe", "breathing", "breath", "unresponsive", "choking", "choke", "cpr", "collapsed", "fainted", "unconscious", "gasping", "airway"],
    "urgent": ["heat stroke", "sun stroke", "stroke from the heat", "stroke in the heat"],
    "read": [
     {

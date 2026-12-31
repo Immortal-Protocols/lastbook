@@ -178,10 +178,11 @@ UNDISTURBED = {
     'looks bent': ['hurt', 'bone'], 'collected rainwater': ['land', None], 'kerosene heater': ['shelter', 'co'],
     'ice': ['water', 'inhome'], 'micro-hydro': ['energy', None], 'wind': ['disaster', 'hurricane'],
     # Other forms of first aid words that found nothing ("threw up", "electrocuted", "stung"), and "rat poison",
-    # which opened Snakebite because "rat" starts "rattlesnake". The last four are guards.
+    # which opened Snakebite because "rat" starts "rattlesnake". The last three are guards. "frostbitten" was a
+    # fourth guard here until it became an answered search itself; it is pinned in FROSTBITTEN below instead.
     'threw up': ['hurt', 'diarrhea'], 'puking': ['hurt', 'diarrhea'], 'electrocuted': ['hurt', 'burn'],
     'rat poison': ['hurt', 'poison'], 'ate rat poison': ['hurt', 'poison'], 'stung': ['hurt', None], 'sunstroke': ['hurt', None],
-    'frostbitten': ['hurt', None], 'overheated': ['hurt', None], 'electrocuted not breathing': ['hurt', 'breathing'],
+    'overheated': ['hurt', None], 'electrocuted not breathing': ['hurt', 'breathing'],
     "stung can't breathe": ['hurt', 'breathing'], 'bad food': ['food', 'outage'], 'throwing up': ['hurt', 'diarrhea'],
     'winter storm': ['shelter', 'cold'], 'furnace smells like gas': ['power', 'gas'], 'gas furnace': ['power', 'gas'],
     # "fall" starts "fallout": a fall opens first aid, not the nuclear choice, and fallout still opens the nuclear choice.
@@ -484,6 +485,47 @@ SLIDES_UNDISTURBED = {
     'back labour poisoned': ['hurt', 'head'],
 }
 TOPS = sorted({*TOPS, *SLIDES_AND_ERUPTIONS, *SLIDES_UNDISTURBED})
+
+# "frostbitten" reached the hurt guide and stopped there, and "hypothermic" found nothing at all (#592). Both are
+# word forms of words already in this choice's own label, "Too hot or too cold (heat stroke, hypothermia,
+# frostbite)", and in its cited readings: med-443ae5cfaa6ecc68 p60 "Frostbite: warming frozen fingers and toes" and
+# med-2e83e22162a9a006 p461 "Hypothermia: warm gradually". The body parts in the context list are the ones that
+# reading's own title names. Phrases with an "unless" list, never hint words (#591): [guide, choice] first.
+FROSTBITTEN = {
+    'frostbitten': ['hurt', 'heatcold'], 'frostbit': ['hurt', 'heatcold'],
+    'hypothermic': ['hurt', 'heatcold'],                     # found nothing at all before
+    'frostbitten fingers': ['hurt', 'heatcold'], 'frostbitten toes': ['hurt', 'heatcold'],
+    'hypothermic patient': ['hurt', 'heatcold'],
+}
+# "overheated" and "sunstroke" are deliberately NOT added: no cited reading on this choice uses either word (they
+# say heat exhaustion, heat illness and heatstroke), so they stay on the guide until a reading backs them, the way
+# "ORS" was left out of the diarrhea choice in #651.
+NO_READING_SAYS_THESE = ['overheated', 'overheating', 'sunstroke']
+# What the phrases must not disturb. Naming a breathing word switches them off, so an urgent search keeps its
+# earlier answer in both wordings -- "hypothermic and unable to breathe" is the weak one a new word can tie and
+# beat. Naming another hazard beside a frostbite word keeps that hazard's answer, so no body part in the context
+# list is consumed away from the choice it belongs to (the trap in #577).
+FROSTBITTEN_UNDISTURBED = {
+    'frostbitten and not breathing': ['hurt', 'breathing'],
+    'frostbitten and unable to breathe': ['hurt', 'breathing'],
+    'hypothermic and not breathing': ['hurt', 'breathing'],
+    'hypothermic and unable to breathe': ['hurt', 'breathing'],
+    'hypothermic and unconscious': ['hurt', 'breathing'],
+    'frostbitten and bleeding': ['hurt', 'bleeding'],
+    'frostbitten and burned hands': ['hurt', 'burn'], 'hypothermic and burned hands': ['hurt', 'burn'],
+    'frostbitten toes and broken toe': ['hurt', 'bone'],
+    'frostbitten finger and cut finger': ['hurt', 'heatcold'],
+    'frostbite': ['hurt', 'heatcold'], 'hypothermia': ['hurt', 'heatcold'],
+    'heat stroke': ['hurt', 'heatcold'], 'heatstroke': ['hurt', 'heatcold'],
+    'frostnip': ['hurt', 'heatcold'],
+    # The context words on their own, measured rather than assumed.
+    'fingers': ['hurt', 'heatcold'], 'finger': ['hurt', 'heatcold'], 'hands': ['sanitation', 'hands'],
+    'hand': ['sanitation', 'hands'], 'person': ['health', 'care'], 'ear': ['disaster', 'earthquake-now'],
+}
+# Context words that found nothing before and must still find nothing.
+FROSTBITTEN_STILL_NOTHING = ['toes', 'toe', 'feet', 'foot', 'nose', 'ears', 'patient', 'casualty']
+TOPS = sorted({*TOPS, *FROSTBITTEN, *FROSTBITTEN_UNDISTURBED, *FROSTBITTEN_STILL_NOTHING,
+               *NO_READING_SAYS_THESE})
 
 # Three short words that start a longer word, from the list in #333 and the benchmark in #430: "rat" starts
 # "rattlesnake" in the snakebite hint, and "out" starts "outage" in the fridge-and-freezer choice. Phrases on the
@@ -1086,6 +1128,19 @@ class TopicSearch(unittest.TestCase):
             for q, first in {**GUIDE_ONLY_FIXED, **BREATHING_STILL_FIRST, **BANDAGE_STAYS_PUT}.items():
                 with self.subTest(q=q, segmenter=r['segmenter']):
                     self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+
+    def test_frostbitten_and_hypothermic_say_which_choice(self):
+        for r in self.modes:
+            top = dict(zip(TOPS, (ok(e) for e in r['tops'])))
+            for q, first in {**FROSTBITTEN, **FROSTBITTEN_UNDISTURBED}.items():
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [first])   # an empty result fails, not errors
+            for q in FROSTBITTEN_STILL_NOTHING:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q], [])
+            for q in NO_READING_SAYS_THESE:
+                with self.subTest(q=q, segmenter=r['segmenter']):
+                    self.assertEqual(top[q][:1], [['hurt', None]])   # still the guide, on purpose
 
     def test_avalanche_landslide_and_volcano(self):
         for r in self.modes:

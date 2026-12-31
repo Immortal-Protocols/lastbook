@@ -34,6 +34,10 @@ OSM = 'OpenStreetMap'
 CREDIT = '© OpenStreetMap contributors (ODbL 1.0) · Extents: Obra derivada de BDLJE CC-BY 4.0 ign.es · Natural Earth'
 CONTENTS = 'Streets, buildings, water, named places and help points'
 GEO = Path('derived/geo')
+# build_map.py keeps no water_well class, so wells and hand pumps (man_made=water_well, about 5,550 in Spain per
+# REGIONS-ES.md) are added from the tables build_map.py reads points from, placed as it places a point: the middle of the
+# feature's bounding box. They fill the map's existing hand-pump layer, as Berlin's builder does for its street pumps.
+WELL_TABLES = ('gis_osm_pois_free', 'gis_osm_pois_a_free', 'gis_osm_natural_a_free')
 PLACE_SCHEMA = """CREATE TABLE place(id INTEGER PRIMARY KEY, name TEXT, kind TEXT, detail TEXT, lat REAL, lon REAL, rank INTEGER, source TEXT);
   CREATE VIRTUAL TABLE place_fts USING fts5(name, detail, content='place', content_rowid='id', tokenize='unicode61');"""
 
@@ -118,11 +122,28 @@ def build_places(national, dest, title):
         db.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
 
 
+def add_water_wells(source, national):
+    wells = []
+    for table in WELL_TABLES:
+        for blob, name in source.execute(f"SELECT geom,name FROM {table} WHERE fclass='water_well'"):
+            if blob is None:
+                continue
+            try:
+                minx, maxx, miny, maxy = build_map.bbox(build_map.gpkg_parts(blob))
+            except (ValueError, IndexError, struct.error):  # as in build_map.py: an unreadable geometry is skipped
+                continue
+            wells.append(('water_well', name, (minx + maxx) / 2, (miny + maxy) / 2))
+    with national:
+        national.executemany('INSERT INTO poi(cls,name,lon,lat) VALUES (?,?,?,?)', wells)
+    return len(wells)
+
+
 def region_databases(gpkg, geo, title, metadata):
     national_path = geo / 'national.sqlite'
     with closing(sqlite3.connect(gpkg.as_uri() + '?mode=ro', uri=True)) as source, \
             closing(sqlite3.connect(national_path)) as national:
         features = build_map.build(source, national, metadata)
+        print(f'{title}: {add_water_wells(source, national)} water wells', flush=True)
         layers = {row[0] for row in national.execute('SELECT DISTINCT layer FROM feat')}
         if not {'road', 'bldg', 'place'} <= layers or not national.execute('SELECT 1 FROM poi LIMIT 1').fetchone():
             raise ValueError(f'{title}: the extract lacks roads, buildings, places or help points.')

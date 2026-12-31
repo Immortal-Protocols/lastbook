@@ -57,7 +57,7 @@ const MapView = (() => {
     other_names: 'Also called', purpose: 'Main purpose', purposes: 'All purposes', river: 'River / stream', city: 'Nearest town', owner: 'Owner',
     normal_storage_af: 'Normal storage (acre-ft)', max_storage_af: 'Max storage (acre-ft)', surface_acres: 'Surface (acres)', height_ft: 'Height (ft)', year: 'Built',
     dam_type: 'Dam type', hazard: 'Downstream hazard if it failed', condition: 'Condition', status: 'Status', area_acres: 'Area (acres)', water_type: 'Water present',
-    reservoir_type: 'Reservoir type', crop: 'Crop', crop_acres: 'Acres of it in this ~600 m block', perennial_acres: 'All tree, vine & berry acres in block', year: 'Satellite crop map year',
+    reservoir_type: 'Reservoir type', crop: 'Crop', crop_acres: 'Acres of it in this ~600 m block', mapped_area_acres: 'Mapped area (acres)', perennial_acres: 'All tree, vine & berry acres in block', year: 'Satellite crop map year',
     FUEL_SALES: 'Fuel sales', NO_OF_RAMP_LANE_USE_ONE_TIME: 'Ramp lanes', FISH_CLEANING: 'Fish cleaning', Comments: 'Notes', Website: 'Website' };
   const CAVEAT = { mineral: 'USGS mineral record: an occurrence or past mine, not proof of recoverable ore, access or safety. Old workings can be deadly.',
     oil_gas_well: 'State well record. Most are plugged or idle; never approach an unsealed well head.', fish_stocking: 'A past stocking record — it does not confirm fish are present now.',
@@ -120,7 +120,7 @@ const MapView = (() => {
       <div class="map-card" id="card" hidden></div>
       <div class="map-tip" id="tip" hidden></div>
       <div class="map-status" id="mstatus" aria-live="polite"></div>
-      <div class="mapelev" id="melev" hidden></div><div class="mapscale" id="mscale"></div><div class="mapattr">© OpenStreetMap contributors · Microsoft buildings · USGS · USDA · NOAA · USACE · CDFW · CalGEM · Natural Earth</div>
+      <div class="mapelev" id="melev" hidden></div><div class="mapscale" id="mscale"></div><div class="mapattr">© OpenStreetMap contributors · Natural Earth</div>
     </div>
     <div class="maptools">
       <section class="panel"><h2>Nearest to the map center</h2><p class="small muted" style="margin:0 0 4px">For the layers you have on. Straight-line distance, not by road.</p><div class="nearres" id="near" aria-live="polite"></div></section>
@@ -202,6 +202,14 @@ const MapView = (() => {
   function describe(info) {
     if (info.aerial === false) { st.noAerial = true; st.style.aerial = false; $('map-photo')?.remove() }
     st.noContours = info.contours === false;
+    const credits = $('mapwrap').querySelector('.mapattr');
+    if (info.country === 'eu-de') {
+      st.terrainZoom = info.terrain_zoom;
+      credits.innerHTML = '<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a> · Natural Earth' +
+        (info.terrain_zoom ? ' · <a href="https://gdz.bkg.bund.de/index.php/default/digitales-gelandemodell-gitterweite-200-m-dgm200.html" target="_blank" rel="noopener">© GeoBasis-DE / BKG (2026)</a> · <a href="https://www.govdata.de/dl-de/by-2-0" target="_blank" rel="noopener">dl-de/by-2-0</a> · Daten verändert' : '');
+    } else {
+      credits.textContent = '© OpenStreetMap contributors · Microsoft buildings · USGS · USDA · NOAA · USACE · CDFW · CalGEM · Natural Earth';
+    }
     if (!info.layers) return;
     st.have = new Set(info.layers); st.bounds = info.bounds;
     st.on = new Set([...st.on].filter(id => offered(LAYERS.find(l => l.id === id))));
@@ -583,6 +591,7 @@ const MapView = (() => {
   // zoom 4-12 nationwide (30 m), zoom 13-17 from 1 m lidar inside the detail area (/api/map/info terrain_detail = [w, s, e, n]).
   const TZ0 = 4, TZN = 12, TZD = 17;
   const tzMax = (lat, lon) => {  // lidar zooms only inside the built circle (/api/map/info terrain_circle = [lat, lon, km])
+    if (st.terrainZoom > 0) return st.terrainZoom;
     const c = st.terrainCircle; if (!c) return TZN;
     const dy = (lat - c[0]) * 111.32, dx = (lon - c[1]) * 111.32 * Math.cos(c[0] * Math.PI / 180);
     return Math.hypot(dx, dy) <= c[2] ? TZD : TZN;
@@ -780,7 +789,7 @@ const MapView = (() => {
     return null;
   }
   async function elevation(lat, lon) {  // waits for the detailed tile
-    for (const z of [...new Set([tzMax(lat, lon), TZN])]) {  // the lidar tile, and the 30 m one in case lidar has none here
+    for (const z of [...new Set([tzMax(lat, lon), st.terrainZoom || TZN])]) {  // the lidar tile, and the 30 m one in case lidar has none here
       const x = Math.floor(lon2x(lon, z)), y = Math.floor(lat2y(lat, z));
       for (let i = 0; i < 40 && st && st.dem.get(tileKey(z, x, y)) === undefined; i++) { demTile(z, x, y); await new Promise(r => setTimeout(r, 100)) }
     }
@@ -821,13 +830,20 @@ const MapView = (() => {
     el.querySelector('[data-a=zoom]')?.addEventListener('click', () => { go(p.lat, p.lon, Math.max(st.z, 16)); reveal(p.lat, p.lon) });
   }
   function showDetail(p, back) {
-    const l = layerOf(p.cls), detail = p.detail || {};
+    const l = layerOf(p.cls);
+    const detail = Number.isFinite(p.mapped_area_acres) ? { ...p.detail, mapped_area_acres: p.mapped_area_acres } : p.detail || {};
+    const mappedSurface = (p.cls === 'lake' || p.cls === 'reservoir') &&
+      /^https:\/\/www\.openstreetmap\.org\/(?:way|relation)\/[1-9]\d*$/.test(p.source || '');
+    const mappedCrop = ['orchard', 'vineyard', 'berries', 'perennial_veg'].includes(p.cls) &&
+      Number.isFinite(detail.mapped_area_acres);
+    const caveat = mappedSurface ? 'Mapped surface water. Water quality and public access are unverified.' :
+      mappedCrop ? 'Mapped in OpenStreetMap. Crop status and public access are unverified.' : CAVEAT[p.cls];
     st.sel = { lat: p.lat, lon: p.lon, cls: p.cls }; draw();
     const rows = Object.entries(detail).filter(([k, v]) => FIELD[k] && v != null && String(v).trim() !== '' && !(k === 'commod2' && v === detail.commod1))
       .map(([k, v]) => `<tr><th>${escH(FIELD[k])}</th><td>${escH(v)}</td></tr>`).join('');
     const el = openCard(`${back ? `<button class="back">← ${escH(back.title)}</button>` : ''}<div class="kind">${sym(l, 20)}${escH(l.label)}</div><h3>${escH(unnamed(p))}</h3>
       ${p.records > 1 ? `<p class="muted small">${p.records} source records at this spot</p>` : ''}
-      ${rows ? `<table>${rows}</table>` : p.summary ? `<p>${escH(p.summary)}</p>` : ''}${detail.not_drinking_water ? `<p class="caveat"><b>Not a water source:</b> this is a ${escH((detail.reservoir_type || 'waste pond').toLowerCase())}. It can hold sewage, mine waste or chemicals that treatment won’t make safe.</p>` : ''}${/tailings/i.test(detail.purposes || '') ? '<p class="caveat"><b>Mine-tailings dam:</b> it holds mine waste, not usable water. Do not drink, swim or fish here.</p>' : ''}${CAVEAT[p.cls] && !detail.not_drinking_water ? `<p class="caveat">${escH(CAVEAT[p.cls])}</p>` : ''}${coordsBlock(p)}
+      ${rows ? `<table>${rows}</table>` : p.summary ? `<p>${escH(p.summary)}</p>` : ''}${detail.not_drinking_water ? `<p class="caveat"><b>Not a water source:</b> this is a ${escH((detail.reservoir_type || 'waste pond').toLowerCase())}. It can hold sewage, mine waste or chemicals that treatment won’t make safe.</p>` : ''}${/tailings/i.test(detail.purposes || '') ? '<p class="caveat"><b>Mine-tailings dam:</b> it holds mine waste, not usable water. Do not drink, swim or fish here.</p>' : ''}${caveat && !detail.not_drinking_water ? `<p class="caveat">${escH(caveat)}</p>` : ''}${coordsBlock(p)}
       <div class="acts"><button data-a="zoom">Zoom here</button><button data-a="copy">Copy coordinates</button></div>`);   // no web links: the words stay, the addresses go
     if (back) el.querySelector('.back').onclick = () => showMembers(back.p);
     wireCoords(p); reveal(p.lat, p.lon);

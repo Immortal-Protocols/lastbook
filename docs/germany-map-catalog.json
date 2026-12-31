@@ -1,0 +1,21 @@
+{
+  "maps": [
+    {
+      "id": "eu-de",
+      "title": "Germany",
+      "kind": "country",
+      "available": true,
+      "includes": "Streets, buildings, water, help points and mapped crops (OpenStreetMap), plus elevation (© GeoBasis-DE / BKG, DGM200, dl-de/by-2-0, modified)",
+      "installed_bytes": 12222906953,
+      "files": [
+        {
+          "name": "Lastbook-Map-eu-de.zip",
+          "url": "https://downloads.lastbook.org/maps/Lastbook-Map-eu-de.zip",
+          "size": 4694044448,
+          "sha256": "f211dbe74aac83f85223c3b82ed1382c06b865cf80a8226867272f5d7ce27986",
+          "kind": "zip"
+        }
+      ]
+    }
+  ]
+}

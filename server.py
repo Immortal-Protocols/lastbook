@@ -1115,7 +1115,10 @@ def resource_near(lat, lon, cls, limit):
                 detail = json.loads(raw)
                 summary = _resource_summary(cls, detail) + (' · historical stocking record' if cls == 'fish_stocking' else '')
                 dist, brg = haversine(lat, lon, y, x)
-                out.append({'cls':cls,'label':HELP[cls],'name':name,'lat':y,'lon':x,'km':round(dist,2),'dir':brg,'detail':summary,'source':source})
+                record = {'cls':cls,'label':HELP[cls],'name':name,'lat':y,'lon':x,'km':round(dist,2),'dir':brg,'detail':summary,'source':source}
+                if cls in CROP_KINDS and 'mapped_area_acres' in detail:
+                    record['mapped_area_acres'] = detail['mapped_area_acres']
+                out.append(record)
     return sorted(out, key=lambda p:p['km'])[:limit]
 
 
@@ -1377,6 +1380,7 @@ def water_places(q, limit=10, near=None):
     if not core:
         return []
     db = sqlite3.connect(ro_uri(WATERDB), uri=True)
+    region = 'United States'
     try:
         try:
             rows, full = [], False
@@ -1393,6 +1397,13 @@ def water_places(q, limit=10, near=None):
             cond = ' AND '.join("(r.name LIKE ? OR (r.kind='dam' AND r.detail LIKE ?))" for _ in core)
             rows = db.execute(f"SELECT r.kind,r.name,r.lat,r.lon,r.detail FROM resource r WHERE r.kind IN ('dam','reservoir','lake') AND r.name!='' AND {cond} LIMIT 300",
                               [x for w in core for x in (f'%{w}%', f'%{w}%')]).fetchall()
+        if rows:
+            try:
+                scope = db.execute("SELECT value FROM meta WHERE key='surface_water_scope'").fetchone()
+                if scope and json.loads(scope[0]).get('id') == 'eu-de':
+                    region = 'Germany'
+            except (sqlite3.Error, ValueError, AttributeError):
+                pass
     finally:
         db.close()
     out = []
@@ -1408,7 +1419,7 @@ def water_places(q, limit=10, near=None):
             km = haversine(near[0], near[1], lat, lon)[0]
             away = f" · {km / 1.609:,.0f} mi away" if km >= 1.6 else ' · nearby'
         out.append((score, {'name': name, 'kind': {'dam': 'Dam', 'reservoir': 'Reservoir', 'lake': 'Lake'}[kind],
-                            'detail': (where or 'United States') + extra + away, 'lat': lat, 'lon': lon, 'source': 'water', 'onMap': True}))
+                            'detail': (where or region) + extra + away, 'lat': lat, 'lon': lon, 'source': 'water', 'onMap': True}))
     out.sort(key=lambda t: -t[0])
     return [o for _, o in out[:limit]]
 
@@ -1577,7 +1588,41 @@ def map_contents():
     return {'layers': sorted(kinds), 'bounds': bounds, 'detail': bool(boxes), 'contours': contours}
 
 
+def german_map_info():
+    """Describe the Germany set from the installed national map, even with no area map."""
+    db = national_mapdb()
+    if not db:
+        return None
+    try:
+        meta = dict(db.execute('SELECT key,value FROM meta'))
+    except sqlite3.Error:
+        return None
+    if meta.get('region') != 'eu-de':
+        return None
+    have = map_contents()
+    data = [{'label': 'OpenStreetMap streets, buildings, named places and help points',
+             'status': 'Germany · ' + (meta.get('data_as_of') or '')[:10]}]
+    if WATERDB.exists():
+        data.append({'label': 'Named lakes and reservoirs (OpenStreetMap)',
+                     'status': 'Records do not verify water quality or public access'})
+    if CROPDB.exists():
+        data.append({'label': 'Mapped orchards, vineyards and selected perennial crops (OpenStreetMap)',
+                     'status': 'Coverage follows what contributors have mapped'})
+    if BLDGDB.exists():
+        data.append({'label': '3D building heights (OpenStreetMap)',
+                     'status': 'Where a height or storey count was mapped'})
+    terrain_zoom = max(_distinct(TERRAINDB, 'SELECT MAX(z) FROM tile') or [0]) or 0
+    if terrain_zoom:
+        data.append({'label': 'Terrain (© GeoBasis-DE / BKG, DGM200, dl-de/by-2-0, modified)',
+                     'status': '200 m source grid · gaps where no elevation was supplied'})
+    return {**have, 'meta': meta, 'country': 'eu-de', 'terrain_zoom': terrain_zoom, 'datasets': data,
+            'national': national_status(), 'version': data_version(), 'aerial': False}
+
+
 def map_info():
+    regional = german_map_info()
+    if regional is not None:
+        return regional
     db = mapdb()
     meta = dict(db.execute('SELECT key,value FROM meta').fetchall()) if db else {}
     geo = []

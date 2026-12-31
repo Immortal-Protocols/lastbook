@@ -170,6 +170,37 @@ class RegionalCrops(unittest.TestCase):
         self.build(*args, '--min-ha', '.1')
         self.assertEqual(self.rows('SELECT count(*) FROM resource'), [(8,)])
 
+    def test_osm_non_food_plantations_excluded(self):
+        # Standalone non-food plantations must produce no resource pins and no crop tiles.
+        non_food = self.geojson(
+            feature(square(0.0), landuse='orchard', trees='christmas_trees'),
+            feature(square(0.2), landuse='orchard', trees='rubber'),
+            feature(square(0.4), landuse='orchard', trees='eucalyptus'),
+            feature(square(0.6), landuse='orchard', produce='timber'),
+        )
+        self.build('--osm-geojson', non_food)
+        self.assertEqual(self.rows('SELECT count(*) FROM resource'), [(0,)])
+        self.assertEqual(self.rows('SELECT count(*) FROM tile'), [(0,)])
+        self.assertEqual(self.rows('PRAGMA integrity_check'), [('ok',)])
+
+        # Mixed build: non-food and annual parcels yield neither pins nor tiles,
+        # while edible and untagged orchards stay intact.
+        mixed = self.geojson(
+            feature(square(0.0), landuse='orchard', trees='apple_trees'),
+            feature(square(0.2), landuse='orchard'),
+            feature(square(0.4), landuse='orchard', trees='christmas_trees'),
+            feature(square(0.6), landuse='orchard', trees='rubber'),
+            feature(square(0.8), landuse='farmland', crop='wheat'),
+        )
+        self.build('--osm-geojson', mixed)
+        self.assertEqual(self.rows('SELECT name,kind FROM resource ORDER BY lon'), [
+            ('Apples', 'orchard'), ('Other tree crops', 'orchard')])
+        self.assertEqual(self.rgba(WEST + .002, SOUTH + .002), (200, 40, 40, 190))
+        self.assertEqual(self.rgba(WEST + 0.2 + .002, SOUTH + .002), (90, 150, 70, 190))
+        for offset in (0.4, 0.6, 0.8):
+            tx, ty, _, _ = pixel(WEST + offset + .002, SOUTH + .002)
+            self.assertEqual(self.rows('SELECT count(*) FROM tile WHERE z=13 AND x=? AND y=?', tx, ty), [(0,)])
+
     def test_hole_area_and_overlay(self):
         source = self.geojson(feature(OUTER, HOLE, landuse='orchard', trees='olive_trees'))
         self.build('--osm-geojson', source)

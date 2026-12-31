@@ -109,6 +109,17 @@ for fruit in ('fruit', 'nut', 'hazelnut', 'chestnut', 'fig', 'mango', 'date', 'p
 
 ANNUALS = {'wheat', 'maize', 'corn', 'rapeseed', 'canola', 'rice', 'barley', 'rye', 'oats', 'soy', 'soybeans',
            'sunflower', 'sunflowers', 'potatoes', 'sugar_beet', 'cotton', 'cereals', 'vegetables'}
+NON_FOOD = {
+    'christmas', 'christmas_tree', 'christmas_trees',
+    'rubber', 'hevea', 'latex',
+    'timber', 'wood', 'lumber', 'pulpwood', 'firewood', 'forestry', 'logging', 'cork', 'cork_oak', 'cork_oaks', 'resin',
+    'teak', 'teaks', 'eucalyptus', 'poplar', 'poplars', 'willow', 'willows', 'paulownia', 'bamboo', 'bamboos',
+    'pine', 'pines', 'spruce', 'spruces', 'fir', 'firs', 'larch', 'larches', 'birch', 'birches',
+    'oak', 'oaks', 'beech', 'beeches', 'cedar', 'cedars', 'cypress', 'cypresses', 'mahogany', 'acacia', 'acacias',
+    'ornamental', 'ornamentals', 'nursery', 'flower', 'flowers', 'rose', 'roses', 'tulip', 'tulips', 'lavender',
+    'tobacco', 'hemp', 'flax', 'jute', 'sisal', 'indigo',
+    'turf', 'sod', 'grass', 'hay', 'silage', 'fodder', 'forage', 'alfalfa', 'clover',
+}
 
 
 def osm_crop(tags):
@@ -120,7 +131,7 @@ def osm_crop(tags):
         for value in str(tags.get(key) or '').lower().split(';'):
             token = value.strip().replace(' ', '_').replace('-', '_')
             species = re.sub(r'_(trees?|plants?|bushes|bush)$', '', token)
-            if species in ANNUALS:
+            if species in ANNUALS or token in NON_FOOD or species in NON_FOOD:
                 return None
             crop = crop or SPECIES.get(species)
     if crop or tags.get('crop'):

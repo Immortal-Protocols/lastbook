@@ -105,6 +105,14 @@ bash tools/build_mediumalltest.sh && build/mediumalltest
 
 This plans and checks Small, Medium and All installs against tiny fixtures; the current result is 32 pass. `tools/build_installtest.sh` builds `build/installtest`, which runs single plan, install and download steps.
 
+**Saved page tests.** A saved web page's Transcript box reads caption escapes (`&amp;`, `&gt;&gt;`) as the characters they stand for. No files or devices.
+
+```bash
+bash tools/build_savedpagestest.sh && build/savedpagestest
+```
+
+The current result is 10 pass.
+
 **Parity with the desktop engine.**
 1. Put a test copy of a `LastbookData` folder at `build/LastbookData`.
 2. Build the tool: `bash tools/build_apidump.sh`.

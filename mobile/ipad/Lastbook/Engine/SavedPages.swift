@@ -282,6 +282,8 @@ ul{color:var(--ink2);font-size:14.5px;overflow-wrap:anywhere;padding-left:22px}
             let end = (sc.lastIndex(of: ">") ?? -1) + 1
             let head = String(String.UnicodeScalarView(sc[..<end])), tail = String(String.UnicodeScalarView(sc[end...]))
             s = head.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression) + tail
+            s = pyStrip(htmlUnescape(s))    // &amp; and &gt;&gt; read as & and >>, as on the video page
+            if s.isEmpty { continue }
             if s != last { out.append(s) }
             last = s
         }

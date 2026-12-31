@@ -731,6 +731,12 @@ enum PackInstall {
             || name.hasPrefix(target.lastPathComponent + ".old-recovered-")
     }
 
+    /// True whenever deleting an earlier/recovery folder requires confirmation: either it is a recovery/failed folder,
+    /// or there is no usable current library at `target` (so an ordinary `.old-*` backup may hold the user's only copy).
+    static func needsDeleteConfirmation(_ u: URL, target: URL) -> Bool {
+        isRecoveryFolder(u, target: target) || !MapInstall.isLibrary(target)
+    }
+
     static func deleteOld(_ u: URL, target: URL, settings: URL = MapInstall.defaultSettings) throws {
         let uPath = ZipInstall.realPath(u.path)
         guard oldLibraries(target).contains(where: { ZipInstall.realPath($0.url.path) == uPath }) else {

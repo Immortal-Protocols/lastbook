@@ -48,7 +48,11 @@ struct InstallView: View {
             Button("Replace it", role: .destructive) { m.confirmReplace(state: run.state) { run.replan() } }
             Button("Keep the whole-US map", role: .cancel) { m.confirm = nil }
         } message: { Text(m.confirm?.text ?? "") }
-        .alert("Delete recovered files?", isPresented: Binding(get: { m.confirmDeleteOld != nil }, set: { if !$0 { m.confirmDeleteOld = nil } })) {
+        .alert(
+            m.confirmDeleteOld.map { PackInstall.isRecoveryFolder($0, target: Installer.packTarget) } == true
+                ? "Delete recovered files?" : "Delete earlier library?",
+            isPresented: Binding(get: { m.confirmDeleteOld != nil }, set: { if !$0 { m.confirmDeleteOld = nil } })
+        ) {
             Button("Delete permanently", role: .destructive) {
                 if let u = m.confirmDeleteOld {
                     m.confirmDeleteOld = nil
@@ -57,7 +61,13 @@ struct InstallView: View {
             }
             Button("Keep", role: .cancel) { m.confirmDeleteOld = nil }
         } message: {
-            Text("“\(m.confirmDeleteOld?.lastPathComponent ?? "")” may hold the only copy of an address index or model. Copy anything you need from Files › On My iPad › Lastbook before deleting it.")
+            if let u = m.confirmDeleteOld {
+                if PackInstall.isRecoveryFolder(u, target: Installer.packTarget) {
+                    Text("“\(u.lastPathComponent)” may hold the only copy of an address index or model. Copy anything you need from Files › On My iPad › Lastbook before deleting it.")
+                } else {
+                    Text("No current library is installed, so “\(u.lastPathComponent)” may hold your only usable library and address indexes. Tap Use a LastbookData folder to reopen it, or copy anything you need from Files › On My iPad › Lastbook before deleting it.")
+                }
+            }
         }
     }
 
@@ -207,15 +217,18 @@ struct InstallView: View {
                 .font(.callout).foregroundStyle(.secondary)
             ForEach(old, id: \.url) { o in
                 let isRecovery = PackInstall.isRecoveryFolder(o.url, target: Installer.packTarget)
+                let needsConfirm = PackInstall.needsDeleteConfirmation(o.url, target: Installer.packTarget)
                 let isFailed = o.url.lastPathComponent == Installer.packTarget.lastPathComponent + ".failed"
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("\(o.url.lastPathComponent) (\(bytes(o.bytes)))")
-                            .fontWeight(isRecovery ? .semibold : .regular)
-                        if isRecovery {
+                            .fontWeight(needsConfirm ? .semibold : .regular)
+                        if needsConfirm {
                             Label(isFailed
                                   ? "Failed switch folder — may hold the only copy of an address index or model"
-                                  : "Recovered staging files — may hold the only copy of an address index or model",
+                                  : isRecovery
+                                  ? "Recovered staging files — may hold the only copy of an address index or model"
+                                  : "No current library — may hold your only usable library and address indexes",
                                   systemImage: "exclamationmark.triangle.fill")
                                 .font(.callout).foregroundStyle(.orange)
                         } else {
@@ -225,15 +238,15 @@ struct InstallView: View {
                     }
                     Spacer()
                     Button("Delete", role: .destructive) {
-                        if isRecovery {
+                        if needsConfirm {
                             m.confirmDeleteOld = o.url
                         } else {
                             m.deleteOld(o.url) { run.replan() }
                         }
                     }.buttonStyle(.bordered).disabled(run.running || m.busy)
                 }
-                .padding(isRecovery ? 12 : 0)
-                .background(isRecovery ? Color.orange.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                .padding(needsConfirm ? 12 : 0)
+                .background(needsConfirm ? Color.orange.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }

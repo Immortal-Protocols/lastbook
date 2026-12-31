@@ -1391,6 +1391,8 @@ do {
         try fm.createDirectory(at: settings, withIntermediateDirectories: true)
         try write(old.appendingPathComponent("pack.json"), "{\"name\": \"small\", \"size\": \"small\", \"map\": \"base\"}")
         try write(old.appendingPathComponent("library-data/catalog.json"), "[]")
+        try writeSized(old.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite"), prefix: origPrefix, size: pairSpecs[1].size)
+        try write(old.appendingPathComponent("derived/geo/addresses/DE-BE.json"), pairSpecs[1].receiptJSON)
         let rawCorrupt = "{missing-target-with-old"
         let pending = PackInstall.pendingFile(settings)
         try write(pending, rawCorrupt)
@@ -1422,6 +1424,8 @@ do {
         let quarantined = ((try? fm.contentsOfDirectory(atPath: settings.path)) ?? [])
             .filter { $0.hasPrefix("pack-pending.corrupt-") && $0.hasSuffix(".json") }
         let resolvedOK = MapInstall.isLibrary(old)
+            && PackInstall.needsDeleteConfirmation(old, target: target)
+            && isCertified(old, pairSpecs[1])
             && !fm.fileExists(atPath: pending.path)
             && quarantined.count == 1
             && Installer.status(settings: settings).corruptPending == nil
@@ -1513,15 +1517,32 @@ do {
               "notice=\(noticeOK) s1fail=\(intactAfterStep1Fail) res=\(resolvedOK) stg=\(stageCleanAndPreserved) del=\(deletedRecovered) valRef=\(validUntouched)")
     }
 
-    // 11k: PackInstall.isRecoveryFolder distinguishes .old-recovered-* and .failed from ordinary backups and target
+    // 11k: PackInstall.isRecoveryFolder & needsDeleteConfirmation
     do {
         let base = here.appendingPathComponent("recovery-folder-kind")
-        let target = base.appendingPathComponent("LastbookData")
-        let recOK = PackInstall.isRecoveryFolder(base.appendingPathComponent("LastbookData.old-recovered-20261231-010000"), target: target)
-            && PackInstall.isRecoveryFolder(base.appendingPathComponent("LastbookData.failed"), target: target)
-            && !PackInstall.isRecoveryFolder(base.appendingPathComponent("LastbookData.old-20261230"), target: target)
-            && !PackInstall.isRecoveryFolder(target, target: target)
+        let missingTarget = base.appendingPathComponent("LastbookData")
+        let recovered = base.appendingPathComponent("LastbookData.old-recovered-20261231-010000")
+        let failed = base.appendingPathComponent("LastbookData.failed")
+        let oldBackup = base.appendingPathComponent("LastbookData.old-20261230")
+        let recOK = PackInstall.isRecoveryFolder(recovered, target: missingTarget)
+            && PackInstall.isRecoveryFolder(failed, target: missingTarget)
+            && !PackInstall.isRecoveryFolder(oldBackup, target: missingTarget)
+            && !PackInstall.isRecoveryFolder(missingTarget, target: missingTarget)
         check("PackInstall.isRecoveryFolder distinguishes recovery/failed folders from ordinary earlier backups", recOK)
+
+        let missingNeedsConfirm = PackInstall.needsDeleteConfirmation(oldBackup, target: missingTarget)
+            && PackInstall.needsDeleteConfirmation(recovered, target: missingTarget)
+            && PackInstall.needsDeleteConfirmation(failed, target: missingTarget)
+        let validTarget = try library("confirm-valid-target", pack: "small", map: "base")
+        let vBase = validTarget.deletingLastPathComponent()
+        let vOld = vBase.appendingPathComponent("LastbookData.old-20261230")
+        let vRec = vBase.appendingPathComponent("LastbookData.old-recovered-20261231-010000")
+        let vFailed = vBase.appendingPathComponent("LastbookData.failed")
+        let validTargetBehavior = !PackInstall.needsDeleteConfirmation(vOld, target: validTarget)
+            && PackInstall.needsDeleteConfirmation(vRec, target: validTarget)
+            && PackInstall.needsDeleteConfirmation(vFailed, target: validTarget)
+        check("PackInstall.needsDeleteConfirmation protects ordinary .old-* backups when target is missing and always protects recovery/failed folders",
+              missingNeedsConfirm && validTargetBehavior, "missing=\(missingNeedsConfirm) valid=\(validTargetBehavior)")
     }
 }
 

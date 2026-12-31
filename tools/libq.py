@@ -4,7 +4,7 @@
   libq.py titles "regex"        catalog titles/collections matching a regex
   libq.py doc <id>              metadata for a catalog id
   libq.py page <id> <n> [chars] text of page n (PDF file page; 1 for html/video)
-  libq.py toc <id>              first line of every page (quick outline)
+  libq.py toc <id>              first nonblank line of every page (quick outline)
   libq.py zim "words"           encyclopedia (ZIM) article search, in the ZIM files themselves
 
 The library is looked for in --data (before the command or after it), then LASTBOOK_DATA, then this source tree, the
@@ -64,8 +64,8 @@ def main(a):
         print(f'[{len(ps)} pages]'); print(ps[n-1][:int(a[3]) if len(a) > 3 else 4000])
     elif a[0] == 'toc':
         for i, p in enumerate(pages(a[1]), 1):
-            line = ' '.join(p.split())[:110]
-            print(i, line)
+            heading = next((line for line in p.splitlines() if line.strip()), '')
+            print(i, ' '.join(heading.split())[:110])
     elif a[0] == 'zim':
         try:
             from libzim.reader import Archive

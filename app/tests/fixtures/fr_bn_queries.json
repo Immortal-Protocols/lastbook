@@ -1,0 +1,1474 @@
+{
+  "schema_version": 1,
+  "norm": "fr-1",
+  "region": "FR-BN",
+  "index_filename": "FR-BN.sqlite",
+  "description": "Address-search expectations for the Basse-Normandie trial index, for the follow-up pull request that searches it the French way. The address rows are copied from the index that tools/build_region_fr_bn.py built from the Base Adresse Nationale files fetched on 17 November 2026 (Licence Ouverte 2.0): every row that answers a query below, and for each no-house query the addresses it must not fall back to. Every row is a public building or a service open to the public, named in its what field, at the address the Annuaire de l'administration (service-public.fr) gives for it (it gives Balleroy-sur-Drôme's town hall no number: 4 is the number nearest that town hall as OpenStreetMap and the BD TOPO map it); none is a private home. The index holds other rows with the same number and street key elsewhere in the region, which each query's place or postcode leaves out. No public building shares its number and street with one in another delegated commune of the same commune, so that case is left to synthetic rows. A newer BAN may move or renumber an address; tools/build_region_fr_bn.py check covers the live index.",
+  "index_contract": {
+    "table": "addr(num TEXT, street TEXT, norm TEXT, city TEXT, state TEXT, zip TEXT, lat REAL, lon REAL)",
+    "indexes": [
+      "addr_norm ON addr(norm, num)",
+      "addr_num_norm ON addr(num, norm)"
+    ],
+    "meta": {
+      "region": "FR-BN",
+      "norm": "fr-1",
+      "source": "Base Adresse Nationale (adresse.data.gouv.fr), Licence Ouverte 2.0"
+    },
+    "rules": [
+      "num is the BAN numero without leading zeros, then its repetition index in lower case (14bis, 12b)",
+      "norm is normalize_fr(street), scheme fr-1; an address that also names a lieu-dit has a second row with the same street and position and norm = normalize_fr(lieu-dit)",
+      "city is the commune; in a delegated or associated commune, 'commune (delegated commune)'",
+      "state is FR-BN in every row; zip is the five-digit postcode",
+      "the index is a sidecar: map-set.json does not list it, as for the US state indexes"
+    ]
+  },
+  "query_rules": [
+    "lookup: rows whose num equals lookup.num and whose norm starts with lookup.norm_prefix (the street as typed, through normalize_fr, may be the start of a longer street name)",
+    "filter.zip: the row's zip equals it",
+    "filter.place_prefix: one of the row's place names starts with it; the names are normalize_fr of the commune, of the delegated commune, and of both joined in either order",
+    "expected_fixture_ids are listed in the order a search should give them: a row found through its lieu-dit (norm is not normalize_fr(street)) after rows found by their street",
+    "expected_name is the number, with bis or ter after a space and a letter in upper case, then the street; expected_detail is the delegated commune, then postcode and commune ('Saint-Pellerin, 50500 Carentan-les-Marais')"
+  ],
+  "address_rows": [
+    {
+      "id": "alencon-rue-saint-blaise-39",
+      "num": "39",
+      "street": "Rue Saint-Blaise",
+      "norm": "rue saint blaise",
+      "city": "Alençon",
+      "state": "FR-BN",
+      "zip": "61000",
+      "lat": 48.432467,
+      "lon": 0.091457,
+      "what": "Préfecture de l'Orne"
+    },
+    {
+      "id": "appenai-sous-belleme-rue-du-vivier-6",
+      "num": "6",
+      "street": "Rue du Vivier",
+      "norm": "rue vivier",
+      "city": "Appenai-sous-Bellême",
+      "state": "FR-BN",
+      "zip": "61130",
+      "lat": 48.344496,
+      "lon": 0.557415,
+      "what": "Mairie d'Appenai-sous-Bellême"
+    },
+    {
+      "id": "balleroy-place-du-marche-4",
+      "num": "4",
+      "street": "Place du Marché",
+      "norm": "place marche",
+      "city": "Balleroy-sur-Drôme (Balleroy)",
+      "state": "FR-BN",
+      "zip": "14490",
+      "lat": 49.181366,
+      "lon": -0.838642,
+      "what": "Mairie de Balleroy-sur-Drôme"
+    },
+    {
+      "id": "bayeux-boulevard-marechal-montgomery-2",
+      "num": "2",
+      "street": "Boulevard Maréchal Montgomery",
+      "norm": "boulevard marechal montgomery",
+      "city": "Bayeux",
+      "state": "FR-BN",
+      "zip": "14400",
+      "lat": 49.27027,
+      "lon": -0.695192,
+      "what": "Agence France Travail de Bayeux"
+    },
+    {
+      "id": "bayeux-rue-laitiere-19",
+      "num": "19",
+      "street": "Rue Laitière",
+      "norm": "rue laitiere",
+      "city": "Bayeux",
+      "state": "FR-BN",
+      "zip": "14400",
+      "lat": 49.276188,
+      "lon": -0.702637,
+      "what": "Mairie de Bayeux"
+    },
+    {
+      "id": "bazoches-sur-hoene-rue-du-presbytere-4",
+      "num": "4",
+      "street": "Rue du Presbytère",
+      "norm": "rue presbytere",
+      "city": "Bazoches-sur-Hoëne",
+      "state": "FR-BN",
+      "zip": "61560",
+      "lat": 48.55283,
+      "lon": 0.47063,
+      "what": "Mairie de Bazoches-sur-Hoëne"
+    },
+    {
+      "id": "belleme-place-de-la-republique-1",
+      "num": "1",
+      "street": "Place de la République",
+      "norm": "place republique",
+      "city": "Bellême",
+      "state": "FR-BN",
+      "zip": "61130",
+      "lat": 48.376627,
+      "lon": 0.561513,
+      "what": "Mairie de Bellême"
+    },
+    {
+      "id": "bieville-beuville-rue-du-general-de-gaulle-2-lieu-dit",
+      "num": "2",
+      "street": "Rue du Général de Gaulle",
+      "norm": "mairie",
+      "city": "Biéville-Beuville",
+      "state": "FR-BN",
+      "zip": "14112",
+      "lat": 49.239086,
+      "lon": -0.326991,
+      "what": "Mairie de Biéville-Beuville"
+    },
+    {
+      "id": "boissey-chemin-de-l-eglise-de-boissey-135",
+      "num": "135",
+      "street": "Chemin de l'Église de Boissey",
+      "norm": "chemin eglise boissey",
+      "city": "Saint-Pierre-en-Auge (Boissey)",
+      "state": "FR-BN",
+      "zip": "14170",
+      "lat": 49.018087,
+      "lon": 0.045051,
+      "what": "Mairie déléguée de Boissey"
+    },
+    {
+      "id": "bonnoeil-route-de-l-eglise-23",
+      "num": "23",
+      "street": "Route de l'Église",
+      "norm": "route eglise",
+      "city": "Bonnœil",
+      "state": "FR-BN",
+      "zip": "14700",
+      "lat": 48.925813,
+      "lon": -0.365592,
+      "what": "Mairie de Bonnœil"
+    },
+    {
+      "id": "caen-rue-arthur-le-duc-3",
+      "num": "3",
+      "street": "Rue Arthur le Duc",
+      "norm": "rue arthur duc",
+      "city": "Caen",
+      "state": "FR-BN",
+      "zip": "14000",
+      "lat": 49.17755,
+      "lon": -0.359161,
+      "what": "Tribunal administratif de Caen"
+    },
+    {
+      "id": "caen-rue-de-bernieres-45",
+      "num": "45",
+      "street": "Rue de Bernières",
+      "norm": "rue bernieres",
+      "city": "Caen",
+      "state": "FR-BN",
+      "zip": "14000",
+      "lat": 49.182415,
+      "lon": -0.35898,
+      "what": "Centre communal d'action sociale (CCAS) de Caen"
+    },
+    {
+      "id": "canapville-route-de-l-eglise-1159-lieu-dit",
+      "num": "1159",
+      "street": "Route de l'Église",
+      "norm": "eglise",
+      "city": "Canapville",
+      "state": "FR-BN",
+      "zip": "61120",
+      "lat": 48.947646,
+      "lon": 0.270841,
+      "what": "Mairie de Canapville"
+    },
+    {
+      "id": "cherbourg-octeville-place-napoleon-10",
+      "num": "10",
+      "street": "Place Napoleon",
+      "norm": "place napoleon",
+      "city": "Cherbourg-en-Cotentin (Cherbourg-Octeville)",
+      "state": "FR-BN",
+      "zip": "50100",
+      "lat": 49.642366,
+      "lon": -1.624154,
+      "what": "Hôtel de ville de Cherbourg-en-Cotentin"
+    },
+    {
+      "id": "deauville-rue-robert-fossorier-24bis",
+      "num": "24bis",
+      "street": "Rue Robert Fossorier",
+      "norm": "rue robert fossorier",
+      "city": "Deauville",
+      "state": "FR-BN",
+      "zip": "14800",
+      "lat": 49.358473,
+      "lon": 0.075527,
+      "what": "Centre communal d'action sociale (CCAS) de Deauville"
+    },
+    {
+      "id": "jurques-rue-de-la-mairie-jurques-9",
+      "num": "9",
+      "street": "Rue de la Mairie - Jurques",
+      "norm": "rue mairie jurques",
+      "city": "Dialan sur Chaîne (Jurques)",
+      "state": "FR-BN",
+      "zip": "14260",
+      "lat": 49.017719,
+      "lon": -0.741319,
+      "what": "Mairie de Dialan sur Chaîne"
+    },
+    {
+      "id": "lessard-et-le-chene-route-de-lessard-2846",
+      "num": "2846",
+      "street": "Route de Lessard",
+      "norm": "route lessard",
+      "city": "Lessard-et-le-Chêne",
+      "state": "FR-BN",
+      "zip": "14140",
+      "lat": 49.073697,
+      "lon": 0.117931,
+      "what": "Mairie de Lessard-et-le-Chêne"
+    },
+    {
+      "id": "lessay-rue-de-la-sainte-croix-92",
+      "num": "92",
+      "street": "Rue de la Sainte Croix",
+      "norm": "rue sainte croix",
+      "city": "Lessay",
+      "state": "FR-BN",
+      "zip": "50430",
+      "lat": 49.214155,
+      "lon": -1.530297,
+      "what": "Brigade de gendarmerie de Lessay"
+    },
+    {
+      "id": "mezidon-canon-allee-du-parc-du-breuil-2",
+      "num": "2",
+      "street": "Allée du Parc du Breuil",
+      "norm": "allee parc breuil",
+      "city": "Mézidon Vallée d'Auge (Mézidon-Canon)",
+      "state": "FR-BN",
+      "zip": "14270",
+      "lat": 49.071698,
+      "lon": -0.065622,
+      "what": "Mairie de Mézidon Vallée d'Auge"
+    },
+    {
+      "id": "perigny-route-des-druides-635-lieu-dit",
+      "num": "635",
+      "street": "Route des Druides",
+      "norm": "bourg",
+      "city": "Périgny",
+      "state": "FR-BN",
+      "zip": "14770",
+      "lat": 48.922219,
+      "lon": -0.60715,
+      "what": "Mairie de Périgny"
+    },
+    {
+      "id": "pont-l-eveque-rue-saint-michel-58",
+      "num": "58",
+      "street": "Rue Saint-Michel",
+      "norm": "rue saint michel",
+      "city": "Pont-l'Évêque",
+      "state": "FR-BN",
+      "zip": "14130",
+      "lat": 49.285053,
+      "lon": 0.183195,
+      "what": "Mairie de Pont-l'Évêque"
+    },
+    {
+      "id": "ri-ruelle-de-laleu-2",
+      "num": "2",
+      "street": "Ruelle de Laleu",
+      "norm": "ruelle laleu",
+      "city": "Ri",
+      "state": "FR-BN",
+      "zip": "61210",
+      "lat": 48.790973,
+      "lon": -0.137873,
+      "what": "Mairie de Ri"
+    },
+    {
+      "id": "saint-lo-place-general-de-gaulle-2",
+      "num": "2",
+      "street": "Place Général de Gaulle",
+      "norm": "place general gaulle",
+      "city": "Saint-Lô",
+      "state": "FR-BN",
+      "zip": "50000",
+      "lat": 49.116046,
+      "lon": -1.091982,
+      "what": "Conseil d'architecture, d'urbanisme et de l'environnement (CAUE) de la Manche"
+    },
+    {
+      "id": "saint-martin-du-vieux-belleme-rue-pierre-de-romanet-45",
+      "num": "45",
+      "street": "Rue Pierre de Romanet",
+      "norm": "rue pierre romanet",
+      "city": "Saint-Martin-du-Vieux-Bellême",
+      "state": "FR-BN",
+      "zip": "61130",
+      "lat": 48.381565,
+      "lon": 0.544589,
+      "what": "Mairie de Saint-Martin-du-Vieux-Bellême"
+    },
+    {
+      "id": "saint-pellerin-rue-amiral-touraille-6",
+      "num": "6",
+      "street": "Rue Amiral Touraille",
+      "norm": "rue amiral touraille",
+      "city": "Carentan-les-Marais (Saint-Pellerin)",
+      "state": "FR-BN",
+      "zip": "50500",
+      "lat": 49.297703,
+      "lon": -1.179122,
+      "what": "Mairie déléguée de Saint-Pellerin"
+    },
+    {
+      "id": "sept-vents-place-de-la-mairie-1",
+      "num": "1",
+      "street": "Place de la Mairie",
+      "norm": "place mairie",
+      "city": "Val de Drôme (Sept-Vents)",
+      "state": "FR-BN",
+      "zip": "14240",
+      "lat": 49.076033,
+      "lon": -0.819956,
+      "what": "Mairie de Val de Drôme"
+    },
+    {
+      "id": "tilly-sur-seulles-place-du-general-de-gaulle-5",
+      "num": "5",
+      "street": "Place du Général de Gaulle",
+      "norm": "place general gaulle",
+      "city": "Tilly-sur-Seulles",
+      "state": "FR-BN",
+      "zip": "14250",
+      "lat": 49.175309,
+      "lon": -0.625757,
+      "what": "Mairie de Tilly-sur-Seulles"
+    }
+  ],
+  "normalization_examples": [
+    {
+      "input": "Rue de l'Église",
+      "expected": "rue eglise"
+    },
+    {
+      "input": "R. de l’Eglise",
+      "expected": "rue eglise"
+    },
+    {
+      "input": "Place du Général de Gaulle",
+      "expected": "place general gaulle"
+    },
+    {
+      "input": "pl gal de gaulle",
+      "expected": "place general gaulle"
+    },
+    {
+      "input": "Saint-Lô",
+      "expected": "saint lo"
+    },
+    {
+      "input": "ST LO",
+      "expected": "saint lo"
+    },
+    {
+      "input": "Bonnœil",
+      "expected": "bonnoeil"
+    },
+    {
+      "input": "Bellême",
+      "expected": "belleme"
+    },
+    {
+      "input": "Boulevard Maréchal Montgomery",
+      "expected": "boulevard marechal montgomery"
+    },
+    {
+      "input": "bd mal montgomery",
+      "expected": "boulevard marechal montgomery"
+    },
+    {
+      "input": "Allée du Parc du Breuil",
+      "expected": "allee parc breuil"
+    },
+    {
+      "input": "all du parc du breuil",
+      "expected": "allee parc breuil"
+    },
+    {
+      "input": "Rue de la Sainte Croix",
+      "expected": "rue sainte croix"
+    },
+    {
+      "input": "r de la ste croix",
+      "expected": "rue sainte croix"
+    },
+    {
+      "input": "La Mairie",
+      "expected": "mairie"
+    },
+    {
+      "input": "Cherbourg-en-Cotentin",
+      "expected": "cherbourg en cotentin"
+    },
+    {
+      "input": "Pont-l'Évêque",
+      "expected": "pont eveque"
+    },
+    {
+      "input": "Carentan-les-Marais",
+      "expected": "carentan marais"
+    }
+  ],
+  "address_queries": [
+    {
+      "query": "3 rue Arthur Le Duc 14000 Caen",
+      "expected_fixture_ids": [
+        "caen-rue-arthur-le-duc-3"
+      ],
+      "lookup": {
+        "num": "3",
+        "norm_prefix": "rue arthur duc"
+      },
+      "filter": {
+        "zip": "14000",
+        "place_prefix": "caen"
+      },
+      "expected_name": "3 Rue Arthur le Duc",
+      "expected_detail": "14000 Caen"
+    },
+    {
+      "query": "39 rue Saint-Blaise, 61000 Alençon",
+      "expected_fixture_ids": [
+        "alencon-rue-saint-blaise-39"
+      ],
+      "lookup": {
+        "num": "39",
+        "norm_prefix": "rue saint blaise"
+      },
+      "filter": {
+        "zip": "61000",
+        "place_prefix": "alencon"
+      },
+      "expected_name": "39 Rue Saint-Blaise",
+      "expected_detail": "61000 Alençon"
+    },
+    {
+      "query": "39, rue Saint-Blaise 61000 Alençon",
+      "expected_fixture_ids": [
+        "alencon-rue-saint-blaise-39"
+      ],
+      "lookup": {
+        "num": "39",
+        "norm_prefix": "rue saint blaise"
+      },
+      "filter": {
+        "zip": "61000",
+        "place_prefix": "alencon"
+      },
+      "expected_name": "39 Rue Saint-Blaise",
+      "expected_detail": "61000 Alençon",
+      "note": "the comma a French writer puts after the number"
+    },
+    {
+      "query": "19 rue Laitière 14400 Bayeux",
+      "expected_fixture_ids": [
+        "bayeux-rue-laitiere-19"
+      ],
+      "lookup": {
+        "num": "19",
+        "norm_prefix": "rue laitiere"
+      },
+      "filter": {
+        "zip": "14400",
+        "place_prefix": "bayeux"
+      },
+      "expected_name": "19 Rue Laitière",
+      "expected_detail": "14400 Bayeux"
+    },
+    {
+      "query": "10 place Napoléon 50100 Cherbourg-en-Cotentin",
+      "expected_fixture_ids": [
+        "cherbourg-octeville-place-napoleon-10"
+      ],
+      "lookup": {
+        "num": "10",
+        "norm_prefix": "place napoleon"
+      },
+      "filter": {
+        "zip": "50100",
+        "place_prefix": "cherbourg en cotentin"
+      },
+      "expected_name": "10 Place Napoleon",
+      "expected_detail": "Cherbourg-Octeville, 50100 Cherbourg-en-Cotentin",
+      "note": "in a delegated commune, by the new commune"
+    },
+    {
+      "query": "10 place napoleon cherbourg octeville",
+      "expected_fixture_ids": [
+        "cherbourg-octeville-place-napoleon-10"
+      ],
+      "lookup": {
+        "num": "10",
+        "norm_prefix": "place napoleon"
+      },
+      "filter": {
+        "place_prefix": "cherbourg octeville"
+      },
+      "expected_name": "10 Place Napoleon",
+      "expected_detail": "Cherbourg-Octeville, 50100 Cherbourg-en-Cotentin",
+      "note": "the same, by the delegated commune, without accents or postcode"
+    },
+    {
+      "query": "58 r st michel pont l'eveque",
+      "expected_fixture_ids": [
+        "pont-l-eveque-rue-saint-michel-58"
+      ],
+      "lookup": {
+        "num": "58",
+        "norm_prefix": "rue saint michel"
+      },
+      "filter": {
+        "place_prefix": "pont eveque"
+      },
+      "expected_name": "58 Rue Saint-Michel",
+      "expected_detail": "14130 Pont-l'Évêque",
+      "note": "short forms, lower case, no postcode"
+    },
+    {
+      "query": "2 pl gal de gaulle st lo",
+      "expected_fixture_ids": [
+        "saint-lo-place-general-de-gaulle-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "place general gaulle"
+      },
+      "filter": {
+        "place_prefix": "saint lo"
+      },
+      "expected_name": "2 Place Général de Gaulle",
+      "expected_detail": "50000 Saint-Lô",
+      "note": "short forms for place, général and saint"
+    },
+    {
+      "query": "5 place du Général de Gaulle Tilly-sur-Seulles",
+      "expected_fixture_ids": [
+        "tilly-sur-seulles-place-du-general-de-gaulle-5"
+      ],
+      "lookup": {
+        "num": "5",
+        "norm_prefix": "place general gaulle"
+      },
+      "filter": {
+        "place_prefix": "tilly sur seulles"
+      },
+      "expected_name": "5 Place du Général de Gaulle",
+      "expected_detail": "14250 Tilly-sur-Seulles"
+    },
+    {
+      "query": "5 pl du gal de gaulle tilly",
+      "expected_fixture_ids": [
+        "tilly-sur-seulles-place-du-general-de-gaulle-5"
+      ],
+      "lookup": {
+        "num": "5",
+        "norm_prefix": "place general gaulle"
+      },
+      "filter": {
+        "place_prefix": "tilly"
+      },
+      "expected_name": "5 Place du Général de Gaulle",
+      "expected_detail": "14250 Tilly-sur-Seulles",
+      "note": "du dropped, the first word of the commune"
+    },
+    {
+      "query": "45, rue de Bernières Caen",
+      "expected_fixture_ids": [
+        "caen-rue-de-bernieres-45"
+      ],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue bernieres"
+      },
+      "filter": {
+        "place_prefix": "caen"
+      },
+      "expected_name": "45 Rue de Bernières",
+      "expected_detail": "14000 Caen",
+      "note": "comma after the number, no postcode"
+    },
+    {
+      "query": "45 rue de Bernières 14000 Caen",
+      "expected_fixture_ids": [
+        "caen-rue-de-bernieres-45"
+      ],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue bernieres"
+      },
+      "filter": {
+        "zip": "14000",
+        "place_prefix": "caen"
+      },
+      "expected_name": "45 Rue de Bernières",
+      "expected_detail": "14000 Caen"
+    },
+    {
+      "query": "45 rue de Bernières Caen 14000",
+      "expected_fixture_ids": [
+        "caen-rue-de-bernieres-45"
+      ],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue bernieres"
+      },
+      "filter": {
+        "zip": "14000",
+        "place_prefix": "caen"
+      },
+      "expected_name": "45 Rue de Bernières",
+      "expected_detail": "14000 Caen",
+      "note": "postcode after the commune"
+    },
+    {
+      "query": "135 chemin de l'Eglise de Boissey Saint-Pierre-en-Auge",
+      "expected_fixture_ids": [
+        "boissey-chemin-de-l-eglise-de-boissey-135"
+      ],
+      "lookup": {
+        "num": "135",
+        "norm_prefix": "chemin eglise boissey"
+      },
+      "filter": {
+        "place_prefix": "saint pierre en auge"
+      },
+      "expected_name": "135 Chemin de l'Église de Boissey",
+      "expected_detail": "Boissey, 14170 Saint-Pierre-en-Auge",
+      "note": "no accent on Église; the street is in a delegated commune"
+    },
+    {
+      "query": "6 rue Amiral Touraille Saint-Pellerin",
+      "expected_fixture_ids": [
+        "saint-pellerin-rue-amiral-touraille-6"
+      ],
+      "lookup": {
+        "num": "6",
+        "norm_prefix": "rue amiral touraille"
+      },
+      "filter": {
+        "place_prefix": "saint pellerin"
+      },
+      "expected_name": "6 Rue Amiral Touraille",
+      "expected_detail": "Saint-Pellerin, 50500 Carentan-les-Marais",
+      "note": "a delegated commune by its own name"
+    },
+    {
+      "query": "6 rue Amiral Touraille 50500 Carentan-les-Marais",
+      "expected_fixture_ids": [
+        "saint-pellerin-rue-amiral-touraille-6"
+      ],
+      "lookup": {
+        "num": "6",
+        "norm_prefix": "rue amiral touraille"
+      },
+      "filter": {
+        "zip": "50500",
+        "place_prefix": "carentan marais"
+      },
+      "expected_name": "6 Rue Amiral Touraille",
+      "expected_detail": "Saint-Pellerin, 50500 Carentan-les-Marais",
+      "note": "the new commune and its postcode"
+    },
+    {
+      "query": "6 rue Amiral Touraille Saint-Pellerin Carentan-les-Marais",
+      "expected_fixture_ids": [
+        "saint-pellerin-rue-amiral-touraille-6"
+      ],
+      "lookup": {
+        "num": "6",
+        "norm_prefix": "rue amiral touraille"
+      },
+      "filter": {
+        "place_prefix": "saint pellerin carentan marais"
+      },
+      "expected_name": "6 Rue Amiral Touraille",
+      "expected_detail": "Saint-Pellerin, 50500 Carentan-les-Marais",
+      "note": "delegated commune, then commune"
+    },
+    {
+      "query": "24 bis rue Robert Fossorier Deauville",
+      "expected_fixture_ids": [
+        "deauville-rue-robert-fossorier-24bis"
+      ],
+      "lookup": {
+        "num": "24bis",
+        "norm_prefix": "rue robert fossorier"
+      },
+      "filter": {
+        "place_prefix": "deauville"
+      },
+      "expected_name": "24 bis Rue Robert Fossorier",
+      "expected_detail": "14800 Deauville",
+      "note": "bis belongs to the number"
+    },
+    {
+      "query": "24bis rue robert fossorier deauville",
+      "expected_fixture_ids": [
+        "deauville-rue-robert-fossorier-24bis"
+      ],
+      "lookup": {
+        "num": "24bis",
+        "norm_prefix": "rue robert fossorier"
+      },
+      "filter": {
+        "place_prefix": "deauville"
+      },
+      "expected_name": "24 bis Rue Robert Fossorier",
+      "expected_detail": "14800 Deauville"
+    },
+    {
+      "query": "24 BIS, rue Robert Fossorier, 14800 DEAUVILLE",
+      "expected_fixture_ids": [
+        "deauville-rue-robert-fossorier-24bis"
+      ],
+      "lookup": {
+        "num": "24bis",
+        "norm_prefix": "rue robert fossorier"
+      },
+      "filter": {
+        "zip": "14800",
+        "place_prefix": "deauville"
+      },
+      "expected_name": "24 bis Rue Robert Fossorier",
+      "expected_detail": "14800 Deauville"
+    },
+    {
+      "query": "2 bd Maréchal Montgomery Bayeux",
+      "expected_fixture_ids": [
+        "bayeux-boulevard-marechal-montgomery-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "boulevard marechal montgomery"
+      },
+      "filter": {
+        "place_prefix": "bayeux"
+      },
+      "expected_name": "2 Boulevard Maréchal Montgomery",
+      "expected_detail": "14400 Bayeux"
+    },
+    {
+      "query": "2 boulevard mal montgomery bayeux",
+      "expected_fixture_ids": [
+        "bayeux-boulevard-marechal-montgomery-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "boulevard marechal montgomery"
+      },
+      "filter": {
+        "place_prefix": "bayeux"
+      },
+      "expected_name": "2 Boulevard Maréchal Montgomery",
+      "expected_detail": "14400 Bayeux"
+    },
+    {
+      "query": "2 allee du Parc du Breuil Mézidon",
+      "expected_fixture_ids": [
+        "mezidon-canon-allee-du-parc-du-breuil-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "allee parc breuil"
+      },
+      "filter": {
+        "place_prefix": "mezidon"
+      },
+      "expected_name": "2 Allée du Parc du Breuil",
+      "expected_detail": "Mézidon-Canon, 14270 Mézidon Vallée d'Auge",
+      "note": "the first word of the commune"
+    },
+    {
+      "query": "2 all du Parc du Breuil Mézidon",
+      "expected_fixture_ids": [
+        "mezidon-canon-allee-du-parc-du-breuil-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "allee parc breuil"
+      },
+      "filter": {
+        "place_prefix": "mezidon"
+      },
+      "expected_name": "2 Allée du Parc du Breuil",
+      "expected_detail": "Mézidon-Canon, 14270 Mézidon Vallée d'Auge"
+    },
+    {
+      "query": "92 rue de la Ste Croix Lessay",
+      "expected_fixture_ids": [
+        "lessay-rue-de-la-sainte-croix-92"
+      ],
+      "lookup": {
+        "num": "92",
+        "norm_prefix": "rue sainte croix"
+      },
+      "filter": {
+        "place_prefix": "lessay"
+      },
+      "expected_name": "92 Rue de la Sainte Croix",
+      "expected_detail": "50430 Lessay",
+      "note": "ste for sainte"
+    },
+    {
+      "query": "9 rue de la Mairie Jurques",
+      "expected_fixture_ids": [
+        "jurques-rue-de-la-mairie-jurques-9"
+      ],
+      "lookup": {
+        "num": "9",
+        "norm_prefix": "rue mairie"
+      },
+      "filter": {
+        "place_prefix": "jurques"
+      },
+      "expected_name": "9 Rue de la Mairie - Jurques",
+      "expected_detail": "Jurques, 14260 Dialan sur Chaîne",
+      "note": "the start of a longer street name (Rue de la Mairie - Jurques), by the delegated commune"
+    },
+    {
+      "query": "2 La Mairie Biéville-Beuville",
+      "expected_fixture_ids": [
+        "bieville-beuville-rue-du-general-de-gaulle-2-lieu-dit"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "mairie"
+      },
+      "filter": {
+        "place_prefix": "bieville beuville"
+      },
+      "expected_name": "2 Rue du Général de Gaulle",
+      "expected_detail": "14112 Biéville-Beuville",
+      "note": "a lieu-dit naming the town hall: the house is 2 Rue du Général de Gaulle"
+    },
+    {
+      "query": "1159 L'Église Canapville",
+      "expected_fixture_ids": [
+        "canapville-route-de-l-eglise-1159-lieu-dit"
+      ],
+      "lookup": {
+        "num": "1159",
+        "norm_prefix": "eglise"
+      },
+      "filter": {
+        "place_prefix": "canapville"
+      },
+      "expected_name": "1159 Route de l'Église",
+      "expected_detail": "61120 Canapville",
+      "note": "a lieu-dit with a street of its name (Route de l'Église)"
+    },
+    {
+      "query": "635 Le Bourg Périgny",
+      "expected_fixture_ids": [
+        "perigny-route-des-druides-635-lieu-dit"
+      ],
+      "lookup": {
+        "num": "635",
+        "norm_prefix": "bourg"
+      },
+      "filter": {
+        "place_prefix": "perigny"
+      },
+      "expected_name": "635 Route des Druides",
+      "expected_detail": "14770 Périgny",
+      "note": "a lieu-dit: the house is 635 Route des Druides"
+    },
+    {
+      "query": "1 place de la République Bellême",
+      "expected_fixture_ids": [
+        "belleme-place-de-la-republique-1"
+      ],
+      "lookup": {
+        "num": "1",
+        "norm_prefix": "place republique"
+      },
+      "filter": {
+        "place_prefix": "belleme"
+      },
+      "expected_name": "1 Place de la République",
+      "expected_detail": "61130 Bellême",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "1 place de la République belleme",
+      "expected_fixture_ids": [
+        "belleme-place-de-la-republique-1"
+      ],
+      "lookup": {
+        "num": "1",
+        "norm_prefix": "place republique"
+      },
+      "filter": {
+        "place_prefix": "belleme"
+      },
+      "expected_name": "1 Place de la République",
+      "expected_detail": "61130 Bellême"
+    },
+    {
+      "query": "1 place de la République, BELLÊME",
+      "expected_fixture_ids": [
+        "belleme-place-de-la-republique-1"
+      ],
+      "lookup": {
+        "num": "1",
+        "norm_prefix": "place republique"
+      },
+      "filter": {
+        "place_prefix": "belleme"
+      },
+      "expected_name": "1 Place de la République",
+      "expected_detail": "61130 Bellême"
+    },
+    {
+      "query": "2 ruelle de Laleu Ri",
+      "expected_fixture_ids": [
+        "ri-ruelle-de-laleu-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "ruelle laleu"
+      },
+      "filter": {
+        "place_prefix": "ri"
+      },
+      "expected_name": "2 Ruelle de Laleu",
+      "expected_detail": "61210 Ri",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "2 ruelle de Laleu ri",
+      "expected_fixture_ids": [
+        "ri-ruelle-de-laleu-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "ruelle laleu"
+      },
+      "filter": {
+        "place_prefix": "ri"
+      },
+      "expected_name": "2 Ruelle de Laleu",
+      "expected_detail": "61210 Ri"
+    },
+    {
+      "query": "2 ruelle de Laleu, RI",
+      "expected_fixture_ids": [
+        "ri-ruelle-de-laleu-2"
+      ],
+      "lookup": {
+        "num": "2",
+        "norm_prefix": "ruelle laleu"
+      },
+      "filter": {
+        "place_prefix": "ri"
+      },
+      "expected_name": "2 Ruelle de Laleu",
+      "expected_detail": "61210 Ri"
+    },
+    {
+      "query": "23 route de l'Église Bonnœil",
+      "expected_fixture_ids": [
+        "bonnoeil-route-de-l-eglise-23"
+      ],
+      "lookup": {
+        "num": "23",
+        "norm_prefix": "route eglise"
+      },
+      "filter": {
+        "place_prefix": "bonnoeil"
+      },
+      "expected_name": "23 Route de l'Église",
+      "expected_detail": "14700 Bonnœil",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "23 route de l'Église bonnoeil",
+      "expected_fixture_ids": [
+        "bonnoeil-route-de-l-eglise-23"
+      ],
+      "lookup": {
+        "num": "23",
+        "norm_prefix": "route eglise"
+      },
+      "filter": {
+        "place_prefix": "bonnoeil"
+      },
+      "expected_name": "23 Route de l'Église",
+      "expected_detail": "14700 Bonnœil"
+    },
+    {
+      "query": "23 route de l'Église, BONNŒIL",
+      "expected_fixture_ids": [
+        "bonnoeil-route-de-l-eglise-23"
+      ],
+      "lookup": {
+        "num": "23",
+        "norm_prefix": "route eglise"
+      },
+      "filter": {
+        "place_prefix": "bonnoeil"
+      },
+      "expected_name": "23 Route de l'Église",
+      "expected_detail": "14700 Bonnœil"
+    },
+    {
+      "query": "4 place du Marché Balleroy-sur-Drôme",
+      "expected_fixture_ids": [
+        "balleroy-place-du-marche-4"
+      ],
+      "lookup": {
+        "num": "4",
+        "norm_prefix": "place marche"
+      },
+      "filter": {
+        "place_prefix": "balleroy sur drome"
+      },
+      "expected_name": "4 Place du Marché",
+      "expected_detail": "Balleroy, 14490 Balleroy-sur-Drôme",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "4 place du Marché balleroy-sur-drome",
+      "expected_fixture_ids": [
+        "balleroy-place-du-marche-4"
+      ],
+      "lookup": {
+        "num": "4",
+        "norm_prefix": "place marche"
+      },
+      "filter": {
+        "place_prefix": "balleroy sur drome"
+      },
+      "expected_name": "4 Place du Marché",
+      "expected_detail": "Balleroy, 14490 Balleroy-sur-Drôme"
+    },
+    {
+      "query": "4 place du Marché, BALLEROY-SUR-DRÔME",
+      "expected_fixture_ids": [
+        "balleroy-place-du-marche-4"
+      ],
+      "lookup": {
+        "num": "4",
+        "norm_prefix": "place marche"
+      },
+      "filter": {
+        "place_prefix": "balleroy sur drome"
+      },
+      "expected_name": "4 Place du Marché",
+      "expected_detail": "Balleroy, 14490 Balleroy-sur-Drôme"
+    },
+    {
+      "query": "9 rue de la Mairie Dialan sur Chaîne",
+      "expected_fixture_ids": [
+        "jurques-rue-de-la-mairie-jurques-9"
+      ],
+      "lookup": {
+        "num": "9",
+        "norm_prefix": "rue mairie"
+      },
+      "filter": {
+        "place_prefix": "dialan sur chaine"
+      },
+      "expected_name": "9 Rue de la Mairie - Jurques",
+      "expected_detail": "Jurques, 14260 Dialan sur Chaîne",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "9 rue de la Mairie dialan sur chaine",
+      "expected_fixture_ids": [
+        "jurques-rue-de-la-mairie-jurques-9"
+      ],
+      "lookup": {
+        "num": "9",
+        "norm_prefix": "rue mairie"
+      },
+      "filter": {
+        "place_prefix": "dialan sur chaine"
+      },
+      "expected_name": "9 Rue de la Mairie - Jurques",
+      "expected_detail": "Jurques, 14260 Dialan sur Chaîne"
+    },
+    {
+      "query": "9 rue de la Mairie, DIALAN SUR CHAÎNE",
+      "expected_fixture_ids": [
+        "jurques-rue-de-la-mairie-jurques-9"
+      ],
+      "lookup": {
+        "num": "9",
+        "norm_prefix": "rue mairie"
+      },
+      "filter": {
+        "place_prefix": "dialan sur chaine"
+      },
+      "expected_name": "9 Rue de la Mairie - Jurques",
+      "expected_detail": "Jurques, 14260 Dialan sur Chaîne"
+    },
+    {
+      "query": "2846 route de Lessard Lessard-et-le-Chêne",
+      "expected_fixture_ids": [
+        "lessard-et-le-chene-route-de-lessard-2846"
+      ],
+      "lookup": {
+        "num": "2846",
+        "norm_prefix": "route lessard"
+      },
+      "filter": {
+        "place_prefix": "lessard et chene"
+      },
+      "expected_name": "2846 Route de Lessard",
+      "expected_detail": "14140 Lessard-et-le-Chêne",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "2846 route de Lessard lessard-et-le-chene",
+      "expected_fixture_ids": [
+        "lessard-et-le-chene-route-de-lessard-2846"
+      ],
+      "lookup": {
+        "num": "2846",
+        "norm_prefix": "route lessard"
+      },
+      "filter": {
+        "place_prefix": "lessard et chene"
+      },
+      "expected_name": "2846 Route de Lessard",
+      "expected_detail": "14140 Lessard-et-le-Chêne"
+    },
+    {
+      "query": "2846 route de Lessard, LESSARD-ET-LE-CHÊNE",
+      "expected_fixture_ids": [
+        "lessard-et-le-chene-route-de-lessard-2846"
+      ],
+      "lookup": {
+        "num": "2846",
+        "norm_prefix": "route lessard"
+      },
+      "filter": {
+        "place_prefix": "lessard et chene"
+      },
+      "expected_name": "2846 Route de Lessard",
+      "expected_detail": "14140 Lessard-et-le-Chêne"
+    },
+    {
+      "query": "1 place de la Mairie Val de Drôme",
+      "expected_fixture_ids": [
+        "sept-vents-place-de-la-mairie-1"
+      ],
+      "lookup": {
+        "num": "1",
+        "norm_prefix": "place mairie"
+      },
+      "filter": {
+        "place_prefix": "val drome"
+      },
+      "expected_name": "1 Place de la Mairie",
+      "expected_detail": "Sept-Vents, 14240 Val de Drôme",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "1 place de la Mairie val de drome",
+      "expected_fixture_ids": [
+        "sept-vents-place-de-la-mairie-1"
+      ],
+      "lookup": {
+        "num": "1",
+        "norm_prefix": "place mairie"
+      },
+      "filter": {
+        "place_prefix": "val drome"
+      },
+      "expected_name": "1 Place de la Mairie",
+      "expected_detail": "Sept-Vents, 14240 Val de Drôme"
+    },
+    {
+      "query": "1 place de la Mairie, VAL DE DRÔME",
+      "expected_fixture_ids": [
+        "sept-vents-place-de-la-mairie-1"
+      ],
+      "lookup": {
+        "num": "1",
+        "norm_prefix": "place mairie"
+      },
+      "filter": {
+        "place_prefix": "val drome"
+      },
+      "expected_name": "1 Place de la Mairie",
+      "expected_detail": "Sept-Vents, 14240 Val de Drôme"
+    },
+    {
+      "query": "6 rue du Vivier Appenai-sous-Bellême",
+      "expected_fixture_ids": [
+        "appenai-sous-belleme-rue-du-vivier-6"
+      ],
+      "lookup": {
+        "num": "6",
+        "norm_prefix": "rue vivier"
+      },
+      "filter": {
+        "place_prefix": "appenai sous belleme"
+      },
+      "expected_name": "6 Rue du Vivier",
+      "expected_detail": "61130 Appenai-sous-Bellême",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "6 rue du Vivier appenai-sous-belleme",
+      "expected_fixture_ids": [
+        "appenai-sous-belleme-rue-du-vivier-6"
+      ],
+      "lookup": {
+        "num": "6",
+        "norm_prefix": "rue vivier"
+      },
+      "filter": {
+        "place_prefix": "appenai sous belleme"
+      },
+      "expected_name": "6 Rue du Vivier",
+      "expected_detail": "61130 Appenai-sous-Bellême"
+    },
+    {
+      "query": "6 rue du Vivier, APPENAI-SOUS-BELLÊME",
+      "expected_fixture_ids": [
+        "appenai-sous-belleme-rue-du-vivier-6"
+      ],
+      "lookup": {
+        "num": "6",
+        "norm_prefix": "rue vivier"
+      },
+      "filter": {
+        "place_prefix": "appenai sous belleme"
+      },
+      "expected_name": "6 Rue du Vivier",
+      "expected_detail": "61130 Appenai-sous-Bellême"
+    },
+    {
+      "query": "4 rue du Presbytère Bazoches-sur-Hoëne",
+      "expected_fixture_ids": [
+        "bazoches-sur-hoene-rue-du-presbytere-4"
+      ],
+      "lookup": {
+        "num": "4",
+        "norm_prefix": "rue presbytere"
+      },
+      "filter": {
+        "place_prefix": "bazoches sur hoene"
+      },
+      "expected_name": "4 Rue du Presbytère",
+      "expected_detail": "61560 Bazoches-sur-Hoëne",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "4 rue du Presbytère bazoches-sur-hoene",
+      "expected_fixture_ids": [
+        "bazoches-sur-hoene-rue-du-presbytere-4"
+      ],
+      "lookup": {
+        "num": "4",
+        "norm_prefix": "rue presbytere"
+      },
+      "filter": {
+        "place_prefix": "bazoches sur hoene"
+      },
+      "expected_name": "4 Rue du Presbytère",
+      "expected_detail": "61560 Bazoches-sur-Hoëne"
+    },
+    {
+      "query": "4 rue du Presbytère, BAZOCHES-SUR-HOËNE",
+      "expected_fixture_ids": [
+        "bazoches-sur-hoene-rue-du-presbytere-4"
+      ],
+      "lookup": {
+        "num": "4",
+        "norm_prefix": "rue presbytere"
+      },
+      "filter": {
+        "place_prefix": "bazoches sur hoene"
+      },
+      "expected_name": "4 Rue du Presbytère",
+      "expected_detail": "61560 Bazoches-sur-Hoëne"
+    },
+    {
+      "query": "45 rue Pierre de Romanet Saint-Martin-du-Vieux-Bellême",
+      "expected_fixture_ids": [
+        "saint-martin-du-vieux-belleme-rue-pierre-de-romanet-45"
+      ],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue pierre romanet"
+      },
+      "filter": {
+        "place_prefix": "saint martin vieux belleme"
+      },
+      "expected_name": "45 Rue Pierre de Romanet",
+      "expected_detail": "61130 Saint-Martin-du-Vieux-Bellême",
+      "note": "last word read as a US state code once accents are dropped"
+    },
+    {
+      "query": "45 rue Pierre de Romanet saint-martin-du-vieux-belleme",
+      "expected_fixture_ids": [
+        "saint-martin-du-vieux-belleme-rue-pierre-de-romanet-45"
+      ],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue pierre romanet"
+      },
+      "filter": {
+        "place_prefix": "saint martin vieux belleme"
+      },
+      "expected_name": "45 Rue Pierre de Romanet",
+      "expected_detail": "61130 Saint-Martin-du-Vieux-Bellême"
+    },
+    {
+      "query": "45 rue Pierre de Romanet, SAINT-MARTIN-DU-VIEUX-BELLÊME",
+      "expected_fixture_ids": [
+        "saint-martin-du-vieux-belleme-rue-pierre-de-romanet-45"
+      ],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue pierre romanet"
+      },
+      "filter": {
+        "place_prefix": "saint martin vieux belleme"
+      },
+      "expected_name": "45 Rue Pierre de Romanet",
+      "expected_detail": "61130 Saint-Martin-du-Vieux-Bellême"
+    }
+  ],
+  "no_house_queries": [
+    {
+      "query": "99999 rue Arthur Le Duc 14000 Caen",
+      "expected_fixture_ids": [],
+      "lookup": {
+        "num": "99999",
+        "norm_prefix": "rue arthur duc"
+      },
+      "filter": {
+        "zip": "14000",
+        "place_prefix": "caen"
+      },
+      "note": "no such house: never a guessed one"
+    },
+    {
+      "query": "3 rue Arthur Le Duc 61000 Alençon",
+      "expected_fixture_ids": [],
+      "lookup": {
+        "num": "3",
+        "norm_prefix": "rue arthur duc"
+      },
+      "filter": {
+        "zip": "61000",
+        "place_prefix": "alencon"
+      },
+      "note": "the street is in Caen"
+    },
+    {
+      "query": "24 ter rue Robert Fossorier Deauville",
+      "expected_fixture_ids": [],
+      "lookup": {
+        "num": "24ter",
+        "norm_prefix": "rue robert fossorier"
+      },
+      "filter": {
+        "place_prefix": "deauville"
+      },
+      "note": "24 bis exists, 24 ter does not"
+    },
+    {
+      "query": "45 rue de Bernières Bayeux",
+      "expected_fixture_ids": [],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue bernieres"
+      },
+      "filter": {
+        "place_prefix": "bayeux"
+      },
+      "note": "the house is in Caen"
+    },
+    {
+      "query": "45 rue de Bernières 14400 Caen",
+      "expected_fixture_ids": [],
+      "lookup": {
+        "num": "45",
+        "norm_prefix": "rue bernieres"
+      },
+      "filter": {
+        "zip": "14400",
+        "place_prefix": "caen"
+      },
+      "note": "postcode of one town, name of another"
+    },
+    {
+      "query": "12 Main St Springfield IL 62704",
+      "expected_fixture_ids": [],
+      "lookup": {
+        "num": "12",
+        "norm_prefix": "main"
+      },
+      "filter": {
+        "zip": "62704"
+      },
+      "note": "a US address finds nothing in a French index"
+    }
+  ],
+  "place_queries": [
+    {
+      "query": "14000 Caen",
+      "must_not_be_address": true,
+      "note": "a postcode and its commune, as on an envelope: not house 14000"
+    },
+    {
+      "query": "50100 Cherbourg",
+      "must_not_be_address": true,
+      "note": "a postcode and the first word of its commune"
+    },
+    {
+      "query": "14000",
+      "must_not_be_address": true,
+      "note": "a postcode alone"
+    },
+    {
+      "query": "Caen",
+      "must_not_be_address": true
+    },
+    {
+      "query": "Le Bourg Beauchêne Tinchebray-Bocage",
+      "must_not_be_address": true,
+      "note": "a place with no number"
+    },
+    {
+      "query": "BP 25 14050 Caen Cedex 4",
+      "must_not_be_address": true,
+      "note": "a post-office box is not a house"
+    }
+  ],
+  "runtime_requirements": [
+    "An index whose meta says norm = fr-1 is searched only with that rule, and US indexes (no norm key) only with the US rule.",
+    "With FR-BN.sqlite installed, every answer from an existing US index stays identical.",
+    "A commune whose folded last word is a US state code (Bellême, Ri, Bonnœil) still finds the French house when no installed US index holds that address; a US house that does exist stays the answer, as without the French index.",
+    "A result names the house the French way (24 bis Rue Robert Fossorier, 14800 Deauville; Saint-Pellerin, 50500 Carentan-les-Marais) and credits the index meta source, the Base Adresse Nationale.",
+    "Only an exact house number is returned: 24 ter never falls back to 24 bis, nor 99999 to another house.",
+    "A postcode and its commune (14000 Caen) reaches the place finder, not house 14000."
+  ]
+}

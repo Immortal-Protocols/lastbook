@@ -5,6 +5,7 @@ import sqlite3
 import unicodedata
 from pathlib import Path
 
+from engine import address_nl
 from engine.paths import ro_uri
 
 # Keep normalization compatible with tools/build_addresses.py.
@@ -41,6 +42,7 @@ DIAGONALS.update({full: short for short, full in DIAGONALS.copy().items()})
 
 US_NORM = 'us'        # indexes without a meta 'norm' key: the published US state indexes and the legacy addresses.sqlite
 DE_NORM = 'de-1'
+NL_NORM = address_nl.NORM   # 'nl-1': Dutch BAG indexes, read by engine/address_nl.py
 _UMLAUTS = str.maketrans({'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss'})
 
 
@@ -223,14 +225,29 @@ def find_addresses(query, geo_directory, limit=8, near=None):
     A number-first query searches the US-normalized indexes; a German-order query ('Müllerstr. 12a') searches the
     indexes whose meta norm is de-1. Each index is only ever searched with its own normalization. A number-first
     query that no US index answers may still name a German house ('77 Unter den Linden'), so the de-1 indexes are
-    asked last, for that street in full."""
+    asked next, for that street in full. The nl-1 indexes come last, for the Dutch forms ('Dorpsstraat 12a',
+    '8911 HG 12'), so installing one changes no US or German answer."""
+    geo_directory = Path(geo_directory)
     if is_address_query(query):
-        return (_find_us(query, Path(geo_directory), limit, near)
-                or _find_de_number_first(query, Path(geo_directory), limit, near))
+        return (_find_us(query, geo_directory, limit, near)
+                or _find_de_number_first(query, geo_directory, limit, near)
+                or _find_nl(query, geo_directory, limit, near))
     parts = _parts_de(query)
-    if parts is None:
-        return []
-    return _find_de(parts, Path(geo_directory), limit, near)
+    found = _find_de(parts, geo_directory, limit, near) if parts is not None else []
+    return found or _find_nl(query, geo_directory, limit, near)
+
+
+def is_dutch_postcode_address_query(query):
+    """'1309ZX12A': a Dutch postcode and house number written together. The other Dutch forms already have the German
+    shape ('Dorpsstraat 12') or the US one ('8911 HG 12'); this one has neither, so the place route asks for it."""
+    return bool(re.fullmatch(r'\s*[1-9][0-9]{3}[A-Za-z]{2}[1-9][0-9]{0,4}[A-Za-z]?(?:[-/][A-Za-z0-9]{1,6})?\s*', query))
+
+
+def _find_nl(query, geo_directory, limit, near):
+    """Dutch addresses, asked only after the US and German indexes: a Dutch index never changes their answers."""
+    indexes = [(path, _index_info(path)[1]) for path in sorted((geo_directory / 'addresses').glob('*.sqlite'))
+               if _index_info(path)[0] == NL_NORM]
+    return address_nl.find(query, indexes, limit=limit, near=near)
 
 
 def _parts_de_number_first(query):

@@ -89,8 +89,10 @@ fails as `checksum`, and a 200 to a Range goes on over one connection from the h
   `.json` beside each: url, size, sha256, bytes done, ETag, and `"parallel": true` while pieces may lie past bytes done; a resume then keeps only the hashed run, so at most `AHEAD` pieces are fetched again) and `unpack/` (the new LastbookData being built).
   A switch that fails leaves `kept-<time>/LastbookData/` there: the person's files (`models/`, `derived/geo/addresses/`)
   carried into the staged library before it failed, and named in the error. So does a switch that stopped part-way (a crash,
-  power) when some of those files could not go back to the library they came from. Setup never deletes it: not a later job, its
-  cancel, nor a later successful setup. The person can delete it once the library in use has its AI and address search
+  power) when some of those files could not go back to the library they came from; an address index and its receipt go back,
+  or aside, together. Files that can move nowhere stay in `unpack/` with the pending switch that says whose they are, and
+  until they can, `start`, `use`, `retry` and `resume` answer or fail with code `pending` and name the place.
+  Setup never deletes `kept-<time>`: not a later job, its cancel, nor a later successful setup. The person can delete it once the library in use has its AI and address search
   again (or they no longer want them); the work folder itself goes once no `kept-*` is left.
 - The model goes to `LastbookData/models/<file>`. After its SHA-256 matches, setup calls `llm_local.mark_checked(path)`, so
   the AI does not read 17 GB a second time.

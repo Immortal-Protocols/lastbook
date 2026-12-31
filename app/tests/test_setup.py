@@ -3018,6 +3018,8 @@ class Switching(Base):
         for rel, data in files.items():
             (lib / rel).parent.mkdir(parents=True, exist_ok=True)
             (lib / rel).write_bytes(data)
+            hour_ago = time.time_ns() - 3600 * 10**9       # as a real one: last modified before it came here (#486 tells it by that)
+            os.utime(lib / rel, ns=(hour_ago, hour_ago))
 
     def held(self, lib, files):
         return {rel: (lib / rel).read_bytes() for rel in files if (lib / rel).is_file()}
@@ -3206,7 +3208,9 @@ class Switching(Base):
                 with self.fail_replace(lambda a, b: new in a.parents):
                     self.refused_start(cur)
                     if how == 'another library':      # nor may the choice drop what still holds them
-                        self.assertEqual(self.setup('manage', current=cur).use(str(other))['state'], 'done')
+                        got = self.setup('manage', current=cur).use(str(other))
+                        self.assertEqual(got.get('code'), 'pending')
+                        self.assertIn(str(new), got['error'])
                         self.assertEqual(self.held(new, left), left)
                         self.assertTrue(api._pending_file(self.settings).is_file())
                 self.finished_job(cur)
@@ -3214,13 +3218,14 @@ class Switching(Base):
                 self.assert_whole(cur)
 
     def test_a_file_put_in_the_library_since_is_not_written_over(self):
-        cur, new = self.stop_switch(None)
-        self.put(cur, {'derived/geo/addresses/NJ.sqlite': b'newer'})
-        s = self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other'))
-        s.cancel()
-        self.assertEqual((cur / 'derived/geo/addresses/NJ.sqlite').read_bytes(), b'newer')
-        kept, = new.parents[1].glob('kept-*')
-        self.assertEqual((kept / 'LastbookData/derived/geo/addresses/NJ.sqlite').read_bytes(), b'my index')
+        for rel in ('derived/geo/addresses/NJ.sqlite', 'models/mine.gguf'):
+            with self.subTest(rel=rel):
+                cur, new = self.stop_switch(None)
+                self.put(cur, {rel: b'newer'})
+                self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other')).cancel()
+                self.assertEqual((cur / rel).read_bytes(), b'newer')
+                kept, = new.parents[1].glob('kept-*')
+                self.assertEqual((kept / 'LastbookData' / rel).read_bytes(), self.PERSONS[rel])
 
     def test_undoing_a_stopped_switch_leaves_the_ai_setting_in_use(self):
         """The staged copy of the AI's on/off setting is older than what the person has set since."""
@@ -3268,6 +3273,173 @@ class Switching(Base):
         self.assertEqual(sorted(str(p) for p in real.rglob('*')), before)
         self.setup('manage', current=other).cancel()
         self.assertEqual(sorted(str(p) for p in real.rglob('*')), before)
+
+    # Review of #759: what a second failure, another download or a newer file in the library must not cost the person.
+    ADDRESSES = Path('derived', 'geo', 'addresses')
+
+    def another(self):
+        return self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+
+    def pair(self, lib):
+        return self.held(lib, [rel for rel in self.PERSONS if 'addresses' in rel])
+
+    MINE = {rel: data for rel, data in PERSONS.items() if 'addresses' in rel}
+
+    def test_neither_the_files_nor_the_library_can_go_back_on_a_cancel(self):
+        """Stopped with the library under its .old- name, then both ways back fail: the unpack holds the only model."""
+        cur, new = self.stop_switch(None)
+        pend = api._pending_file(self.settings)
+        old = Path(json.loads(pend.read_text())['old'])
+        os.replace(cur, old)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: a == old or new in a.parents):
+            said = s.cancel()['error']['message']
+            s._clean(s.job)          # a worker that outlived the cancel clears once more as it ends
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+        self.assertTrue(pend.is_file())
+        for where in (old, *(new / rel for rel in self.PERSONS)):
+            self.assertIn(str(where), said)
+        api.startup(self.settings)               # the next start can
+        self.assert_whole(cur)
+        self.assertFalse(old.exists())
+
+    def test_a_start_that_cannot_put_the_library_back_keeps_the_record(self):
+        """Another library opens meanwhile: that is no sign the switch is done with."""
+        cur, new = self.stop_switch(None)
+        pend = api._pending_file(self.settings)
+        old = Path(json.loads(pend.read_text())['old'])
+        os.replace(cur, old)
+        with self.fail_replace(lambda a, b: a == old or new in a.parents):
+            lib, note = api.startup(self.settings)
+        self.assertIsNone(lib)
+        for where in (old, *(new / rel for rel in self.PERSONS)):
+            self.assertIn(str(where), note['error'])
+        api.opened(self.settings, self.another(), note)
+        self.assertTrue(pend.is_file())
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        self.assertEqual(self.held(cur, self.PERSONS), self.PERSONS)
+
+    def test_no_download_starts_while_the_files_can_move_nowhere(self):
+        """It would write its own switch, or its own work folder, over the only word of whose files are in the unpack."""
+        for what in ({'pack_id': 'small'}, {'ai': True}, {'repair': True}):
+            with self.subTest(what=what):
+                cur, new = self.stop_switch(None)
+                pend, settings = api._pending_file(self.settings), self.settings / 'setup.json'
+                before = pend.read_bytes(), settings.read_bytes()
+                other = self.another()
+                if 'repair' in what:
+                    (other / 'pack.json').write_text('{"name": "small"}')
+                s = self.setup('manage', current=other)
+                job = s.job
+                with self.fail_replace(lambda a, b: new in a.parents):
+                    got = s.start(**what)
+                self.assertEqual(got.get('code'), 'pending', got)
+                self.assertIn(str(new), got['error'])
+                self.assertIs(s.job, job)
+                self.assertEqual((pend.read_bytes(), settings.read_bytes()), before)
+                self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+                self.assertNotIn('code', s.start(**what))          # they can move now: they go back, and it starts
+                self.wait(s)
+                self.assert_whole(cur)
+
+    def test_a_download_says_once_where_files_were_set_aside(self):
+        cur, new = self.stop_switch(None)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: a.is_file() and new in a.parents):
+            got = s.start('small', False)
+        kept, = new.parents[1].glob('kept-*')
+        self.assertEqual(got['code'], 'pending')
+        self.assertIn(str(kept), got['error'])
+        self.assertNotIn('code', s.start('small', False))
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(self.held(kept / 'LastbookData', self.PERSONS), self.PERSONS)
+
+    def test_a_retry_does_not_start_while_the_files_can_move_nowhere(self):
+        """The cancelled job can be retried, and the retry would unpack over them. The job itself says why it does not."""
+        cur, new = self.stop_switch(None)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: new in a.parents):
+            s.cancel()
+            got = s.retry()
+        self.assertEqual((got['state'], got['error']['code']), ('failed', 'pending'))
+        self.assertIn(str(new), got['error']['message'])
+        self.assertIsNone(s.thread)
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+        self.assertTrue(api._pending_file(self.settings).is_file())
+
+    def test_check_now_leaves_a_stopped_switch_alone(self):
+        """A check changes nothing, so files that cannot move do not stop it, and it does not touch them."""
+        cur, new = self.stop_switch(None)
+        other = self.another()
+        (other / 'pack.json').write_text('{"name": "small"}')
+        s = self.setup('manage', current=other)
+        before = api._pending_file(self.settings).read_bytes()
+        self.assertNotIn('code', s.start(check=True))
+        self.wait(s)
+        self.assertEqual(api._pending_file(self.settings).read_bytes(), before)
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+
+    def test_a_newer_index_keeps_its_own_receipt_or_none(self):
+        """An index put in the library since, with or without a receipt: the pair from the switch is set aside together."""
+        for newer in (['NJ.sqlite'], ['NJ.sqlite', 'NJ.json']):
+            with self.subTest(newer=newer):
+                cur, new = self.stop_switch(None)
+                self.put(cur, {f'derived/geo/addresses/{name}': b'newer' for name in newer})
+                self.setup('manage', current=self.another()).cancel()
+                self.assertEqual(self.pair(cur), {f'derived/geo/addresses/{name}': b'newer' for name in newer})
+                kept, = new.parents[1].glob('kept-*')
+                self.assertEqual(self.pair(kept / 'LastbookData'), self.MINE)
+                self.assertEqual((cur / 'models/mine.gguf').read_bytes(), b'my model')      # what is not in the way goes back
+
+    def test_an_index_replaced_after_a_stop_between_the_halves_does_not_get_the_old_receipt(self):
+        cur, new = self.stop_switch(2)
+        index = cur / self.ADDRESSES / 'NJ.sqlite'
+        index.unlink()
+        self.put(cur, {'derived/geo/addresses/NJ.sqlite': b'newer'})
+        self.setup('manage', current=self.another()).cancel()
+        self.assertEqual(self.pair(cur), {'derived/geo/addresses/NJ.sqlite': b'newer'})
+        kept, = new.parents[1].glob('kept-*')
+        self.assertEqual(self.pair(kept / 'LastbookData'), {'derived/geo/addresses/NJ.json': b'my receipt'})
+
+    def test_a_half_that_cannot_go_back_keeps_the_other_with_it(self):
+        """Whichever of the two is stuck, and whether or not the other was still in the library: they are set aside together."""
+        for moves in (2, None):
+            for stuck in ('NJ.sqlite', 'NJ.json'):
+                cur, new = self.stop_switch(moves)
+                if not (new / self.ADDRESSES / stuck).is_file():
+                    continue
+                with self.subTest(moves=moves, stuck=stuck):
+                    s = self.setup('manage', current=self.another())
+                    with self.fail_replace(lambda a, b: a == new / self.ADDRESSES / stuck):
+                        said = s.cancel()['error']['message']
+                    kept, = new.parents[1].glob('kept-*')
+                    self.assertIn(str(kept), said)
+                    self.assertEqual(self.pair(cur), {})
+                    self.assertEqual(self.pair(kept / 'LastbookData'), self.MINE)
+                    self.assertEqual((cur / 'models/mine.gguf').read_bytes(), b'my model')
+
+    def test_the_message_names_both_places_when_only_some_could_be_set_aside(self):
+        cur, new = self.stop_switch(None)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: a.is_file() and new in a.parents or a == new / 'models'):
+            said = s.cancel()['error']['message']
+        kept, = new.parents[1].glob('kept-*')
+        self.assertIn(str(kept), said)
+        self.assertIn(str(new / 'models'), said)
+        self.assertEqual(self.pair(kept / 'LastbookData'), self.MINE)
+        self.assertEqual((new / 'models/mine.gguf').read_bytes(), b'my model')
+        self.assertTrue(api._pending_file(self.settings).is_file())
+
+    def test_without_a_change_time_a_split_pair_is_not_guessed_at(self):
+        """Windows, exFAT and FAT (#486): nothing shows the two still belong together, so both are kept and neither certified."""
+        with mock.patch.object(install, 'CHANGE_TIME', False):
+            cur, new = self.stop_switch(2)
+            self.setup('manage', current=self.another()).cancel()
+        kept, = new.parents[1].glob('kept-*')
+        self.assertEqual({**self.pair(cur), **self.pair(kept / 'LastbookData')}, self.MINE)
+        self.assertEqual(len(self.pair(cur)), 1)
 
 
 class PackCompare(unittest.TestCase):

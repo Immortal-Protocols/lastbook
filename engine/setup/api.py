@@ -755,6 +755,9 @@ class Setup:
             if model:
                 items.append({'id': model['id'], 'kind': 'model', 'title': model['title'], 'state': 'waiting', 'bytes_done': 0,
                               'bytes_total': model['size'], 'rate_bps': 0, 'eta_s': None, 'error': None})
+            blocked = self._drop_deferred_switch(None if pack or mp else target)      # before its work folder is noted as setup's:
+            if blocked:                                                                # a switch for another is then no longer read
+                return blocked
             self.job = {'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(),
                         'folder': str(target),
                         'plan': {'pack': pack, 'model': model, 'map': mp, 'addresses': addresses, 'parent': str(parent), 'target': str(target), 'work': str(work),
@@ -811,6 +814,9 @@ class Setup:
                         items.insert(1, {'id': mp['id'], 'kind': 'map', 'title': mp['title'], 'state': 'waiting', 'bytes_done': 0,
                                          'bytes_total': mp['download_bytes'], 'rate_bps': 0, 'eta_s': None, 'error': None})
             names = [f['name'] for f in pack['files']] + ([model['file']] if model else []) + ([f['name'] for f in mp['files']] if mp else [])
+            blocked = None if check_only else self._drop_deferred_switch()
+            if blocked:
+                return blocked
             self.job = {'id': uuid.uuid4().hex[:12], 'state': 'waiting', 'items': items, 'error': None, 'started': _now(), 'folder': str(target),
                         'repair': True, 'check': check_only,
                         'plan': {'pack': pack, 'model': model, 'map': mp, 'parent': str(parent), 'target': str(target), 'work': str(work),
@@ -1022,8 +1028,16 @@ class Setup:
         return bool(t and t.is_alive() and t is not threading.current_thread())
 
     def _run(self):
-        if self._stages(self.job):
-            self._drop_deferred_switch()
+        """Starts the worker, or says in the job why not. A new job asked _drop_deferred_switch before it was made; a resumed or
+        retried one asks here."""
+        blocked = self._drop_deferred_switch() if self._stages(self.job) and not self.job['plan'].get('check_only') else None
+        if blocked:
+            self.job['state'], self.job['error'] = 'failed', {'code': blocked['code'], 'message': blocked['error']}
+            for it in self.job['items']:
+                if it['state'] != 'done':
+                    it['state'] = 'failed'
+            self._save_job()
+            return
         self.control = download.Control()
         self._run_id += 1
         self.thread = threading.Thread(target=self._work, args=(self.control, self._run_id), daemon=True, name='setup-job')
@@ -1031,24 +1045,30 @@ class Setup:
 
     def _drop_deferred_switch(self, keep_for=None):
         """A switch refused at a restart and kept for the next (its pending file counts `attempts`) is dropped when a job would
-        replace what it uses (a library or map download rewrites the unpack and the pending file), or when the person chooses
-        another library (keep_for: the one chosen; its staged unpack goes too, as nothing will use it). A job adding only the
-        AI or addresses keeps it, and so does a switch staged as usual. First, the person's files go back from a switch that
-        stopped part-way, whichever it is: the job may overwrite its record."""
+        replace what it uses (a library or map download rewrites the unpack and the pending file), or when the person turns to
+        another library (keep_for: that one; the staged unpack goes too, as nothing will use it). A job adding only the AI or
+        addresses to its own library keeps it, and so does a switch staged as usual. First, the person's files go back from a
+        switch that stopped part-way, whichever it is: the job may overwrite its record.
+        Returns None, or an error to give the person instead of starting: files of theirs that can move nowhere need the record
+        and the unpack as they are; files set aside are not in their library, and this is where they hear it (once)."""
         pend = _pending_file(self.settings_dir)
+        said = ''
         try:
             d = json.loads(pend.read_text(encoding='utf-8'))
             if keep_for and install._real(d['target']) == install._real(keep_for):
-                return
+                return None
             work = _work_for(Path(d['target']))
-            stuck, _ = _give_back(pend, work)
-            if 'attempts' in d and not stuck:
+            stuck, said = _give_back(pend, work)
+            if stuck:
+                return {'error': 'An earlier update stopped part-way, so this was not started.' + said + ' Close anything using them, then try again.', 'code': 'pending'}
+            if 'attempts' in d:
                 pend.unlink()
                 if keep_for:
                     _check_pack_paths(work)      # never through a link
                     shutil.rmtree(work / 'unpack', ignore_errors=True)
         except (OSError, ValueError, TypeError, KeyError, download.Failed):      # no record, not one setup wrote, or a linked folder
             pass
+        return {'error': 'An earlier update stopped part-way.' + said + ' Nothing else was started: do it again to go on.', 'code': 'pending'} if said else None
 
     @staticmethod
     def _stages(job):
@@ -1188,7 +1208,9 @@ class Setup:
             with self.lock:
                 if self.job and self.job['state'] in ACTIVE:
                     return {'error': 'A download is under way. Pause or cancel it first.', 'code': 'busy'}
-                self._drop_deferred_switch(keep_for=lib)
+                blocked = self._drop_deferred_switch(keep_for=lib)
+                if blocked:
+                    return blocked
                 self.job = {'id': uuid.uuid4().hex[:12], 'state': 'done', 'error': None, 'started': _now(), 'folder': str(lib),
                             'items': [{'id': 'library', 'kind': 'pack', 'title': lib.name, 'state': 'done', 'bytes_done': 0, 'bytes_total': 0,
                                        'rate_bps': 0, 'eta_s': None, 'error': None}],
@@ -1902,16 +1924,18 @@ def _give_back(pend, work):
         _check_pack_paths(work, work / 'unpack')      # never through a link
     except (OSError, ValueError, download.Failed):
         return [], ''
-    try:
-        left = install.give_back(d)
-    except OSError as e:
-        stuck, said = [Path(d['old'])], f' Lastbook could not put your library back ({type(e).__name__}). It is at {d["old"]}.'
-    else:
-        if not left:
-            return [], ''
+    left, failed = install.give_back(d)
+    if failed:       # the next start needs the record for the library, so the files wait there with it
+        stuck, said = [Path(d['old']), *left], f' Lastbook could not put your library back ({type(failed).__name__}). It is at {d["old"]}.'
+        if left:
+            said += ' These files of yours are still in the new one: ' + ', '.join(map(str, left)) + '.'
+    elif left:
         kept = _kept_name(work)
-        stuck = _set_aside(work / 'unpack', kept)
-        said = ' Some of your files could not be moved back to your library and are in ' + (', '.join(map(str, stuck)) if stuck else str(kept)) + '.'
+        stuck = [folder for folder in _set_aside(work / 'unpack', kept) if any(folder in f.parents for f in left)]
+        places = [str(kept)] * any((kept / DATA_NAME / part).is_dir() for part in _PERSONS_FILES) + [str(folder) for folder in stuck]
+        said = ' Some of your files could not be moved back to your library and are in ' + ', '.join(places) + '.'
+    else:
+        return [], ''
     install.say('setup: a switch that stopped part-way was undone.' + said)
     return stuck, said
 

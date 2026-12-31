@@ -459,17 +459,23 @@ CARRY_RECORD = '.carry'                 # beside them while they move: which two
 CHANGE_TIME = os.name != 'nt'           # st_ctime is when a file last changed; on Windows it is when it was created
 
 
-def _carry_index(src, dest, index_id, moved):
+def _carry_index(src, dest, index_id, moved, must_record=True):
     """Move an address index and its receipt from `src` to `dest` together or not at all, so neither ends up beside another
     build's: setup takes a receipt beside an index of the right size as proof of what the index is.
 
     An index already in `dest` stays. A receipt there without its index describes nothing, and a whole pair replaces it.
     One half here and the other there is joined only when a record says those two files were moving as a pair; without one
-    they may be from different builds, and both stay where they are."""
+    they may be from different builds, and both stay where they are.
+    must_record: False moves a pair even when its record cannot be written (a full disk); a stop between the two then
+    leaves them apart."""
     here = [h for h in INDEX_HALVES if (src / (index_id + h)).is_file()]
     there = [h for h in INDEX_HALVES if (dest / (index_id + h)).exists()]
     if len(here) == 2 and '.sqlite' not in there:
-        _record_carry(src, dest, index_id)
+        try:
+            _record_carry(src, dest, index_id)
+        except OSError:
+            if must_record:
+                raise
     elif len(here) == 1 and len(there) == 1 and here != there and _carry_recorded(src, dest, index_id, here[0]):
         moved.append(dest / (index_id + there[0]))      # moved before the stop: if this switch is refused, it goes back too
     elif len(here) != 1 or there:
@@ -612,39 +618,59 @@ def _refuse_carried_back(carried, new_lib, target, message):
 
 def _in_persons_folders(lib):
     """The files in the folders carry_over moves files into, as paths relative to `lib`."""
-    return [f.relative_to(lib) for part in PERSONS_FILES if (lib / part).is_dir() for f in (lib / part).iterdir() if f.is_file()]
+    return [f.relative_to(lib) for part in PERSONS_FILES if (lib / part).is_dir() for f in (lib / part).iterdir()
+            if f.is_file() and f.suffix != CARRY_RECORD]
 
 
 def give_back(d):
     """Undo a switch that stopped part-way (a crash, power) before the new library went in: the person's files go back from the
     staged library to their own, and that library back to its name. `d` is the pending record. Does nothing for a switch not
-    begun, or made. Returns the files that could not go back, which are still in the staged library. Raises OSError when the
-    library could not get its name back; its files are in it by then.
+    begun, or made. Returns the files that could not go back, which are still in the staged library, and the OSError when the
+    library could not get its name back (else None). Both can happen at once, and the files are then in two places.
     What the download itself put in those folders (a model, an address index) is in d['own'] and stays."""
     if d.get('kind') == 'map' or d.get('switched') or not d.get('old'):
-        return []
+        return [], None
     new, target, old = Path(d['new']), Path(d['target']), Path(d['old'])
     aside = not target.exists() and old.exists()
     lib = old if aside else target
     own = d.get('own')
     if own is None:      # a record from before 'own' was kept: only the model is known to be the download's
         own = ['models/' + Path(d['model_file']).name] if d.get('model_file') else []
-    takes_back = is_library(lib)
-    stuck = []
-    for rel in _in_persons_folders(new):
-        if rel.as_posix() in own:
-            continue
-        try:
-            if not takes_back or (lib / rel).exists():     # never over a file put there since
-                stuck.append(new / rel)
-                continue
-            (lib / rel).parent.mkdir(parents=True, exist_ok=True)
-            os.replace(new / rel, lib / rel)
-        except OSError:
-            stuck.append(new / rel)
+    theirs = [rel for rel in _in_persons_folders(new) if rel.as_posix() not in own]
+    if is_library(lib):
+        halves = {rel for rel in theirs if rel.parent != Path('models') and rel.suffix in INDEX_HALVES and ADDRESS_INDEX_ID.fullmatch(rel.stem)}
+        for rel in theirs:
+            if rel not in halves and not (lib / rel).exists():     # never over a file put there since
+                try:
+                    (lib / rel).parent.mkdir(parents=True, exist_ok=True)
+                    os.replace(new / rel, lib / rel)
+                except OSError:
+                    pass         # still in the staged library: returned below
+        for pair in sorted({rel.with_suffix('') for rel in halves}):
+            _index_back((new / pair).parent, (lib / pair).parent, pair.name)
+    left = [new / rel for rel in _in_persons_folders(new) if rel.as_posix() not in own]
     if aside:
-        os.replace(old, target)
-    return stuck
+        try:
+            os.replace(old, target)
+        except OSError as e:
+            return left, e
+    return left, None
+
+
+def _index_back(src, dest, index_id):
+    """_carry_index, for a caller that sets aside what stays in `src`: when one half cannot move, the other joins it there."""
+    moved = []
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        _carry_index(src, dest, index_id, moved, must_record=False)
+    except OSError:
+        for half in moved:
+            try:
+                if not (src / half.name).exists():
+                    os.replace(half, src / half.name)
+            except OSError:
+                return           # still apart: the record of the two stays
+        _drop_carry_record(src, dest, index_id)
 
 
 def _rename(src, dst):
@@ -881,10 +907,12 @@ def apply_pending(pend, work):
     if d.get('switched'):
         lib_ok = is_library(target)
     else:
-        try:
-            give_back(d)       # stopped part-way: undone, then started over, so a refusal below leaves the library whole
-        except OSError as e:     # left for the next start to try again
-            note['error'] = f'Lastbook could not put the old library back ({type(e).__name__}). It is at {old}; rename it to {target.name} to use it again.'
+        left, failed = give_back(d)       # stopped part-way: undone, then started over, so a refusal below leaves the library whole
+        if failed:
+            note['error'] = f'Lastbook could not put the old library back ({type(failed).__name__}). It is at {old}; rename it to {target.name} to use it again.'
+            if left:
+                note['error'] += ' These files of yours are still in the new library: ' + ', '.join(map(str, left)) + '.'
+            note['again'] = True         # for the next start to try again, whichever library opens meanwhile
             return None, note
         begun = old is not None
         old = old_name(target) if target.exists() else None

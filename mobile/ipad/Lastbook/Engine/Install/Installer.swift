@@ -133,9 +133,10 @@ enum Installer {
         var av1Missing: Int
         var oldLibraries: [(url: URL, bytes: Int64)]
         var free: Int64?
+        var corruptPending: String? = nil
     }
 
-    static func status() -> Status {
+    static func status(settings: URL = MapInstall.defaultSettings) -> Status {
         let root = Library.shared.root
         let pack = root.flatMap { ZipInstall.readJSON($0.appendingPathComponent("pack.json")) }
         let vc = VideoCompat.shared
@@ -148,6 +149,7 @@ enum Installer {
                       videoCopies: root == nil ? 0 : vc.variantCount().count,
                       av1Missing: root == nil || !needs ? 0 : vc.coverage().missing,
                       oldLibraries: PackInstall.oldLibraries(packTarget),
-                      free: ZipInstall.freeSpace(Library.documents))
+                      free: ZipInstall.freeSpace(Library.documents),
+                      corruptPending: PackInstall.corruptPendingNotice(for: packTarget, settings: settings))
     }
 }

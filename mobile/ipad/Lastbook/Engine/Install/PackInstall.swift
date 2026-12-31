@@ -63,11 +63,17 @@ enum PackInstall {
     private static func dependentRecoveryItems(for target: URL) -> [String] {
         let fm = FileManager.default
         var items: [String] = []
-        let unpackDir = ZipInstall.workFolder(target).appendingPathComponent("unpack")
-        if directoryHasFiles(unpackDir) { items.append(unpackDir.path) }
+        let work = ZipInstall.workFolder(target)
+        let unpackDir = work.appendingPathComponent("unpack")
+        if directoryHasFiles(unpackDir) { items.append("\(work.lastPathComponent)/unpack") }
         let failedDir = target.deletingLastPathComponent().appendingPathComponent(target.lastPathComponent + ".failed")
-        if fm.fileExists(atPath: failedDir.path) { items.append(failedDir.path) }
-        if !MapInstall.isLibrary(target) { items.append("missing library at \(target.path)") }
+        if fm.fileExists(atPath: failedDir.path) { items.append(failedDir.lastPathComponent) }
+        if !MapInstall.isLibrary(target) {
+            let olds = oldLibraries(target)
+                .map(\.url.lastPathComponent)
+                .filter { $0.hasPrefix(target.lastPathComponent + ".old-") }
+            items.append(contentsOf: olds)
+        }
         return items
     }
 
@@ -75,12 +81,71 @@ enum PackInstall {
         !dependentRecoveryItems(for: target).isEmpty
     }
 
-    private static func corruptPendingGuidance(pending: URL, target: URL) -> String {
+    private static func corruptPendingGuidance(target: URL) -> String {
         let items = dependentRecoveryItems(for: target)
         if items.isEmpty {
-            return "Lastbook found an unreadable library switch record at \(pending.path). Move or remove it before installing another library."
+            return "Lastbook found an unreadable library switch record. Open Install Lastbook and tap Finish recovery to move it aside and unblock installs."
         }
-        return "Lastbook found an unreadable library switch record at \(pending.path) while recovery data still exists (\(items.joined(separator: ", "))). Inspect or rescue any files there before removing \(pending.path)."
+        return "Lastbook found an unreadable library switch record while recovery files still exist in On My iPad › Lastbook (\(items.joined(separator: ", "))). Open Install Lastbook and tap Finish recovery to preserve those files and unblock installs."
+    }
+
+    static func corruptPendingNotice(for target: URL, settings: URL = MapInstall.defaultSettings) -> String? {
+        guard case .corruptRecord = pendingState(for: target, settings: settings) else { return nil }
+        return corruptPendingGuidance(target: target)
+    }
+
+    private static func recoveredStagingName(_ target: URL) -> URL {
+        let fm = FileManager.default
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+        let parent = target.deletingLastPathComponent()
+        let stem = "\(target.lastPathComponent).old-recovered-\(f.string(from: Date()))"
+        var dest = parent.appendingPathComponent(stem)
+        var i = 2
+        while fm.fileExists(atPath: dest.path) {
+            dest = parent.appendingPathComponent("\(stem)-\(i)")
+            i += 1
+        }
+        return dest
+    }
+
+    /// In-app recovery for an unreadable pack-pending.json (never bypasses valid pending recovery and never deletes
+    /// library or staging files): moves any non-empty work/unpack aside as LastbookData.old-recovered-<timestamp> in
+    /// On My iPad › Lastbook, then quarantines pack-pending.json to unblock installs.
+    @discardableResult
+    static func resolveCorruptPending(target: URL, settings: URL = MapInstall.defaultSettings) throws -> String {
+        switch pendingState(for: target, settings: settings) {
+        case .pendingRecovery:
+            throw InstallError.refused("A library switch is still waiting to recover normally. Restart Lastbook first.")
+        case .none, .otherTarget, .completedSwitch:
+            return "No unreadable library switch record was found."
+        case .corruptRecord:
+            let work = ZipInstall.workFolder(target)
+            let unpackDir = work.appendingPathComponent("unpack")
+            var recoveredURL: URL? = nil
+            if directoryHasFiles(unpackDir) {
+                let dest = recoveredStagingName(target)
+                do {
+                    try carryMove(unpackDir, dest)
+                } catch {
+                    throw InstallError.activate("Lastbook could not move the unfinished staging files aside, so the unreadable switch record was kept.")
+                }
+                recoveredURL = dest
+            }
+            let q: URL
+            do {
+                q = try quarantinePending(pendingFile(settings))
+            } catch {
+                if let recoveredURL {
+                    throw InstallError.activate("Moved unfinished staging files to \(recoveredURL.lastPathComponent) in On My iPad › Lastbook, but Lastbook could not move the unreadable switch record aside.")
+                }
+                throw InstallError.activate("Lastbook could not move the unreadable switch record aside.")
+            }
+            changed()
+            if let recoveredURL {
+                return "Moved unfinished staging files to \(recoveredURL.lastPathComponent) in On My iPad › Lastbook and moved the unreadable switch record aside as \(q.lastPathComponent). You can install again now."
+            }
+            return "Moved the unreadable switch record aside as \(q.lastPathComponent). Any existing library folders in On My iPad › Lastbook were kept, and you can install again now."
+        }
     }
 
     private static func quarantinePending(_ pending: URL) throws -> URL {
@@ -136,7 +201,7 @@ enum PackInstall {
         case .pendingRecovery:
             throw InstallError.activate("A previous library switch has not finished recovering yet. Restart Lastbook before installing another library.")
         case .corruptRecord:
-            throw InstallError.activate(corruptPendingGuidance(pending: pendingFile(settings), target: target))
+            throw InstallError.activate(corruptPendingGuidance(target: target))
         case .none, .otherTarget, .completedSwitch:
             break
         }
@@ -584,14 +649,17 @@ enum PackInstall {
                 do {
                     let q = try quarantinePending(pending)
                     changed()
-                    return .restored("Lastbook found an unreadable library switch record with no unfinished files to recover, moved it aside as \(q.lastPathComponent), and kept your library.")
+                    if MapInstall.isLibrary(target) {
+                        return .restored("Lastbook found an unreadable library switch record with no unfinished files to recover, moved it aside as \(q.lastPathComponent), and kept your library.")
+                    }
+                    return .restored("Lastbook found an unreadable library switch record with no unfinished files to recover and moved it aside as \(q.lastPathComponent).")
                 } catch {
                     changed()
-                    return .restored(corruptPendingGuidance(pending: pending, target: target))
+                    return .restored(corruptPendingGuidance(target: target))
                 }
             }
             changed()
-            return .restored(corruptPendingGuidance(pending: pending, target: target))
+            return .restored(corruptPendingGuidance(target: target))
         case .completedSwitch(let d):
             let old = (d["old"] as? String).map { URL(fileURLWithPath: $0) }
             let outcome = verifyOrRestore(target: target, old: old, pending: pending, record: d)
@@ -605,7 +673,7 @@ enum PackInstall {
             } else {
                 guard let n = d["new"] as? String else {
                     changed()
-                    return .restored(corruptPendingGuidance(pending: pending, target: target))
+                    return .restored(corruptPendingGuidance(target: target))
                 }
                 let newURL = URL(fileURLWithPath: n)
                 if !fm.fileExists(atPath: target.path) {

@@ -1207,7 +1207,8 @@ do {
         let corruptPreserved = fm.fileExists(atPath: pending.path) && fm.fileExists(atPath: unpackLib.appendingPathComponent("derived/geo/addresses/DE-BE.sqlite").path)
         var corruptStageRefused = false
         do { _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
-        catch InstallError.activate(let m) where m.contains("pack-pending.json") && m.contains("unpack") && !m.contains("Restart Lastbook") {
+        catch InstallError.activate(let m) where m.contains("Finish recovery") && m.contains("LastbookData.setup/unpack")
+            && !m.contains("Application Support") && !m.contains("Restart Lastbook") {
             corruptStageRefused = true
         }
         var corruptDeleteRefused = false
@@ -1313,14 +1314,16 @@ do {
         Installer.afterOpen(settings: settings)
 
         let notesOK = [notes1, notes2].allSatisfy { ns in
-            ns.count == 1 && ns[0].contains("pack-pending.json") && ns[0].contains("unpack") && !ns[0].contains("Restart Lastbook")
+            ns.count == 1 && ns[0].contains("Finish recovery") && ns[0].contains("LastbookData.setup/unpack")
+                && !ns[0].contains("Application Support") && !ns[0].contains("Restart Lastbook")
         }
         let filesPreserved = (try? String(contentsOf: pending, encoding: .utf8)) == "{corrupt-stranded"
             && (try? String(contentsOf: stranded, encoding: .utf8)) == "stranded-berlin-bytes"
 
         var stageGuidanceOK = false
         do { _ = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
-        catch InstallError.activate(let m) where m.contains("pack-pending.json") && m.contains("unpack") && !m.contains("Restart Lastbook") {
+        catch InstallError.activate(let m) where m.contains("Finish recovery") && m.contains("LastbookData.setup/unpack")
+            && !m.contains("Application Support") && !m.contains("Restart Lastbook") {
             stageGuidanceOK = true
         }
         var deleteOldRefused = false
@@ -1336,6 +1339,174 @@ do {
         check("corrupt pack-pending.json with stranded files returns actionable guidance across repeated launches, preserves files, and unblocks after manual removal",
               notesOK && filesPreserved && stageGuidanceOK && deleteOldRefused && unblockedAfterManualClear,
               "notes=\(notesOK) files=\(filesPreserved) stage=\(stageGuidanceOK) del=\(deleteOldRefused) clear=\(unblockedAfterManualClear) n1=\(notes1) n2=\(notes2)")
+    }
+
+    // 11h: First-install variant — missing target, corrupt pack-pending.json, no unpack / .failed / .old-* ->
+    //      launch #1 quarantines record without saying "kept your library", launch #2 is quiet, and stage succeeds
+    do {
+        let base = here.appendingPathComponent("first-install-corrupt")
+        try? fm.removeItem(at: base)
+        let target = base.appendingPathComponent("LastbookData")
+        let settings = base.appendingPathComponent("settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        let rawCorrupt = "{first-install-corrupt"
+        let pending = PackInstall.pendingFile(settings)
+        try write(pending, rawCorrupt)
+
+        Installer.packTargetOverride = target
+        defer { Installer.packTargetOverride = nil }
+
+        let notes1 = Installer.atLaunch(settings: settings)
+        Installer.afterOpen(settings: settings)
+        let quarantined = ((try? fm.contentsOfDirectory(atPath: settings.path)) ?? [])
+            .filter { $0.hasPrefix("pack-pending.corrupt-") && $0.hasSuffix(".json") }
+        let quarantinedBytes = quarantined.first.flatMap { try? String(contentsOf: settings.appendingPathComponent($0), encoding: .utf8) }
+        let status1 = Installer.status(settings: settings)
+        let launch1OK = notes1.count == 1
+            && notes1[0].contains("pack-pending.corrupt-")
+            && !notes1[0].contains("kept your library")
+            && !fm.fileExists(atPath: pending.path)
+            && quarantined.count == 1
+            && quarantinedBytes == rawCorrupt
+            && status1.corruptPending == nil
+
+        let notes2 = Installer.atLaunch(settings: settings)
+        Installer.afterOpen(settings: settings)
+        let s = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let launch2AndStageOK = notes2.isEmpty && s.pack == "medium"
+
+        check("first-install missing target with corrupt pack-pending.json and no recovery files quarantines on launch and unblocks stage",
+              launch1OK && launch2AndStageOK,
+              "l1=\(launch1OK) l2=\(launch2AndStageOK) notes1=\(notes1) notes2=\(notes2) q=\(quarantined)")
+    }
+
+    // 11i: Missing target WITH LastbookData.old-* + corrupt pack-pending.json -> stays fail-closed, names .old-*,
+    //      protects .old-* in deleteOld, and resolveCorruptPending keeps .old-* intact while unblocking stage & deleteOld
+    do {
+        let base = here.appendingPathComponent("missing-target-with-old-corrupt")
+        try? fm.removeItem(at: base)
+        let target = base.appendingPathComponent("LastbookData")
+        let old = base.appendingPathComponent("LastbookData.old-20261230")
+        let settings = base.appendingPathComponent("settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        try write(old.appendingPathComponent("pack.json"), "{\"name\": \"small\", \"size\": \"small\", \"map\": \"base\"}")
+        try write(old.appendingPathComponent("library-data/catalog.json"), "[]")
+        let rawCorrupt = "{missing-target-with-old"
+        let pending = PackInstall.pendingFile(settings)
+        try write(pending, rawCorrupt)
+
+        Installer.packTargetOverride = target
+        defer { Installer.packTargetOverride = nil }
+
+        let notes1 = Installer.atLaunch(settings: settings)
+        Installer.afterOpen(settings: settings)
+        let notes2 = Installer.atLaunch(settings: settings)
+        Installer.afterOpen(settings: settings)
+        let notice = PackInstall.corruptPendingNotice(for: target, settings: settings) ?? ""
+        let failClosedOK = [notes1, notes2].allSatisfy { ns in
+            ns.count == 1 && ns[0].contains("LastbookData.old-20261230") && ns[0].contains("Finish recovery")
+                && !ns[0].contains("Application Support") && !ns[0].contains("Restart Lastbook")
+        }
+            && notice.contains("LastbookData.old-20261230") && notice.contains("Finish recovery")
+            && !notice.contains("Application Support") && !notice.contains("Restart Lastbook")
+            && fm.fileExists(atPath: pending.path)
+
+        var delRefused = false
+        do { try PackInstall.deleteOld(old, target: target, settings: settings) }
+        catch InstallError.refused(let m) where m.contains("still needed to finish recovering") { delRefused = true }
+        var stageRefused = false
+        do { _ = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings) }
+        catch InstallError.activate { stageRefused = true }
+
+        _ = try PackInstall.resolveCorruptPending(target: target, settings: settings)
+        let quarantined = ((try? fm.contentsOfDirectory(atPath: settings.path)) ?? [])
+            .filter { $0.hasPrefix("pack-pending.corrupt-") && $0.hasSuffix(".json") }
+        let resolvedOK = MapInstall.isLibrary(old)
+            && !fm.fileExists(atPath: pending.path)
+            && quarantined.count == 1
+            && Installer.status(settings: settings).corruptPending == nil
+
+        let s = try PackInstall.stage(zip: zip1, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        try PackInstall.deleteOld(old, target: target, settings: settings)
+        let postOK = s.pack == "medium" && !fm.fileExists(atPath: old.path)
+
+        check("missing target with LastbookData.old-* and corrupt pack-pending.json fails closed, then resolveCorruptPending preserves old and unblocks stage & deleteOld",
+              failClosedOK && delRefused && stageRefused && resolvedOK && postOK,
+              "fc=\(failClosedOK) delRef=\(delRefused) stgRef=\(stageRefused) res=\(resolvedOK) post=\(postOK)")
+    }
+
+    // 11j: End-to-end resolveCorruptPending with stranded DE-BE.sqlite in work/unpack, move-failure safety,
+    //      oldLibraries/deleteOld integration, and refusal on valid .pendingRecovery
+    do {
+        let target = try library("resolve-corrupt-e2e", pack: "small", map: "base")
+        let settings = here.appendingPathComponent("resolve-corrupt-e2e-settings")
+        try fm.createDirectory(at: settings, withIntermediateDirectories: true)
+        try writeSized(target.appendingPathComponent("derived/geo/addresses/CA.sqlite"), prefix: origPrefix, size: pairSpecs[0].size)
+        try write(target.appendingPathComponent("derived/geo/addresses/CA.json"), pairSpecs[0].receiptJSON)
+        let stranded = ZipInstall.workFolder(target).appendingPathComponent("unpack/LastbookData/derived/geo/addresses/DE-BE.sqlite")
+        try write(stranded, "stranded-e2e-berlin")
+        let rawCorrupt = "{resolve-corrupt-e2e"
+        let pending = PackInstall.pendingFile(settings)
+        try write(pending, rawCorrupt)
+
+        Installer.packTargetOverride = target
+        Library.shared.useForTesting(target)
+        defer { Installer.packTargetOverride = nil; PackInstall.testCarryMove = nil }
+
+        let statusBefore = Installer.status(settings: settings)
+        let noticeOK = (statusBefore.corruptPending ?? "").contains("Finish recovery")
+            && (statusBefore.corruptPending ?? "").contains("LastbookData.setup/unpack")
+            && !(statusBefore.corruptPending ?? "").contains("Application Support")
+            && !(statusBefore.corruptPending ?? "").contains("Restart Lastbook")
+
+        // Step 1 failure: moving unpack fails -> throws InstallError.activate, keeping BOTH pending and stranded DE-BE untouched
+        PackInstall.testCarryMove = { from, _ in
+            if from.lastPathComponent == "unpack" { throw CocoaError(.fileWriteNoPermission) }
+            throw CocoaError(.fileWriteUnknown)
+        }
+        var step1Failed = false
+        do { _ = try PackInstall.resolveCorruptPending(target: target, settings: settings) }
+        catch InstallError.activate { step1Failed = true }
+        PackInstall.testCarryMove = nil
+        let intactAfterStep1Fail = step1Failed
+            && (try? String(contentsOf: pending, encoding: .utf8)) == rawCorrupt
+            && (try? String(contentsOf: stranded, encoding: .utf8)) == "stranded-e2e-berlin"
+
+        // Retry resolveCorruptPending cleanly -> unpack moved to LastbookData.old-recovered-*, pending quarantined
+        _ = try PackInstall.resolveCorruptPending(target: target, settings: settings)
+        let recovered = PackInstall.oldLibraries(target).first { $0.url.lastPathComponent.hasPrefix("LastbookData.old-recovered-") }
+        let recoveredStranded = recovered?.url.appendingPathComponent("LastbookData/derived/geo/addresses/DE-BE.sqlite")
+        let quarantined = ((try? fm.contentsOfDirectory(atPath: settings.path)) ?? [])
+            .filter { $0.hasPrefix("pack-pending.corrupt-") && $0.hasSuffix(".json") }
+        let quarantinedBytes = quarantined.first.flatMap { try? String(contentsOf: settings.appendingPathComponent($0), encoding: .utf8) }
+        let resolvedOK = recovered != nil
+            && (recoveredStranded.flatMap { try? String(contentsOf: $0, encoding: .utf8) }) == "stranded-e2e-berlin"
+            && !fm.fileExists(atPath: pending.path)
+            && quarantined.count == 1
+            && quarantinedBytes == rawCorrupt
+            && Installer.status(settings: settings).corruptPending == nil
+
+        let s = try PackInstall.stage(zip: zip2, target: target, entry: nil, includeVideoCopies: true, settings: settings)
+        let stageCleanAndPreserved = s.pack == "medium"
+            && (recoveredStranded.flatMap { try? String(contentsOf: $0, encoding: .utf8) }) == "stranded-e2e-berlin"
+            && isCertified(target, pairSpecs[0])
+
+        var deletedRecovered = false
+        if let recovered {
+            try PackInstall.deleteOld(recovered.url, target: target, settings: settings)
+            deletedRecovered = !fm.fileExists(atPath: recovered.url.path)
+        }
+
+        // Valid .pendingRecovery (switched == false) must NEVER be bypassed by resolveCorruptPending
+        let validPending = try writePendingRecord(settings: settings, target: target, newLib: s.newLib, switched: false)
+        var validRefused = false
+        do { _ = try PackInstall.resolveCorruptPending(target: target, settings: settings) }
+        catch InstallError.refused { validRefused = true }
+        let validUntouched = validRefused && fm.fileExists(atPath: validPending.path)
+
+        check("resolveCorruptPending preserves unpack in LastbookData.old-recovered-*, handles move failure, unblocks stage/deleteOld, and refuses valid pendingRecovery",
+              noticeOK && intactAfterStep1Fail && resolvedOK && stageCleanAndPreserved && deletedRecovered && validUntouched,
+              "notice=\(noticeOK) s1fail=\(intactAfterStep1Fail) res=\(resolvedOK) stg=\(stageCleanAndPreserved) del=\(deletedRecovered) valRef=\(validUntouched)")
     }
 }
 

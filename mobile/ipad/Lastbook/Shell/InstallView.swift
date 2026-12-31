@@ -18,6 +18,7 @@ struct InstallView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
+                    if let corrupt = m.status?.corruptPending { corruptPendingView(corrupt) }
                     if let note = m.note { noteView(note.ok, note.text, retry: nil) }
                     if let e = run.error, !run.running { noteView(false, e.code == "cancelled" ? "Stopped. What was already downloaded is kept." : "\(e)", retry: { run.resume() }) }
                     packSection
@@ -40,6 +41,9 @@ struct InstallView: View {
             if case .success(let url) = result { m.picked(url, state: run.state) { run.replan() } }
         }
         .task { run.prepare(); await m.refresh() }
+        .onChange(of: run.running) { _, isRunning in
+            if !isRunning { Task { await m.refresh() } }
+        }
         .alert("Replace the whole-US map?", isPresented: Binding(get: { m.confirm != nil }, set: { if !$0 { m.confirm = nil } })) {
             Button("Replace it", role: .destructive) { m.confirmReplace(state: run.state) { run.replan() } }
             Button("Keep the whole-US map", role: .cancel) { m.confirm = nil }
@@ -47,6 +51,18 @@ struct InstallView: View {
     }
 
     // ------------------------------------------------------------------ sections ----
+    private func corruptPendingView(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(text, systemImage: "exclamationmark.triangle.fill")
+                .font(.title3).foregroundStyle(.red)
+            Button("Finish recovery") { m.resolveCorruptPending { run.replan() } }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(run.running || m.busy)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private func noteView(_ ok: Bool, _ text: String, retry: (() -> Void)?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(text, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -219,6 +235,23 @@ final class InstallModel: ObservableObject {
         do { try PackInstall.deleteOld(u, target: Installer.packTarget); note = Note(ok: true, text: "Deleted \(u.lastPathComponent).") }
         catch { note = Note(ok: false, text: "\(error)") }
         Task { await refresh(); then() }
+    }
+
+    func resolveCorruptPending(then: @escaping () -> Void) {
+        note = nil
+        busy = true; phase = "Finishing recovery…"; done = 0; total = 0
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try PackInstall.resolveCorruptPending(target: Installer.packTarget) }
+            await MainActor.run {
+                switch result {
+                case .success(let message): self.note = Note(ok: true, text: message)
+                case .failure(let e): self.note = Note(ok: false, text: "\(e)")
+                }
+                self.busy = false
+            }
+            await self.refresh()
+            await MainActor.run { then() }
+        }
     }
 
     func picked(_ url: URL, state: String?, then: @escaping () -> Void) {

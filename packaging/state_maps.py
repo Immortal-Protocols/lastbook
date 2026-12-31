@@ -275,13 +275,16 @@ def make_zip(d, out):
     os.replace(tmp, out)
 
 
-def upload(ctx, path, key):
-    """r2_publish.upload_file, with a key under maps/."""
+def upload(ctx, path, key, *, create_only=False):
+    """Upload a ZIP, optionally refusing to overwrite the destination."""
     R = _r2()
     size = path.stat().st_size
     ctype = 'application/zip'
+    condition = {'if-none-match': '*'} if create_only else {}
     if size <= R.MULTIPART_OVER:
-        st, _, out = R.s3(ctx, 'PUT', key, body=path.read_bytes(), headers={'content-type': ctype})
+        st, _, out = R.s3(ctx, 'PUT', key, body=path.read_bytes(), headers={'content-type': ctype, **condition})
+        if create_only and st == 412:
+            raise FileExistsError(f'{key} is already published. Use a fresh release revision.')
         if st != 200:
             sys.exit(f'{key}: HTTP {st} {out[:300]!r}')
         return
@@ -311,7 +314,9 @@ def upload(ctx, path, key):
         R.s3(ctx, 'DELETE', key, {'uploadId': uid})
         raise
     xml = '<CompleteMultipartUpload>' + ''.join(f'<Part><PartNumber>{n}</PartNumber><ETag>{done[n]}</ETag></Part>' for n in sorted(done)) + '</CompleteMultipartUpload>'
-    st, _, out = R.s3(ctx, 'POST', key, {'uploadId': uid}, body=xml.encode())
+    st, _, out = R.s3(ctx, 'POST', key, {'uploadId': uid}, body=xml.encode(), headers=condition)
+    if create_only and st == 412:  # R2 automatically aborts a conditional multipart failure.
+        raise FileExistsError(f'{key} is already published. Use a fresh release revision.')
     if st != 200 or b'<Error>' in out:
         sys.exit(f'{key}: could not finish, HTTP {st} {out[:300]!r}')
 

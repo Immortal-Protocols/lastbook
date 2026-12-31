@@ -98,6 +98,11 @@ so ask before adding many.
 | `buildings.sqlite` | `tools/build_buildings.py`, `tools/build_osm_heights.py` | Microsoft building footprints (ODbL), OpenStreetMap heights |
 | `places.sqlite` | `tools/build_places.py` | USGS GNIS, Census gazetteers, named OpenStreetMap places |
 | address indexes | `tools/build_addresses.py`, then `packaging/address_indexes.py` | Overture Maps addresses |
+
+Address uploads use a fresh `--revision YYYY-MM-DD.N`. The compact release
+starts at `2026-10-21.1` and leaves the published `2026-10-21.0` URLs intact.
+The uploader refuses to overwrite an existing address ZIP. Each revision has
+its own local `derived/packs/address-indexes-<revision>.json` fragment.
 | a state map | `packaging/build_packs.py map <ST>`, published by `packaging/state_maps.py` | The base map, then every row inside the state's box |
 
 Each tool's header says what it reads, what it writes and the licence of its source. Read it before you run one: some

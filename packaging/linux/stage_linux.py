@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # Our own program files: what the app imports on Linux (lastbook.py starts app/main.py with shell_linux), and nothing else.
 PROGRAM_FILES = (
     'app/main.py', 'app/bridge.py', 'app/shell_linux.py', 'app/ui_language.py', 'app/contribute.py',
+    'app/i18n_native.py', 'app/i18n_native.json',
     'server.py', 'retrieval.py', 'assistant.py', 'llm_local.py',
     'engine/__init__.py', 'engine/paths.py', 'engine/library.py', 'engine/safe_paths.py', 'engine/encyclopedias.py',
     'engine/saved_pages.py', 'engine/address_search.py', 'engine/page_tables.py', 'engine/update.py', 'engine/notes.py',

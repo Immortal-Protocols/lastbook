@@ -1410,7 +1410,8 @@ fileprivate enum AddressSearch {
                 if !state.isEmpty { conds.append("state = ?"); params.append(state) }
                 if !postcode.isEmpty { conds.append("zip = ?"); params.append(postcode) }
                 if !city.isEmpty { conds.append("lower(city) LIKE ?"); params.append(city + "%") }
-                let sql = "SELECT num,street,city,state,zip,lat,lon,norm FROM addr WHERE " + conds.joined(separator: " AND ") + " ORDER BY length(norm),norm LIMIT ?"
+                // Both index layouts expose the original row ID. Keep tied candidates stable before LIMIT.
+                let sql = "SELECT num,street,city,state,zip,lat,lon,norm FROM addr WHERE " + conds.joined(separator: " AND ") + " ORDER BY length(norm),norm,rowid LIMIT ?"
                 for db in dbs { rows += db.query(sql, params + [limit * 3]) }
             }
             if rows.isEmpty { continue }

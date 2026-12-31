@@ -3,6 +3,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 
@@ -94,6 +95,31 @@ class AddressSearchTests(unittest.TestCase):
         result = find_addresses('18001 nine mile CA', self.geo)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]['detail'], 'Example, CA, 90001')
+
+    def test_tied_us_candidates_keep_original_rows_before_limit(self):
+        rows = [('12', 'Example Road', 'Example', 'NY', '12183', 42.7 + i / 1000, -73.7)
+                for i in range(12)]
+        query = '12 Example Road NY 12183'
+        self.write_state('NY', rows)
+        expected = find_addresses(query, self.geo, limit=2)
+        self.assertEqual([row['lat'] for row in expected], [r[-2] for r in rows[:2]])
+
+        with tempfile.TemporaryDirectory() as temp:
+            compact_geo = Path(temp)
+            (compact_geo / 'addresses').mkdir()
+            with closing(sqlite3.connect(compact_geo / 'addresses/NY.sqlite')) as db, db:
+                # This view exposes the same data but visits tied addresses in reverse row-ID order.
+                db.executescript('''
+                    CREATE TABLE house(id INTEGER PRIMARY KEY,num TEXT,street TEXT,norm TEXT,city TEXT,
+                                       state TEXT,zip TEXT,lat REAL,lon REAL);
+                    CREATE INDEX house_scan ON house(num,norm,id DESC);
+                    CREATE VIEW addr AS SELECT id AS rowid,num,street,norm,city,state,zip,lat,lon
+                        FROM house INDEXED BY house_scan;
+                ''')
+                db.executemany('INSERT INTO house(num,street,norm,city,state,zip,lat,lon) VALUES (?,?,?,?,?,?,?,?)',
+                               ((num, street, normalize(street), city, state, zip_, lat, lon)
+                                for num, street, city, state, zip_, lat, lon in rows))
+            self.assertEqual(find_addresses(query, compact_geo, limit=2), expected)
 
     def test_street_ending_that_is_also_a_state_code(self):
         # 'Ct' is Court before it is Connecticut, and 'NE' is northeast before it is Nebraska: neither state is installed here.

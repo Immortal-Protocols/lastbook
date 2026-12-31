@@ -1,0 +1,40 @@
+{
+  "name": "eu-de",
+  "metadata": {
+    "source": "OpenStreetMap contributors, via germany-261101.osm.pbf (ODbL 1.0)",
+    "data_as_of": "2026-11-01T21:21:36Z",
+    "bounds": "5.710000,47.120000,15.200000,55.210000",
+    "region": "eu-de",
+    "region_name": "Deutschland",
+    "boundary": "OpenStreetMap relation 51477"
+  },
+  "national_state": "complete",
+  "feature_layers": ["road", "bldg", "place", "rail", "water", "waterway", "ocean", "island"],
+  "point_classes": ["drinking_water", "spring", "water_well", "hospital", "clinic", "pharmacy", "veterinary", "fire_station", "police", "supermarket", "doityourself"],
+  "places": [
+    {"id": "DE-BB capital", "query": "potsdam", "name": "Potsdam", "lat": 52.3969, "lon": 13.0628, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-BE capital", "query": "berlin", "name": "Berlin", "lat": 52.5167, "lon": 13.3833, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-BW capital", "query": "stuttgart", "name": "Stuttgart", "lat": 48.7833, "lon": 9.1833, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-BY capital", "query": "munchen", "name": "München", "lat": 48.1333, "lon": 11.5833, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-HB capital", "query": "bremen", "name": "Bremen", "lat": 53.0667, "lon": 8.8167, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-HE capital", "query": "wiesbaden", "name": "Wiesbaden", "lat": 50.0860, "lon": 8.2444, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-HH capital", "query": "hamburg", "name": "Hamburg", "lat": 53.5500, "lon": 10.0000, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-MV capital", "query": "schwerin", "name": "Schwerin", "lat": 53.6242, "lon": 11.4189, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-NI capital", "query": "hannover", "name": "Hannover", "lat": 52.3667, "lon": 9.7333, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-NW capital", "query": "dusseldorf", "name": "Düsseldorf", "lat": 51.2254, "lon": 6.7701, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-RP capital", "query": "mainz", "name": "Mainz", "lat": 50.0000, "lon": 8.2744, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-SH capital", "query": "kiel", "name": "Kiel", "lat": 54.3333, "lon": 10.1500, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-SL capital", "query": "saarbrucken", "name": "Saarbrücken", "lat": 49.2333, "lon": 7.0000, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-SN capital", "query": "dresden", "name": "Dresden", "lat": 51.0500, "lon": 13.7333, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-ST capital", "query": "magdeburg", "name": "Magdeburg", "lat": 52.1264, "lon": 11.6356, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-TH capital", "query": "erfurt", "name": "Erfurt", "lat": 50.9737, "lon": 11.0290, "radius_m": 4000, "kinds": ["city", "town"]},
+    {"id": "DE-HB coastal municipality", "query": "bremerhaven", "name": "Bremerhaven", "lat": 53.5458, "lon": 8.5800, "radius_m": 2000, "kinds": ["city", "town"]},
+    {"id": "DE-SH offshore island", "query": "helgoland", "name": "Helgoland", "lat": 54.1825, "lon": 7.8836, "radius_m": 1000, "kinds": ["island", "village", "town"]}
+  ],
+  "feature_bounds": [
+    {"id": "Helgoland coast island geometry", "layer": "island", "bounds": [7.85, 54.165, 7.93, 54.2]},
+    {"id": "North Sea near Helgoland", "layer": "ocean", "bounds": [7.86, 54.205, 7.91, 54.23]},
+    {"id": "Bavaria–Thuringia border stream near Mödlareuth", "layer": "waterway", "bounds": [11.876, 50.414, 11.897, 50.425], "names": ["Tannbach"]},
+    {"id": "German–French Rhine border near Kehl", "layer": "waterway", "bounds": [7.800, 48.565, 7.808, 48.578], "names": ["Rhein", "Rhin", "Le Rhin / Rhein"]}
+  ]
+}

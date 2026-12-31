@@ -2178,6 +2178,244 @@ class Switching(Base):
         time.sleep(0.5)
         self.assertFalse(old.exists())
 
+    def interrupted_switch(self, assets=None):
+        cur = self.lib(self.parent / 'LastbookData', 'old')
+        work = self.parent / 'LastbookData.setup'
+        staged = work / 'unpack' / 'LastbookData'
+        staged.parent.mkdir(parents=True)
+        if assets:
+            self.lib(staged, 'staged')
+            for rel, content in assets.items():
+                (staged / rel).parent.mkdir(parents=True, exist_ok=True)
+                (staged / rel).write_bytes(content)
+        old = self.parent / 'LastbookData.old-20260101'
+        os.replace(cur, old)
+        pend = api._pending_file(self.settings)
+        pend.parent.mkdir(parents=True)
+        pend.write_text(json.dumps({'new': str(staged), 'target': str(cur),
+                                    'switched': True, 'old': str(old), 'written': 0}))
+        (self.settings / 'setup.json').write_text(json.dumps({'work': str(work)}))
+        api._job_file(self.settings).write_text(json.dumps({'state': 'done'}))
+        return cur, work, staged
+
+    def recovered(self, work):
+        """Recovery is complete: no pending switch is left, and none of the person's files is left in the work folder
+        (main keeps what was unpacked for a failed switch as kept-<time>, which then holds only the pack's own files)."""
+        self.assertFalse(api._pending_file(self.settings).exists())
+        self.assertEqual([p for p in work.rglob('*') if p.suffix in ('.gguf', '.sqlite')], [])
+
+    def test_missing_new_library_at_restart_restores_the_old_one(self):
+        cur, _, _ = self.interrupted_switch()
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
+        self.assertIn('error', note)
+        self.assertIsNone(note['old'])
+
+    def test_recovers_staged_files_before_cleanup(self):
+        assets = {'models/model.gguf': b'model', 'derived/geo/addresses/CA.sqlite': b'address index'}
+        cur, work, _ = self.interrupted_switch(assets)
+
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        api.opened(self.settings, lib, note)
+        self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
+        for rel, content in assets.items():
+            self.assertEqual((cur / rel).read_bytes(), content)
+        self.recovered(work)
+
+    def test_incomplete_recovery_keeps_stage_until_next_restart(self):
+        model = 'models/model.gguf'
+        index = 'derived/geo/addresses/CA.sqlite'
+        cur, work, staged = self.interrupted_switch({model: b'model', index: b'address index'})
+        real = os.replace
+
+        def locked_index(src, dst):
+            if Path(src) == staged / index:
+                raise PermissionError('address index in use')
+            return real(src, dst)
+
+        with mock.patch.object(install.os, 'replace', locked_index):
+            lib, note = api.startup(self.settings)
+            self.assertEqual(lib, cur)
+            api.opened(self.settings, lib, note)
+        self.assertEqual((staged / index).read_bytes(), b'address index')
+        self.assertEqual((cur / model).read_bytes(), b'model')
+
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        api.opened(self.settings, lib, note)
+        self.assertEqual((cur / index).read_bytes(), b'address index')
+        self.recovered(work)
+
+    def test_retried_rollback_keeps_the_ai_setting_of_the_reopened_library(self):
+        """#354 review: the old library opened while the address index was still busy, and the person turned AI off. The retry
+        at the next start recovers the index and leaves AI off, instead of copying the staged setting back."""
+        index = 'derived/geo/addresses/CA.sqlite'
+        state = 'derived/llm/state.json'
+        cur, work, staged = self.interrupted_switch({index: b'address index', state: b'{"enabled": true}'})
+        real = os.replace
+
+        def locked_index(src, dst):
+            if Path(src) == staged / index:
+                raise PermissionError('address index in use')
+            return real(src, dst)
+
+        with mock.patch.object(install.os, 'replace', locked_index):
+            lib, note = api.startup(self.settings)
+            api.opened(self.settings, lib, note)
+        self.assertEqual(lib, cur)
+        (cur / state).parent.mkdir(parents=True, exist_ok=True)
+        (cur / state).write_text('{"enabled": false}')      # AI turned off in the reopened library
+
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        api.opened(self.settings, lib, note)
+        self.assertEqual((cur / index).read_bytes(), b'address index')
+        self.assertEqual((cur / state).read_text(), '{"enabled": false}')
+        self.recovered(work)
+
+    def test_incomplete_rollback_is_kept_from_another_download(self):
+        """#354 review: after a rollback that could not move the address index back, starting another pack, a repair or a
+        cancel in Setup must not replace the kept stage before the next start recovers that index."""
+        model = 'models/model.gguf'
+        index = 'derived/geo/addresses/CA.sqlite'
+        cur, work, staged = self.interrupted_switch({model: b'model', index: b'address index'})
+        real = os.replace
+
+        def locked_index(src, dst):
+            if Path(src) == staged / index:
+                raise PermissionError('address index in use')
+            return real(src, dst)
+
+        with mock.patch.object(install.os, 'replace', locked_index):
+            lib, note = api.startup(self.settings)
+            api.opened(self.settings, lib, note)
+        pend = api._pending_file(self.settings)
+        kept = pend.read_bytes()
+
+        s = self.setup('manage', current=cur)
+        self.assertIsNone(s.cancel())        # no finished job is left to cancel
+        for start in (lambda: s.start('small'), lambda: s.start(repair=True)):
+            r = start()
+            if 'error' not in r:             # a download ran: let it finish, so the check below sees what it did
+                self.wait(s)
+            self.assertEqual(r.get('code'), 'busy', r)
+            self.assertIn('Restart Lastbook', r['error'])
+        self.assertEqual((staged / index).read_bytes(), b'address index')
+        self.assertEqual(pend.read_bytes(), kept)
+        self.assertEqual(self.files.log, [])
+
+        lib, note = api.startup(self.settings)      # the next start finishes the recovery
+        api.opened(self.settings, lib, note)
+        self.assertEqual((cur / index).read_bytes(), b'address index')
+        self.assertEqual((cur / model).read_bytes(), b'model')
+        self.recovered(work)
+
+    def test_incomplete_rollback_is_kept_when_another_library_is_chosen(self):
+        """#354 review: after a switch retried at a restart, a rollback that could not move the address index back keeps it in
+        the stage. Choosing another existing library must not drop the pending file and the stage before the next start."""
+        index = 'derived/geo/addresses/CA.sqlite'
+        cur, work, staged = self.interrupted_switch({index: b'address index'})
+        pend = api._pending_file(self.settings)
+        d = json.loads(pend.read_text())
+        d['attempts'] = 1
+        pend.write_text(json.dumps(d))
+        real = os.replace
+
+        def locked_index(src, dst):
+            if Path(src) == staged / index:
+                raise PermissionError('address index in use')
+            return real(src, dst)
+
+        with mock.patch.object(install.os, 'replace', locked_index):
+            lib, note = api.startup(self.settings)
+            api.opened(self.settings, lib, note)
+        kept = pend.read_bytes()
+
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        s = self.setup('manage', current=cur)
+        r = s.use(str(other))
+        self.assertEqual(r.get('code'), 'busy', r)
+        self.assertIn('Restart Lastbook', r['error'])
+        self.assertEqual((staged / index).read_bytes(), b'address index')
+        self.assertEqual(pend.read_bytes(), kept)
+
+        lib, note = api.startup(self.settings)
+        api.opened(self.settings, lib, note)
+        self.assertEqual((cur / index).read_bytes(), b'address index')
+        self.recovered(work)
+
+    def test_recovery_preserves_both_files_on_a_name_conflict(self):
+        model = Path('models/model.gguf')
+        cur, _, staged = self.interrupted_switch({model: b'staged model'})
+        pending = json.loads(api._pending_file(self.settings).read_text())
+        existing = Path(pending['old']) / model
+        existing.parent.mkdir()
+        existing.write_bytes(b'previous model')
+
+        work = staged.parent.parent
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        api.opened(self.settings, lib, note)
+        self.assertEqual((cur / model).read_bytes(), b'previous model')
+        self.assertFalse(api._pending_file(self.settings).exists())     # #354 review: the next start does not ask again
+        kept = [p for p in work.glob('kept-*/LastbookData') if (p / model).is_file()]
+        self.assertEqual(len(kept), 1, list(work.rglob('*')))
+        self.assertEqual((kept[0] / model).read_bytes(), b'staged model')
+        self.assertIn('same name', note['error'])
+        self.assertIn(str(kept[0]), note['error'])
+
+        lib, note = api.startup(self.settings)       # nothing is left to recover, and both copies stay
+        self.assertEqual(lib, None)
+        self.assertIsNone(note)
+        self.assertEqual((cur / model).read_bytes(), b'previous model')
+        self.assertEqual((kept[0] / model).read_bytes(), b'staged model')
+
+    def test_name_conflict_message_names_the_kept_folder_when_the_unpack_cannot_move(self):
+        """#354 review: when the unpack folder itself cannot be set aside, only the person's files move to kept-<time>. The
+        message named <work>/unpack/LastbookData, which is gone by then."""
+        model = Path('models/model.gguf')
+        cur, _, staged = self.interrupted_switch({model: b'staged model'})
+        pending = json.loads(api._pending_file(self.settings).read_text())
+        existing = Path(pending['old']) / model
+        existing.parent.mkdir()
+        existing.write_bytes(b'previous model')
+
+        work = staged.parent.parent
+        lib, note = api.startup(self.settings)
+        with self.fail_replace(lambda a, b: a == work / 'unpack'):
+            api.opened(self.settings, lib, note)
+        self.assertFalse(staged.exists())
+        kept = [p for p in work.glob('kept-*/LastbookData') if (p / model).is_file()]
+        self.assertEqual(len(kept), 1, list(work.rglob('*')))
+        self.assertEqual((kept[0] / model).read_bytes(), b'staged model')
+        self.assertIn(f'not moved back and are in {kept[0] / "models"}.', note['error'])
+        self.assertNotIn(str(staged), note['error'])
+
+    def test_name_conflict_message_names_each_folder_where_it_is_when_one_cannot_move(self):
+        """#354 review: same-name files in the model and the address folder, and the address folder stays open while the
+        unpack is set aside. The message put both under kept-<time>; each folder is named where it is."""
+        model, index = Path('models/model.gguf'), Path('derived/geo/addresses/CA.sqlite')
+        cur, _, staged = self.interrupted_switch({model: b'staged model', index: b'staged index'})
+        old = Path(json.loads(api._pending_file(self.settings).read_text())['old'])
+        for rel, content in ((model, b'previous model'), (index, b'previous index')):
+            (old / rel).parent.mkdir(parents=True, exist_ok=True)
+            (old / rel).write_bytes(content)
+
+        work = staged.parent.parent
+        addresses = staged / 'derived' / 'geo' / 'addresses'
+        lib, note = api.startup(self.settings)
+        with self.fail_replace(lambda a, b: a in (work / 'unpack', addresses)):
+            api.opened(self.settings, lib, note)
+        kept = [p for p in work.glob('kept-*/LastbookData') if (p / model).is_file()]
+        self.assertEqual(len(kept), 1, list(work.rglob('*')))
+        self.assertEqual((kept[0] / model).read_bytes(), b'staged model')
+        self.assertEqual((staged / index).read_bytes(), b'staged index')
+        self.assertEqual((cur / model).read_bytes(), b'previous model')
+        self.assertEqual((cur / index).read_bytes(), b'previous index')
+        self.assertIn(f'not moved back and are in {addresses} and {kept[0] / "models"}.', note['error'])
+
     def test_new_library_that_does_not_open_is_rolled_back(self):
         cur = self.lib(self.parent / 'LastbookData', 'old')
         new = self.lib(self.parent / 'LastbookData.setup' / 'unpack' / 'LastbookData', 'new')

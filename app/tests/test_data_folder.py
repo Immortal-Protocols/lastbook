@@ -378,6 +378,35 @@ class SwitchErrorLogged(unittest.TestCase):
             self.assertEqual(main.main(), 0)
         self.assertIn(note['error'], after.getvalue())
 
+    def test_the_log_has_the_message_after_opened_rewrote_it(self):
+        """#354 review: opened() sets the unpack aside as kept-<time> and rewrites the message to say so. The log was written
+        before that, so it named <work>/unpack/LastbookData, which is gone by then."""
+        import contextlib, io
+        from engine.setup import api as setup_api
+        tmp = shorttemp.mkdtemp('lastbook-log-')
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        lib = library(tmp / 'LastbookData')
+        before, after = io.StringIO(), io.StringIO()
+
+        def open_log(data):
+            sys.stdout = after
+
+        def opened(settings_dir, data, note):
+            note['error'] = note['error'].replace('/unpack/', '/kept-1/') + ' What was unpacked is kept in /work/kept-1.'
+        note = {'target': str(lib), 'old': None, 'error': 'Same-name files are in /work/unpack/LastbookData/models.'}
+        with mock.patch.object(sys, 'argv', ['Lastbook']), mock.patch.object(sys, 'platform', 'darwin'), \
+                mock.patch.dict(os.environ), \
+                mock.patch.dict(sys.modules, {'server': mock.Mock(), 'shell_macos': mock.Mock(), 'bridge': mock.Mock()}), \
+                mock.patch.object(setup_api, 'startup', return_value=(lib, note)), \
+                mock.patch.object(setup_api, 'opened', opened), mock.patch.object(setup_api, 'configure'), \
+                mock.patch.object(main, 'remember'), mock.patch.object(main, 'data_folder', return_value=lib), \
+                mock.patch.object(main, 'open_log', open_log), contextlib.redirect_stdout(before):
+            self.assertEqual(main.main(), 0)
+        log = after.getvalue()
+        self.assertIn('setup: the staged switch: Same-name files are in /work/kept-1/LastbookData/models. '
+                      'What was unpacked is kept in /work/kept-1.', log)
+        self.assertNotIn('/work/unpack/', log)
+
 
 if __name__ == '__main__':
     unittest.main()

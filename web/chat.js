@@ -108,7 +108,8 @@ const Chat = (() => {
     // Widened past the chats column's breakpoint: the list is a column there, not a cover over the chat
     const wide = matchMedia('(min-width: 1000px)'), widened = () => { if (wide.matches && $('#chatSide.open')) side(false, '#chatIn') };
     wide.addEventListener('change', widened);
-    leaving = () => { document.removeEventListener('keydown', escStop); wide.removeEventListener('change', widened) };
+    addEventListener('resize', fitEmpty);
+    leaving = () => { document.removeEventListener('keydown', escStop); wide.removeEventListener('change', widened); removeEventListener('resize', fitEmpty) };
     document.addEventListener('keydown', escStop);
     statusLine();
     const initial = q.get('q');
@@ -256,7 +257,6 @@ const Chat = (() => {
     for (let k = shown.length; k > 2 && over(); k -= 2) shown.slice(k - 2, k).forEach(x => x.style.display = 'none');
     for (const x of extra) if (over()) x.style.display = 'none';
   }
-  addEventListener('resize', () => { if ($('.chat-empty')) fitEmpty() });
   function updateBot(i) {
     const el = $('#m' + i); if (!el || !cur) return renderLog();
     const m = cur.messages[i], l = live[cur.id], running = l && l.running && i === cur.messages.length - 1;

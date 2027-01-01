@@ -246,6 +246,10 @@ only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
 
+The [Belgium pilot](PILOT-BE-PLACES.md) uses `tools/build_pilot_be.py` for nationwide places and help
+points. It clips to the three regional outlines, keeps Dutch, French, German and English names together
+and measures register quality separately. It is a local build with no Setup pack.
+
 ## Checking a map change
 
 - A change to a layer in `web/map.js` is a change you can see: include screenshots in light and dark mode.

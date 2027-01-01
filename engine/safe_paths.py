@@ -45,3 +45,11 @@ def zim_file(library,name):
  real=real_path(path);parts=parts_below(real,real_path(Path(library)/'collections'))
  if parts is None or name_refused(parts) or not segments_ok('/'.join(parts)) or not real.lower().endswith('.zim'):raise ValueError('Invalid collection')
  return path
+
+def ro_uri(path):
+ """Read-only SQLite URI. A plain f'file:{path}' breaks on '#', '%' and '?' in a folder name."""
+ uri=Path(path).resolve().as_uri()
+ # A Windows network share (\\nas\share, or a mapped drive that resolves to one) becomes file://nas/share/..., and SQLite
+ # refuses a host there. The same file as an empty host and a //nas/share/... path opens.
+ if not uri.startswith('file:///'):uri='file:////'+uri[len('file://'):]
+ return uri+'?mode=ro'

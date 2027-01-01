@@ -10,6 +10,7 @@ The product's allowlist is not touched: tests pass their own `allowed` and TLS c
 """
 import errno, hashlib, http.server, importlib.util, io, json, os, re, shutil, signal, socket, socketserver, ssl, struct, subprocess, sys, threading, time, unittest, zipfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 
 sys.dont_write_bytecode = True
@@ -2144,9 +2145,11 @@ class StaleWorker(Base):
 class Switching(Base):
     def setUp(self):
         super().setUp()
-        p = mock.patch.object(install, 'RENAME_WAITS', (0,))       # a rename refused for good is not waited on here
-        p.start()
-        self.addCleanup(p.stop)
+        for name, value in (('RENAME_WAITS', (0,)),                 # a rename refused for good is not waited on here
+                            ('CHANGE_TIME', True)):                 # a stopped carry is joined again, on Windows too
+            p = mock.patch.object(install, name, value)
+            p.start()
+            self.addCleanup(p.stop)
 
     def lib(self, where, marker):
         (where / 'library-data').mkdir(parents=True)
@@ -2381,6 +2384,168 @@ class Switching(Base):
         self.assertEqual((kept[0] / 'LastbookData' / 'derived' / 'geo' / 'addresses' / 'NJ.sqlite').read_bytes(), b'addr')
         self.assertEqual((kept[0] / 'LastbookData' / 'models' / 'model.gguf').read_bytes(), self.model)
         self.assertIn(str(kept[0]), note['error'])
+
+    HALVES = ('DE-BE.sqlite', 'DE-BE.json')
+
+    def with_index_pair(self, staged=(), mine=HALVES):
+        """The library in use has a regional index and its receipt (or only the `mine` half); the new library already holds
+        the `staged` halves of another build of that index."""
+        cur, new = self.with_files()
+        for lib, names, whose in ((cur, mine, 'mine'), (new, staged, 'staged')):
+            (lib / 'derived' / 'geo' / 'addresses').mkdir(parents=True, exist_ok=True)
+            for name in names:
+                half = lib / 'derived' / 'geo' / 'addresses' / name
+                half.write_text(whose)
+                hour_ago = time.time_ns() - 3600 * 10**9        # as after an install: renamed into place later than written
+                os.utime(half, ns=(hour_ago, hour_ago))
+        return cur, new
+
+    def halves(self, lib):
+        folder = Path(lib) / 'derived' / 'geo' / 'addresses'
+        return {name: (folder / name).read_text() for name in self.HALVES if (folder / name).exists()}
+
+    def records(self, lib):
+        return sorted(p.name for p in (Path(lib) / 'derived' / 'geo' / 'addresses').iterdir() if p.name not in self.HALVES and p.name != 'NJ.sqlite')
+
+    def stop_between_the_halves(self, cur, new):
+        """carry_over, with the process gone after the first of the two files moved."""
+        real, moves = os.replace, []
+
+        def stops(a, b, *x, **k):
+            if Path(a).name in self.HALVES:
+                if moves:
+                    raise KeyboardInterrupt            # not an OSError: nothing is undone, as when the power goes
+                moves.append(a)
+            return real(a, b, *x, **k)
+        with mock.patch.object(os, 'replace', stops), self.assertRaises(KeyboardInterrupt):
+            install.carry_over(cur, new)
+
+    def test_a_stray_receipt_in_the_new_library_gives_way_to_the_persons_index_and_receipt(self):
+        """Review of #754: the index moved but the new library's receipt stayed, so the two no longer belonged together."""
+        cur, new = self.with_index_pair(staged=['DE-BE.json'])
+        old = install.switch(new, cur)
+        self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+        self.assertEqual(self.halves(old), {})
+
+    def test_an_index_already_in_the_new_library_leaves_the_persons_index_and_receipt_together(self):
+        """The new library's index stays, as before, but never gets the receipt of another build beside it. The person's
+        index is not overwritten or split: both halves stay in the old library."""
+        for staged in (['DE-BE.sqlite'], ['DE-BE.sqlite', 'DE-BE.json']):
+            with self.subTest(staged=staged):
+                cur, new = self.with_index_pair(staged=staged)
+                old = install.switch(new, cur)
+                self.assertEqual(self.halves(cur), dict.fromkeys(staged, 'staged'))
+                self.assertEqual(self.halves(old), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+
+    def test_an_index_or_receipt_that_cannot_move_leaves_both_in_the_library_in_use(self):
+        for staged in ([], ['DE-BE.json']):
+            for stuck in self.HALVES:
+                with self.subTest(staged=staged, stuck=stuck):
+                    cur, new = self.with_index_pair(staged=staged)
+                    with self.fail_replace(lambda a, b: a.name == stuck and new in b.parents):
+                        with self.assertRaises(install.Refused):
+                            install.switch(new, cur)
+                    self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+                    install.switch(new, cur)                       # the next start tries again, and nothing is in the way
+                    self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+
+    def test_an_index_and_receipt_split_by_a_stop_are_joined_again(self):
+        """The process stopped after the first of the two moved. The next start joins them, whichever way it carries: on into
+        the new library, or back into the old one."""
+        for staged in ([], ['DE-BE.json']):
+            for back in (False, True):
+                with self.subTest(staged=staged, back=back):
+                    cur, new = self.with_index_pair(staged=staged)
+                    self.stop_between_the_halves(cur, new)
+                    self.assertEqual(len(self.halves(cur)), 1)     # one half is still here
+                    source, dest = (new, cur) if back else (cur, new)
+                    install.carry_over(source, dest)
+                    self.assertEqual(self.halves(dest), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+                    self.assertEqual(self.halves(source), {})
+                    self.assertEqual(self.records(source) + self.records(dest), [])     # the record goes once they are together
+
+    def test_halves_that_were_never_a_pair_are_not_joined(self):
+        """#486 review: a lone receipt here and a lone index in the new library (or the reverse) look like a carry that
+        stopped part-way, but nothing recorded one. Both stay where they are, and neither is lost."""
+        for mine, staged in (self.HALVES, self.HALVES[::-1]):
+            with self.subTest(mine=mine, staged=staged):
+                cur, new = self.with_index_pair(staged=[staged], mine=[mine])
+                old = install.switch(new, cur)
+                self.assertEqual(self.halves(cur), {staged: 'staged'})
+                self.assertEqual(self.halves(old), {mine: 'mine'})
+
+    def test_a_half_replaced_after_a_stop_is_not_joined(self):
+        """The record of a stopped carry holds for the two files it was written for, not for any two of that name."""
+        for back in (False, True):
+            with self.subTest(back=back):
+                cur, new = self.with_index_pair()
+                self.stop_between_the_halves(cur, new)
+                index = cur / 'derived' / 'geo' / 'addresses' / 'DE-BE.sqlite'
+                index.unlink()
+                index.write_text('another build')
+                source, dest = (new, cur) if back else (cur, new)
+                install.carry_over(source, dest)
+                self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'another build'})
+                self.assertEqual(self.halves(new), {'DE-BE.json': 'mine'})
+
+    def test_without_a_change_time_a_whole_pair_still_moves_and_still_goes_back(self):
+        """Only joining after a stop needs the change time. An ordinary upgrade, and undoing a refused one, do not."""
+        with mock.patch.object(install, 'CHANGE_TIME', False):
+            cur, new = self.with_index_pair()
+            with self.fail_replace(lambda a, b: a == cur):
+                with self.assertRaises(install.Refused):
+                    install.switch(new, cur)
+            self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+            old = install.switch(new, cur)
+            self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+            self.assertEqual(self.halves(old), {})
+            self.assertEqual(self.records(cur), [])
+
+    def test_a_receipt_replaced_after_a_stop_is_not_joined(self):
+        """The receipt is told by its content: one of the same size and time from another build does not match."""
+        cur, new = self.with_index_pair()
+        self.stop_between_the_halves(cur, new)
+        receipt = new / 'derived' / 'geo' / 'addresses' / 'DE-BE.json'
+        was = receipt.stat()
+        receipt.write_text('MINE')
+        os.utime(receipt, ns=(was.st_atime_ns, was.st_mtime_ns))
+        install.carry_over(cur, new)
+        self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine'})
+        self.assertEqual(self.halves(new), {'DE-BE.json': 'MINE'})
+
+    def test_a_refused_switch_that_cannot_return_both_halves_is_finished_at_the_next_start(self):
+        """Putting the files back can fail part-way too. An index that is stuck is a recorded half, and the next try joins the
+        two. A receipt that is stuck keeps its index with it, and the message names both."""
+        for stuck, left in (('DE-BE.sqlite', ['DE-BE.sqlite']), ('DE-BE.json', ['DE-BE.json', 'DE-BE.sqlite'])):
+            with self.subTest(stuck=stuck):
+                cur, new = self.with_index_pair()
+                with self.fail_replace(lambda a, b: a == cur or (a.name == stuck and new in a.parents)):
+                    with self.assertRaises(install.Refused) as refused:
+                        install.switch(new, cur)
+                for name in left:
+                    self.assertIn(str(new / 'derived' / 'geo' / 'addresses' / name), refused.exception.message)
+                self.assertEqual(self.halves(new), dict.fromkeys(left, 'mine'))
+                install.switch(new, cur)
+                self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+                self.assertEqual(self.records(cur), [])
+
+    def test_a_joined_pair_goes_back_whole_when_the_switch_is_then_refused(self):
+        """The first half moved in the run that stopped, the second in this one: a refusal now returns both."""
+        cur, new = self.with_index_pair()
+        self.stop_between_the_halves(cur, new)
+        with self.fail_replace(lambda a, b: a == cur):
+            with self.assertRaises(install.Refused):
+                install.switch(new, cur)
+        self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+        self.assertEqual(self.halves(new), {})
+
+    def test_a_pair_whose_record_cannot_be_written_does_not_move(self):
+        cur, new = self.with_index_pair()
+        with self.fail_replace(lambda a, b: b.suffix == '.carry'):
+            with self.assertRaises(install.Refused):
+                install.switch(new, cur)
+        self.assertEqual(self.halves(cur), {'DE-BE.sqlite': 'mine', 'DE-BE.json': 'mine'})
+        self.assertEqual(self.halves(new), {})
 
     def test_a_model_that_cannot_be_set_aside_is_left_where_it_is(self):
         """Maintainer on #195: when the model could not move either, it was deleted and the message still said it was kept."""
@@ -2843,6 +3008,438 @@ class Switching(Base):
             api.opened(self.settings, lib, note)
         self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
         self.assertFalse(new.exists())          # given up: cleared as before
+
+    # A switch that stopped (a crash, power) after the person's files moved into the staged library, and before the library
+    # in use was moved aside: those files are in the unpack and nowhere else, so nothing may delete it before they are back.
+    PERSONS = {'models/mine.gguf': b'my model', 'derived/geo/addresses/NJ.sqlite': b'my index', 'derived/geo/addresses/NJ.json': b'my receipt'}
+    DOWNLOADED = {'models/new.gguf': b'downloaded', 'derived/geo/addresses/CA.sqlite': b'downloaded', 'derived/geo/addresses/CA.json': b'downloaded'}
+
+    def put(self, lib, files):
+        for rel, data in files.items():
+            (lib / rel).parent.mkdir(parents=True, exist_ok=True)
+            (lib / rel).write_bytes(data)
+            hour_ago = time.time_ns() - 3600 * 10**9       # as a real one: last modified before it came here (#486 tells it by that)
+            os.utime(lib / rel, ns=(hour_ago, hour_ago))
+
+    def held(self, lib, files):
+        return {rel: (lib / rel).read_bytes() for rel in files if (lib / rel).is_file()}
+
+    def finished_job(self, cur):
+        """The saved job that staged the switch, as the next start reads it."""
+        api._job_file(self.settings).write_text(json.dumps({'id': 'x', 'state': 'done', 'error': None, 'folder': str(cur.parent),
+            'items': [{'id': 'small', 'kind': 'pack', 'title': 'Small', 'state': 'done', 'bytes_done': 1, 'bytes_total': 1, 'error': None}],
+            'plan': {'pack': {'id': 'small'}, 'switch': True, 'parent': str(cur.parent), 'target': str(cur)}}))
+
+    def stop_switch(self, moves):
+        """A staged switch that stops, as a killed process does, once `moves` of the person's files have moved (None: all of them,
+        at the rename of the library in use). The download brought a model and an address index of its own."""
+        shutil.rmtree(self.parent, ignore_errors=True)
+        cur, new = self.staged()
+        self.put(cur, self.PERSONS)
+        self.put(new, self.DOWNLOADED)
+        install.stage_switch(api._pending_file(self.settings), new, cur, model_file=str(cur / 'models' / 'new.gguf'))
+        self.finished_job(cur)
+        real, moved = os.replace, []
+
+        def killed(a, b):
+            if Path(a) == cur or (cur in Path(a).parents and len(moved) == moves):
+                raise KeyboardInterrupt
+            if cur in Path(a).parents:
+                moved.append(a)
+            return real(a, b)
+        with mock.patch.object(install.os, 'replace', killed), self.assertRaises(KeyboardInterrupt):
+            api.startup(self.settings)
+        self.assertLess(len(self.held(cur, self.PERSONS)), 3)        # some are in the unpack only
+        return cur, new
+
+    def each_stop(self):
+        for moves in (1, 2, None):
+            yield self.stop_switch(moves)
+
+    def assert_whole(self, cur):
+        self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
+        self.assertEqual(self.held(cur, self.PERSONS), self.PERSONS)
+        self.assertEqual(self.held(cur, self.DOWNLOADED), {})        # the download's own files are not the person's
+
+    def refused_start(self, cur):
+        with self.in_use(cur, 99):
+            lib, note = api.startup(self.settings)
+        self.assertTrue(note['again'])
+        api.opened(self.settings, lib, note)
+
+    def test_a_refused_start_after_a_stop_gives_back_what_the_stopped_one_carried(self):
+        for cur, new in self.each_stop():
+            self.refused_start(cur)
+            self.assert_whole(cur)
+            self.assertEqual(self.held(new, self.DOWNLOADED), self.DOWNLOADED)       # the switch still has what it needs
+            lib, note = api.startup(self.settings)
+            self.assertNotIn('error', note)
+            self.assertEqual(self.held(lib, {**self.PERSONS, **self.DOWNLOADED}), {**self.PERSONS, **self.DOWNLOADED})
+
+    def test_choosing_another_library_after_a_stop_loses_nothing(self):
+        for cur, new in self.each_stop():
+            self.refused_start(cur)
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            self.assertEqual(self.setup('manage', current=cur).use(str(other))['state'], 'done')
+            self.assertFalse(new.parent.exists())
+            self.assert_whole(cur)
+
+    def test_a_new_download_cancelled_after_a_stop_loses_nothing(self):
+        for cur, new in self.each_stop():
+            self.refused_start(cur)
+            s = self.setup('manage', current=cur)
+            s.start('small', False)
+            self.wait(s)
+            s.cancel()
+            self.assertFalse(new.parent.exists())
+            self.assert_whole(cur)
+
+    def test_cancelling_a_stopped_switch_with_another_library_open_loses_nothing(self):
+        """Opened with --data on another library, the switch is not made, and setup there offers to cancel its job."""
+        for cur, new in self.each_stop():
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            self.assertEqual(api.startup(self.settings, only=other), (None, None))
+            s = self.setup('manage', current=other)
+            self.assertEqual(s.cancel()['error']['message'], 'Cancelled. Nothing was changed.')
+            self.assertFalse(new.parent.exists())
+            self.assertFalse(api._pending_file(self.settings).exists())
+            self.assert_whole(cur)
+
+    def test_a_download_for_another_library_gives_back_what_a_stopped_switch_carried(self):
+        """That download writes its own switch over the record, the only thing that says whose files are in the unpack."""
+        for cur, new in self.each_stop():
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            s = self.setup('manage', current=other)
+            self.assertNotIn('code', s.start('small', False))
+            self.assertEqual(self.wait(s)['state'], 'done')
+            self.assertEqual(json.loads(api._pending_file(self.settings).read_text())['target'], str(other))
+            self.assert_whole(cur)
+
+    def test_a_start_that_fails_after_a_stop_loses_nothing(self):
+        """The disk is full when the next start writes its record: the switch is dropped and the unpack cleared."""
+        for cur, new in self.each_stop():
+            with mock.patch.object(install, '_write_json', side_effect=OSError(28, 'No space left on device')):
+                lib, note = api.startup(self.settings)
+            api.opened(self.settings, cur, note)
+            self.assertFalse(new.exists())
+            self.assert_whole(cur)
+
+    def test_a_start_that_fails_says_where_it_set_files_aside(self):
+        """That start gives up the switch, so its note is the only word of files that did not get back: main.py logs it."""
+        for cur, new in self.each_stop():
+            left = self.held(new, self.PERSONS)
+            with self.fail_replace(lambda a, b: a.is_file() and new in a.parents), \
+                    mock.patch.object(install, 'old_name', side_effect=OSError('gone')):
+                lib, note = api.startup(self.settings)
+            api.opened(self.settings, cur, note)
+            kept, = new.parents[1].glob('kept-*')
+            self.assertIn(str(kept), note['error'])
+            self.assertEqual(self.held(kept / 'LastbookData', left), left)
+            self.assertFalse(new.exists())           # the rest of the download goes, as after any start that failed
+            self.assertFalse(api._pending_file(self.settings).exists())
+
+    def test_a_damaged_record_does_not_stop_a_new_download(self):
+        for record in ('{}', '[]', '{"attempts": 1}', '{"target": 5}', '{"target": ""}', 'not json'):
+            cur, new = self.staged()
+            api._pending_file(self.settings).parent.mkdir(parents=True, exist_ok=True)
+            api._pending_file(self.settings).write_text(record)
+            s = self.setup('manage', current=cur)
+            self.assertNotIn('code', s.start('small', False))
+            self.assertEqual(self.wait(s)['state'], 'done')
+            shutil.rmtree(self.parent, ignore_errors=True)
+
+    def test_a_stop_between_the_renames_puts_the_library_back_before_a_cancel(self):
+        """Stopped with the library already under its .old- name: a cancel gives it its name back too."""
+        cur, new, pend, old = self.stopped_after_the_old_library_moved_aside()
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        self.finished_job(cur)
+        s = self.setup('manage', current=other)
+        with self.fail_replace(lambda a, b: a == old):       # not this time: the record stays, and the message says where it is
+            said = s.cancel()['error']['message']
+        self.assertIn(str(old), said)
+        self.assertTrue((old / 'models' / 'model.gguf').is_file())
+        self.assertTrue(pend.is_file())
+        lib, note = api.startup(self.settings)               # the next start puts it back; its switch is gone with the unpack
+        self.assertEqual((cur / 'library-data' / 'catalog.json').read_text(), 'old')
+        self.assertTrue((cur / 'models' / 'model.gguf').is_file())
+        self.assertTrue((cur / 'derived' / 'geo' / 'addresses' / 'NJ.sqlite').is_file())
+        self.assertFalse(old.exists())
+
+    def test_files_that_cannot_go_back_are_set_aside_and_named(self):
+        for cur, new in self.each_stop():
+            work = new.parents[1]
+            left = self.held(new, self.PERSONS)
+            other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+            s = self.setup('manage', current=other)
+            with self.fail_replace(lambda a, b: a.is_file() and new in a.parents):
+                said = s.cancel()['error']['message']
+            kept, = work.glob('kept-*')
+            self.assertIn(str(kept), said)
+            self.assertEqual(self.held(kept / 'LastbookData', left), left)
+            self.assertFalse(new.exists())
+
+    def test_files_that_cannot_move_at_all_stay_with_the_record_for_the_next_start(self):
+        """Neither back nor aside: the unpack keeps them, and so does a start that failed, until a later start can move them."""
+        for how in ('cancel', 'start'):
+            for cur, new in self.each_stop():
+                left = self.held(new, self.PERSONS)
+                with self.fail_replace(lambda a, b: new in a.parents):
+                    if how == 'cancel':
+                        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+                        s = self.setup('manage', current=other)
+                        self.assertIn(str(new), s.cancel()['error']['message'])
+                        s._clean(s.job)          # a worker that outlived the cancel clears once more as it ends
+                    else:
+                        with mock.patch.object(install, 'old_name', side_effect=OSError('gone')):
+                            lib, note = api.startup(self.settings)
+                        self.assertIn(str(new), note['error'])
+                        api.opened(self.settings, cur, note)
+                self.assertEqual(self.held(new, left), left)
+                lib, note = api.startup(self.settings)
+                self.assertEqual(self.held(lib, self.PERSONS), self.PERSONS)
+
+    def test_files_a_refused_start_could_not_give_back_are_still_the_persons(self):
+        """What the download brought is noted once, before anything moved: not again with the person's files among it."""
+        for how in ('cancel', 'another library'):
+            for cur, new in self.each_stop():
+                left = self.held(new, self.PERSONS)
+                other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+                s = self.setup('manage', current=other)
+                with self.fail_replace(lambda a, b: new in a.parents):
+                    self.refused_start(cur)
+                    if how == 'another library':      # nor may the choice drop what still holds them
+                        got = self.setup('manage', current=cur).use(str(other))
+                        self.assertEqual(got.get('code'), 'pending')
+                        self.assertIn(str(new), got['error'])
+                        self.assertEqual(self.held(new, left), left)
+                        self.assertTrue(api._pending_file(self.settings).is_file())
+                self.finished_job(cur)
+                self.setup('manage', current=other).cancel()
+                self.assert_whole(cur)
+
+    def test_a_file_put_in_the_library_since_is_not_written_over(self):
+        for rel in ('derived/geo/addresses/NJ.sqlite', 'models/mine.gguf'):
+            with self.subTest(rel=rel):
+                cur, new = self.stop_switch(None)
+                self.put(cur, {rel: b'newer'})
+                self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other')).cancel()
+                self.assertEqual((cur / rel).read_bytes(), b'newer')
+                kept, = new.parents[1].glob('kept-*')
+                self.assertEqual((kept / 'LastbookData' / rel).read_bytes(), self.PERSONS[rel])
+
+    def test_undoing_a_stopped_switch_leaves_the_ai_setting_in_use(self):
+        """The staged copy of the AI's on/off setting is older than what the person has set since."""
+        cur, new = self.stop_switch(None)
+        self.put(cur, {'derived/llm/state.json': b'{"enabled": false}'})
+        self.put(new, {'derived/llm/state.json': b'{"enabled": true}'})
+        self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other')).cancel()
+        self.assertEqual((cur / 'derived/llm/state.json').read_text(), '{"enabled": false}')
+
+    def test_cancelling_a_switch_not_begun_clears_all_of_it(self):
+        """Nothing of the person's is in there yet: the downloaded model and address index go with the rest."""
+        cur, new = self.staged()
+        self.put(cur, self.PERSONS)
+        self.put(new, self.DOWNLOADED)
+        s = self.setup('manage', current=cur)
+        s.job = {'id': 'x', 'state': 'done', 'error': None, 'items': [], 'plan': {'pack': {'id': 'small'}, 'switch': True, 'work': str(new.parents[1]), 'target': str(cur)}}
+        s.cancel()
+        self.assertEqual([p.name for p in new.parents[1].iterdir()], [])
+        self.assert_whole(cur)
+
+    def test_a_record_from_an_older_lastbook_gives_back_all_but_the_downloaded_model(self):
+        """It does not say what the download brought ('own'), so an address index counts as the person's: better one too many."""
+        cur, new = self.stop_switch(None)
+        pend = api._pending_file(self.settings)
+        d = json.loads(pend.read_text())
+        del d['own']
+        pend.write_text(json.dumps(d))
+        self.setup('manage', current=self.lib(self.parent / 'Other' / 'LastbookData', 'other')).cancel()
+        self.assertEqual(self.held(cur, self.PERSONS), self.PERSONS)
+        self.assertFalse((cur / 'models' / 'new.gguf').exists())
+
+    def test_a_linked_work_folder_is_not_followed_to_give_files_back(self):
+        cur, new = self.stop_switch(None)
+        work, real = new.parents[1], self.parent / 'elsewhere'
+        os.rename(work, real)
+        try:
+            os.symlink(real, work, target_is_directory=True)
+        except OSError:
+            self.skipTest('no links here')
+        before = sorted(str(p) for p in real.rglob('*'))
+        pend = api._pending_file(self.settings)
+        pend.write_text(json.dumps({**json.loads(pend.read_text()), 'attempts': 1}))      # so choosing another library drops it
+        other = self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+        self.setup('manage', current=cur).use(str(other))
+        self.assertEqual(sorted(str(p) for p in real.rglob('*')), before)
+        self.setup('manage', current=other).cancel()
+        self.assertEqual(sorted(str(p) for p in real.rglob('*')), before)
+
+    # Review of #759: what a second failure, another download or a newer file in the library must not cost the person.
+    ADDRESSES = Path('derived', 'geo', 'addresses')
+
+    def another(self):
+        return self.lib(self.parent / 'Other' / 'LastbookData', 'other')
+
+    def pair(self, lib):
+        return self.held(lib, [rel for rel in self.PERSONS if 'addresses' in rel])
+
+    MINE = {rel: data for rel, data in PERSONS.items() if 'addresses' in rel}
+
+    def test_neither_the_files_nor_the_library_can_go_back_on_a_cancel(self):
+        """Stopped with the library under its .old- name, then both ways back fail: the unpack holds the only model."""
+        cur, new = self.stop_switch(None)
+        pend = api._pending_file(self.settings)
+        old = Path(json.loads(pend.read_text())['old'])
+        os.replace(cur, old)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: a == old or new in a.parents):
+            said = s.cancel()['error']['message']
+            s._clean(s.job)          # a worker that outlived the cancel clears once more as it ends
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+        self.assertTrue(pend.is_file())
+        for where in (old, *(new / rel for rel in self.PERSONS)):
+            self.assertIn(str(where), said)
+        api.startup(self.settings)               # the next start can
+        self.assert_whole(cur)
+        self.assertFalse(old.exists())
+
+    def test_a_start_that_cannot_put_the_library_back_keeps_the_record(self):
+        """Another library opens meanwhile: that is no sign the switch is done with."""
+        cur, new = self.stop_switch(None)
+        pend = api._pending_file(self.settings)
+        old = Path(json.loads(pend.read_text())['old'])
+        os.replace(cur, old)
+        with self.fail_replace(lambda a, b: a == old or new in a.parents):
+            lib, note = api.startup(self.settings)
+        self.assertIsNone(lib)
+        for where in (old, *(new / rel for rel in self.PERSONS)):
+            self.assertIn(str(where), note['error'])
+        api.opened(self.settings, self.another(), note)
+        self.assertTrue(pend.is_file())
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+        lib, note = api.startup(self.settings)
+        self.assertEqual(lib, cur)
+        self.assertEqual(self.held(cur, self.PERSONS), self.PERSONS)
+
+    def test_no_download_starts_while_the_files_can_move_nowhere(self):
+        """It would write its own switch, or its own work folder, over the only word of whose files are in the unpack."""
+        for what in ({'pack_id': 'small'}, {'ai': True}, {'repair': True}):
+            with self.subTest(what=what):
+                cur, new = self.stop_switch(None)
+                pend, settings = api._pending_file(self.settings), self.settings / 'setup.json'
+                before = pend.read_bytes(), settings.read_bytes()
+                other = self.another()
+                if 'repair' in what:
+                    (other / 'pack.json').write_text('{"name": "small"}')
+                s = self.setup('manage', current=other)
+                job = s.job
+                with self.fail_replace(lambda a, b: new in a.parents):
+                    got = s.start(**what)
+                self.assertEqual(got.get('code'), 'pending', got)
+                self.assertIn(str(new), got['error'])
+                self.assertIs(s.job, job)
+                self.assertEqual((pend.read_bytes(), settings.read_bytes()), before)
+                self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+                self.assertNotIn('code', s.start(**what))          # they can move now: they go back, and it starts
+                self.wait(s)
+                self.assert_whole(cur)
+
+    def test_a_download_says_once_where_files_were_set_aside(self):
+        cur, new = self.stop_switch(None)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: a.is_file() and new in a.parents):
+            got = s.start('small', False)
+        kept, = new.parents[1].glob('kept-*')
+        self.assertEqual(got['code'], 'pending')
+        self.assertIn(str(kept), got['error'])
+        self.assertNotIn('code', s.start('small', False))
+        self.assertEqual(self.wait(s)['state'], 'done')
+        self.assertEqual(self.held(kept / 'LastbookData', self.PERSONS), self.PERSONS)
+
+    def test_a_retry_does_not_start_while_the_files_can_move_nowhere(self):
+        """The cancelled job can be retried, and the retry would unpack over them. The job itself says why it does not."""
+        cur, new = self.stop_switch(None)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: new in a.parents):
+            s.cancel()
+            got = s.retry()
+        self.assertEqual((got['state'], got['error']['code']), ('failed', 'pending'))
+        self.assertIn(str(new), got['error']['message'])
+        self.assertIsNone(s.thread)
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+        self.assertTrue(api._pending_file(self.settings).is_file())
+
+    def test_check_now_leaves_a_stopped_switch_alone(self):
+        """A check changes nothing, so files that cannot move do not stop it, and it does not touch them."""
+        cur, new = self.stop_switch(None)
+        other = self.another()
+        (other / 'pack.json').write_text('{"name": "small"}')
+        s = self.setup('manage', current=other)
+        before = api._pending_file(self.settings).read_bytes()
+        self.assertNotIn('code', s.start(check=True))
+        self.wait(s)
+        self.assertEqual(api._pending_file(self.settings).read_bytes(), before)
+        self.assertEqual(self.held(new, self.PERSONS), self.PERSONS)
+
+    def test_a_newer_index_keeps_its_own_receipt_or_none(self):
+        """An index put in the library since, with or without a receipt: the pair from the switch is set aside together."""
+        for newer in (['NJ.sqlite'], ['NJ.sqlite', 'NJ.json']):
+            with self.subTest(newer=newer):
+                cur, new = self.stop_switch(None)
+                self.put(cur, {f'derived/geo/addresses/{name}': b'newer' for name in newer})
+                self.setup('manage', current=self.another()).cancel()
+                self.assertEqual(self.pair(cur), {f'derived/geo/addresses/{name}': b'newer' for name in newer})
+                kept, = new.parents[1].glob('kept-*')
+                self.assertEqual(self.pair(kept / 'LastbookData'), self.MINE)
+                self.assertEqual((cur / 'models/mine.gguf').read_bytes(), b'my model')      # what is not in the way goes back
+
+    def test_an_index_replaced_after_a_stop_between_the_halves_does_not_get_the_old_receipt(self):
+        cur, new = self.stop_switch(2)
+        index = cur / self.ADDRESSES / 'NJ.sqlite'
+        index.unlink()
+        self.put(cur, {'derived/geo/addresses/NJ.sqlite': b'newer'})
+        self.setup('manage', current=self.another()).cancel()
+        self.assertEqual(self.pair(cur), {'derived/geo/addresses/NJ.sqlite': b'newer'})
+        kept, = new.parents[1].glob('kept-*')
+        self.assertEqual(self.pair(kept / 'LastbookData'), {'derived/geo/addresses/NJ.json': b'my receipt'})
+
+    def test_a_half_that_cannot_go_back_keeps_the_other_with_it(self):
+        """Whichever of the two is stuck, and whether or not the other was still in the library: they are set aside together."""
+        for moves in (2, None):
+            for stuck in ('NJ.sqlite', 'NJ.json'):
+                cur, new = self.stop_switch(moves)
+                if not (new / self.ADDRESSES / stuck).is_file():
+                    continue
+                with self.subTest(moves=moves, stuck=stuck):
+                    s = self.setup('manage', current=self.another())
+                    with self.fail_replace(lambda a, b: a == new / self.ADDRESSES / stuck):
+                        said = s.cancel()['error']['message']
+                    kept, = new.parents[1].glob('kept-*')
+                    self.assertIn(str(kept), said)
+                    self.assertEqual(self.pair(cur), {})
+                    self.assertEqual(self.pair(kept / 'LastbookData'), self.MINE)
+                    self.assertEqual((cur / 'models/mine.gguf').read_bytes(), b'my model')
+
+    def test_the_message_names_both_places_when_only_some_could_be_set_aside(self):
+        cur, new = self.stop_switch(None)
+        s = self.setup('manage', current=self.another())
+        with self.fail_replace(lambda a, b: a.is_file() and new in a.parents or a == new / 'models'):
+            said = s.cancel()['error']['message']
+        kept, = new.parents[1].glob('kept-*')
+        self.assertIn(str(kept), said)
+        self.assertIn(str(new / 'models'), said)
+        self.assertEqual(self.pair(kept / 'LastbookData'), self.MINE)
+        self.assertEqual((new / 'models/mine.gguf').read_bytes(), b'my model')
+        self.assertTrue(api._pending_file(self.settings).is_file())
+
+    def test_without_a_change_time_a_split_pair_is_not_guessed_at(self):
+        """Windows, exFAT and FAT (#486): nothing shows the two still belong together, so both are kept and neither certified."""
+        with mock.patch.object(install, 'CHANGE_TIME', False):
+            cur, new = self.stop_switch(2)
+            self.setup('manage', current=self.another()).cancel()
+        kept, = new.parents[1].glob('kept-*')
+        self.assertEqual({**self.pair(cur), **self.pair(kept / 'LastbookData')}, self.MINE)
+        self.assertEqual(len(self.pair(cur)), 1)
 
 
 class PackCompare(unittest.TestCase):
@@ -4625,6 +5222,241 @@ class AddressIndexes(Maps):
         fetched['address_indexes'][0]['files'][0]['sha256'] = '0' * 64
         merged = manifest.merge(validated, fetched)
         self.assertEqual(merged['address_indexes'][0]['files'], validated['address_indexes'][0]['files'])
+
+
+    def add_index(self, mf, index_id, title):
+        """A second address index in the manifest from address_manifest, as a region's index would be published."""
+        name = f'Lastbook-Addresses-{index_id}.zip'
+        payload = f'{index_id} address index fixture'.encode() * 1000
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, 'w') as archive:
+            archive.writestr(f'derived/geo/addresses/{index_id}.sqlite', payload)
+        data = buf.getvalue()
+        self.files.data[name] = data
+        mf.current['address_indexes'].append({'id': index_id, 'title': title, 'available': True,
+            'installed_bytes': len(payload), 'download_bytes': len(data),
+            'files': [{'name': name, 'url': f'{self.base}/{name}', 'size': len(data), 'sha256': sha(data), 'kind': 'zip'}]})
+        return payload, {name: sha(data)}
+
+    def test_regional_index_installs_beside_a_state_and_survives_an_upgrade(self):
+        """#31: a region's index (DE-BE) installs like a state's, and an upgrade carries it and its receipt into the new
+        library together with the state's (CA), so both still check out against the manifest afterwards."""
+        mf, ca = self.address_manifest()
+        berlin, receipt = self.add_index(mf, 'DE-BE', 'Berlin')
+        self.assertEqual([x['id'] for x in manifest.validate(mf.current, ALLOWED)['address_indexes']], ['CA', 'DE-BE'])
+        setup = self.setup(manifest=mf)
+        job = setup.start('small', map_id='CA')
+        self.assertEqual([item['kind'] for item in job['items']], ['pack', 'map', 'addresses'])
+        self.assertEqual(self.wait(setup)['state'], 'done')
+        library, _ = api.startup(self.settings)
+        setup = self.setup('manage', current=library, manifest=mf)
+        job = setup.start(address_id='DE-BE')
+        self.assertEqual([(item['kind'], item['id']) for item in job['items']], [('addresses', 'DE-BE')])
+        self.assertEqual(self.wait(setup)['state'], 'done')
+        addresses = library / 'derived/geo/addresses'
+        self.assertEqual((addresses / 'DE-BE.sqlite').read_bytes(), berlin)
+        self.assertEqual(json.loads((addresses / 'DE-BE.json').read_text()), {'files': receipt})
+        self.assertEqual(self.setup('manage', current=library, manifest=mf).current_info()['address_indexes'], ['CA', 'DE-BE'])
+
+        new = self.parent / 'LastbookData.setup' / 'unpack' / 'LastbookData'
+        (new / 'library-data').mkdir(parents=True)
+        (new / 'library-data/catalog.json').write_text('{}')
+        shutil.copy2(library / 'pack.json', new / 'pack.json')
+        old = install.switch(new, library)
+        self.assertEqual((addresses / 'CA.sqlite').read_bytes(), ca)
+        self.assertEqual((addresses / 'DE-BE.sqlite').read_bytes(), berlin)
+        self.assertEqual(self.setup('manage', current=library, manifest=mf).current_info()['address_indexes'], ['CA', 'DE-BE'])
+        self.assertEqual(sorted(p.name for p in (old / 'derived/geo/addresses').iterdir()), [])
+
+    def test_an_unrelated_index_of_the_same_size_is_not_reported_installed_after_an_upgrade(self):
+        """#486 review: setup checks an installed index by its size and its receipt. A receipt that meets another build's
+        index of the same size would certify it, so an upgrade never brings the two together."""
+        mf, ca = self.address_manifest()
+        berlin, berlin_receipt = self.add_index(mf, 'DE-BE', 'Berlin')
+        receipts = {'CA': {f['name']: f['sha256'] for f in mf.current['address_indexes'][0]['files']}, 'DE-BE': berlin_receipt}
+        for index_id, payload in (('CA', ca), ('DE-BE', berlin)):
+            for index_in_use in (False, True):
+                with self.subTest(index_id=index_id, index_in_use=index_in_use):
+                    where = self.tmp / f'{index_id}-{index_in_use}'
+                    cur, new = where / 'LastbookData', where / 'staged' / 'LastbookData'
+                    for lib in (cur, new):
+                        (lib / 'library-data').mkdir(parents=True)
+                        (lib / 'library-data/catalog.json').write_text('{}')
+                        (lib / 'derived/geo/addresses').mkdir(parents=True)
+                    with_index, with_receipt = (cur, new) if index_in_use else (new, cur)
+                    other_build = b'x' * len(payload)
+                    (with_index / f'derived/geo/addresses/{index_id}.sqlite').write_bytes(other_build)
+                    (with_receipt / f'derived/geo/addresses/{index_id}.json').write_text(json.dumps({'files': receipts[index_id]}))
+                    old = install.switch(new, cur)
+                    self.assertEqual(self.setup('manage', current=cur, manifest=mf).current_info()['address_indexes'], [])
+                    kept = [lib / f'derived/geo/addresses/{index_id}{half}' for lib in (cur, old) for half in ('.sqlite', '.json')]
+                    self.assertEqual([p.read_bytes() for p in kept if p.suffix == '.sqlite' and p.exists()], [other_build])
+                    self.assertEqual([json.loads(p.read_text()) for p in kept if p.suffix == '.json' and p.exists()], [{'files': receipts[index_id]}])
+
+    def stopped_carry(self, index_id, payload, receipt, how, back, disk):
+        """A carry that stops once the receipt has moved. The index is then replaced `how`, with its size and modification time
+        kept, and the next start carries on, or `back`. `disk` is what the change time of a file is there. Returns the ids
+        setup lists as installed, and checks that no file was lost."""
+        real, real_stat = os.replace, Path.stat
+
+        def stops(a, b, *x, **k):
+            if Path(a).suffix == '.sqlite':
+                raise KeyboardInterrupt
+            return real(a, b, *x, **k)
+
+        def stat_there(path, **k):
+            st = real_stat(path, **k)
+            change = {'frozen': 1, 'creation time': 1, 'modification time': st.st_mtime_ns}.get(disk, st.st_ctime_ns)
+            return SimpleNamespace(st_mode=st.st_mode, st_size=st.st_size, st_mtime_ns=st.st_mtime_ns, st_atime_ns=st.st_atime_ns, st_ino=st.st_ino, st_ctime_ns=change)
+        where = self.tmp / f'{index_id}-{how}-{back}-{disk}'
+        cur, new = where / 'LastbookData', where / 'staged' / 'LastbookData'
+        for lib in (cur, new):
+            (lib / 'library-data').mkdir(parents=True)
+            (lib / 'library-data/catalog.json').write_text('{}')
+        index = cur / f'derived/geo/addresses/{index_id}.sqlite'
+        index.parent.mkdir(parents=True)
+        index.write_bytes(payload)
+        hour_ago = time.time_ns() - 3600 * 10**9
+        os.utime(index, ns=(hour_ago, hour_ago))
+        index.with_suffix('.json').write_text(json.dumps({'files': receipt}))
+        content = payload
+        with mock.patch.object(Path, 'stat', stat_there), mock.patch.object(install, 'CHANGE_TIME', disk != 'creation time'):
+            with mock.patch.object(os, 'replace', stops), self.assertRaises(KeyboardInterrupt):
+                install.carry_over(cur, new)
+            if how != 'left alone':
+                content, was = b'x' * len(payload), index.stat()
+                other = index if how == 'written to' else index.with_name('other')
+                time.sleep(0.05)                   # past the step of a coarse disk clock
+                if how == 'deleted first':         # a disk may then give the new file the old one's number
+                    index.unlink()
+                other.write_bytes(content)
+                os.utime(other, ns=(was.st_atime_ns, was.st_mtime_ns))
+                if other != index:
+                    os.replace(other, index)
+                now = index.stat()
+                self.assertEqual((now.st_size, now.st_mtime_ns), (was.st_size, was.st_mtime_ns))
+            if back:
+                install.carry_over(new, cur)
+                libs = (cur, new)
+            else:
+                libs = (cur, install.switch(new, cur))
+        files = [lib / f'derived/geo/addresses/{index_id}{half}' for lib in libs for half in ('.sqlite', '.json')]
+        self.assertEqual([f.read_bytes() for f in files if f.suffix == '.sqlite' and f.exists()], [content])
+        self.assertEqual([json.loads(f.read_text()) for f in files if f.suffix == '.json' and f.exists()], [{'files': receipt}])
+        return cur
+
+    def two_indexes(self):
+        mf, ca = self.address_manifest()
+        berlin, receipt = self.add_index(mf, 'DE-BE', 'Berlin')
+        return mf, (('CA', ca, {f['name']: f['sha256'] for f in mf.current['address_indexes'][0]['files']}), ('DE-BE', berlin, receipt))
+
+    def test_an_index_replaced_after_a_stop_with_its_size_and_time_kept_is_not_certified(self):
+        """#486 review: a copy can keep the size and the modification time, so those two do not show it is the same file. The
+        receipt of the index that was there must not certify the one that took its place, whichever way the next start carries."""
+        mf, indexes = self.two_indexes()
+        cases = [(how, 'its own') for how in ('left alone', 'renamed over', 'deleted first', 'written to')] + [('renamed over', 'frozen')]
+        if os.name == 'nt':        # no change time to tell a write by, and carry_over does not rely on one there: the next test
+            cases.remove(('written to', 'its own'))
+        for index_id, payload, receipt in indexes:
+            for how, disk in cases:
+                for back in (False, True):
+                    with self.subTest(index_id=index_id, how=how, back=back, disk=disk):
+                        cur = self.stopped_carry(index_id, payload, receipt, how, back, disk)
+                        listed = self.setup('manage', current=cur, manifest=mf).current_info()['address_indexes']
+                        self.assertEqual(listed, [index_id] if how == 'left alone' else [])
+
+    def test_without_a_change_time_a_stopped_carry_is_not_joined(self):
+        """#486 review: Windows gives the creation time as st_ctime, and exFAT and FAT disks give the modification time on any
+        system. A write into the index then leaves no trace, so the receipt and the index stay apart, untouched or not."""
+        mf, indexes = self.two_indexes()
+        for index_id, payload, receipt in indexes:
+            for how in ('left alone', 'renamed over', 'written to'):
+                for disk in ('creation time', 'modification time'):
+                    for back in (False, True):
+                        with self.subTest(index_id=index_id, how=how, back=back, disk=disk):
+                            cur = self.stopped_carry(index_id, payload, receipt, how, back, disk)
+                            self.assertEqual(self.setup('manage', current=cur, manifest=mf).current_info()['address_indexes'], [])
+
+    def test_upgrade_carries_only_files_named_by_an_address_index_id(self):
+        """carry_over moves an index and its receipt when the name before .sqlite or .json is an address-index id, and
+        leaves anything else in the old library, as it left everything but two letters before #31."""
+        old, new = self.tmp / 'old', self.tmp / 'new'
+        (old / 'derived/geo/addresses').mkdir(parents=True)
+        new.mkdir()
+        carried = ['CA.sqlite', 'CA.json', 'DE-BE.sqlite', 'DE-BE.json', 'PT-20w.sqlite', 'TR-34.json']
+        left = ['de-nw.sqlite', 'DE-BE.sqlite-wal', 'DE.BE.sqlite', 'DE-.sqlite', 'ES-CT.txt', 'notes.json', 'DEU.sqlite']
+        for name in carried + left:      # no two names differ only in case: a Mac's disk would take them for one file
+            (old / 'derived/geo/addresses' / name).write_bytes(name.encode())
+        moved = install.carry_over(old, new)
+        self.assertEqual(sorted(p.name for p in moved), sorted(carried))
+        for name in carried:
+            self.assertEqual((new / 'derived/geo/addresses' / name).read_bytes(), name.encode())
+        self.assertEqual(sorted(p.name for p in (old / 'derived/geo/addresses').iterdir()), sorted(left))
+
+    def test_a_mixed_case_index_id_installs_under_its_own_name(self):
+        """#486 review: lower case after the hyphen stays allowed (PT-20w), and the files carry the id as written."""
+        mf, _ = self.address_manifest()
+        azores, receipt = self.add_index(mf, 'PT-20w', 'Azores')
+        setup = self.setup(manifest=mf)
+        setup.start('small', address_id='PT-20w')
+        self.assertEqual(self.wait(setup)['state'], 'done')
+        library, _ = api.startup(self.settings)
+        addresses = library / 'derived/geo/addresses'
+        self.assertEqual(sorted(p.name for p in addresses.iterdir()), ['PT-20w.json', 'PT-20w.sqlite'])
+        self.assertEqual((addresses / 'PT-20w.sqlite').read_bytes(), azores)
+        self.assertEqual(self.setup('manage', current=library, manifest=mf).current_info()['address_indexes'], ['PT-20w'])
+
+    def test_two_ids_that_differ_in_case_only_never_share_the_catalog(self):
+        """#486 review: PT-20w and PT-20W name the same files on a disk that ignores case, so installing one would replace
+        the other. A manifest that lists both is refused, and a fetched one that renames a bundled index in other letters
+        leaves the bundled one in place, so the pair cannot overwrite an installed index."""
+        mf, _ = self.address_manifest()
+        azores, _ = self.add_index(mf, 'PT-20w', 'Azores')
+        self.add_index(mf, 'PT-20W', 'Azores')
+        self.assertIsNone(manifest.validate(mf.current, ALLOWED))
+        twice = json.loads(json.dumps(mf.current))
+        twice['address_indexes'] = [twice['address_indexes'][0]] * 2
+        self.assertIsNone(manifest.validate(twice, ALLOWED))
+
+        listed = json.loads(json.dumps(mf.current))
+        bundled = {**listed, 'address_indexes': listed['address_indexes'][:2]}           # CA, PT-20w
+        fetched = {**listed, 'address_indexes': [listed['address_indexes'][0], listed['address_indexes'][2]]}   # CA, PT-20W
+        bundled, fetched = manifest.validate(bundled, ALLOWED), manifest.validate(fetched, ALLOWED)
+        merged = manifest.merge(bundled, fetched)
+        self.assertEqual([x['id'] for x in merged['address_indexes']], ['CA', 'PT-20w'])
+        self.assertEqual(merged['address_indexes'][1]['files'], bundled['address_indexes'][1]['files'])
+
+        mf.current = bundled
+        setup = self.setup(manifest=mf)
+        setup.start('small', address_id='PT-20w')
+        self.assertEqual(self.wait(setup)['state'], 'done')
+        library, _ = api.startup(self.settings)
+        mf.current = merged
+        setup = self.setup('manage', current=library, manifest=mf)
+        self.assertEqual(setup.start(address_id='PT-20W')['code'], 'unavailable')
+        self.assertEqual((library / 'derived/geo/addresses/PT-20w.sqlite').read_bytes(), azores)
+        self.assertEqual(setup.current_info()['address_indexes'], ['PT-20w'])
+
+    def test_address_index_ids_follow_the_shared_rule(self):
+        """#31's rule: two capital letters, then optionally a hyphen and 1 to 48 letters, digits or underscores. One id
+        outside it refuses the whole manifest, as before."""
+        mf, _ = self.address_manifest()
+        accepted = ['CA', 'DE-BE', 'PT-20', 'PT-20w', 'ES-CT', 'CA-ON', 'GB-LON', 'TR-34', 'FR-2A', 'DE-' + 'x' * 48]
+        refused = ['de-be', 'De-BE', 'D', 'DEU', 'DEU-BE', 'DE-', 'DE-BE-', 'DE-B-E', 'DE_BE', 'DE BE', 'DE-BE.x', 'DE-BE/x',
+                   '../DE-BE', 'DE-BE\n', 'DE-' + 'x' * 49]
+        for index_id in accepted + refused:
+            with self.subTest(index_id=index_id):
+                m = json.loads(json.dumps(mf.current))
+                m['address_indexes'][0]['id'] = index_id
+                validated = manifest.validate(m, ALLOWED)
+                if index_id in accepted:
+                    self.assertIsNotNone(validated)
+                    self.assertEqual(validated['address_indexes'][0]['id'], index_id)
+                else:
+                    self.assertIsNone(validated)
+        m = json.loads(json.dumps(mf.current))
+        m['maps'][0]['id'] = 'eu-at'      # a map id keeps its own, wider rule
+        self.assertEqual(manifest.validate(m, ALLOWED)['maps'][0]['id'], 'eu-at')
 
 
 class ContentRevisions(Base):

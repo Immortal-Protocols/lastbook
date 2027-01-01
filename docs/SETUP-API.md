@@ -88,8 +88,11 @@ fails as `checksum`, and a 200 to a Range goes on over one connection from the h
 - Work in progress: `<parent>/LastbookData.setup/`, holding `downloads/` (partial files with a `.part` suffix and a
   `.json` beside each: url, size, sha256, bytes done, ETag, and `"parallel": true` while pieces may lie past bytes done; a resume then keeps only the hashed run, so at most `AHEAD` pieces are fetched again) and `unpack/` (the new LastbookData being built).
   A switch that fails leaves `kept-<time>/LastbookData/` there: the person's files (`models/`, `derived/geo/addresses/`)
-  carried into the staged library before it failed, and named in the error. Setup never deletes it: not a later job, its
-  cancel, nor a later successful setup. The person can delete it once the library in use has its AI and address search
+  carried into the staged library before it failed, and named in the error. So does a switch that stopped part-way (a crash,
+  power) when some of those files could not go back to the library they came from; an address index and its receipt go back,
+  or aside, together. Files that can move nowhere stay in `unpack/` with the pending switch that says whose they are, and
+  until they can, `start`, `use`, `retry` and `resume` answer or fail with code `pending` and name the place.
+  Setup never deletes `kept-<time>`: not a later job, its cancel, nor a later successful setup. The person can delete it once the library in use has its AI and address search
   again (or they no longer want them); the work folder itself goes once no `kept-*` is left.
 - The model goes to `LastbookData/models/<file>`. After its SHA-256 matches, setup calls `llm_local.mark_checked(path)`, so
   the AI does not read 17 GB a second time.
@@ -212,8 +215,9 @@ the same rules. `packaging/build_packs.py map eu-at` builds it with the state cu
 centres, a country's is the bounding box of Geofabrik's OpenStreetMap extract polygon for that country
 (`packaging/europe-countries.json`), with the same 0.15 degree margin. What a country set holds is bounded by the
 source layers' own coverage, exactly as a state's is. Setup needs no change: a map is chosen by its manifest `id`
-either way. Address indexes stay US-only — their source (Overture addresses) is split by US state, so there is no
-country entry to publish until that source is keyed by country.
+either way. No address index covers a whole country: their source (Overture addresses) is split by US state, so there
+is no country entry to publish until that source is keyed by country. A region with an address source of its own names
+its index as in "Address-index ids" below.
 
 Publishing a country set is opt-in. `packaging/state_maps.py --order` and `--worker` only include countries listed in
 `packaging/country-publication.json`; that file is empty because the detailed source layers are still US-only. Before
@@ -243,3 +247,35 @@ Built by setup-backend (2026-11-12):
   map installed apart (its name is not `pack.json`'s `map`, or `pack-manifest.tsv` lists no `map-set.json`) is checked against its
   `map-set.json` instead: one that checks out is kept when the pack is fetched again for other files; one that does
   not is repaired with its own `map` item, or Repair answers `{code: "unavailable"}` when that map is not offered.
+
+## Address-index ids (added 2026-11-26)
+
+An entry in the manifest's `address_indexes` has an `id` that matches `[A-Z]{2}(-[A-Za-z0-9_]{1,48})?`: a two-letter US
+state (`CA`), or a country code and a region (`DE-BE`, `PT-20`, `ES-CT`), as proposed in #31. The id names the files:
+the index is `derived/geo/addresses/<id>.sqlite` and its receipt `<id>.json`. The rule has no dot and no slash, so a file
+named after an id stays in that folder. A manifest that lists any other address-index id is refused whole, as before.
+Letters after the hyphen may be lower case (`PT-20w`), so two ids can differ in case only. On a disk that ignores case
+(a Mac's, by default) they name the same files, so a manifest that lists both is refused whole too, and when a fetched
+manifest lists an index under other letters than the bundled one (`PT-20W` for `PT-20w`), the bundled one stays and
+the fetched one is left out.
+When setup switches to a new library, `install.carry_over` moves every `.sqlite` and `.json` in
+`derived/geo/addresses/` whose name before the suffix matches the rule, and leaves other files in the old library. The
+rule is one constant, `ADDRESS_INDEX_ID` in `engine/setup/manifest.py`, which both use. An index and its receipt move
+together: when the new library already has that index, both stay in the old library; when it has only a receipt, the
+person's index and receipt replace it. The receipt moves first. Before it does, `<id>.carry` in the folder it moves to
+records the SHA-256 of the receipt, and the size, modification time, change time and file number of the index, which is
+not read. If the switch stops between the moves, or putting them back does, the next start joins the two files the record
+names and removes it. An index in one library and a receipt in the other without such a record, or with one that no longer
+matches, may be from different builds: both stay where they are.
+
+The change time is what shows a write into the index. Windows does not give one (`st_ctime` is the creation time there),
+and exFAT and FAT disks report the modification time in its place on any system. No record is written there, and after a
+stop between the two moves the index stays in the old library and has to be added again. A move that fails, rather than
+stops, is still undone as above.
+
+A desktop app built before this rule (1.1.18 among them) takes two letters only. It refuses a fetched manifest that lists
+a regional index whole, keeps the copy it was built with and does not see options published after it. The iPad app
+fetches nothing: its list is generated from the published manifest (`mobile/ipad/tools/gen_install_catalog.py`) and
+also takes two letters only (`InstallCatalog.swift`, `AddressInstall.swift`). Generated from a manifest with a regional
+index, it would list none of the manifest's packs, maps or indexes, so the iPad needs the same rule before its list is
+generated again.

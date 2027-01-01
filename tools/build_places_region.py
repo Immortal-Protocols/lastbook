@@ -5,7 +5,9 @@ The map set shipped with Lastbook is Southern California, built from the US gove
 Geofabrik extract. This tool does the same job from a single .osm.pbf for any region: towns, villages,
 islands and named places go into `places.sqlite` (with the FTS index the place finder reads), and hospitals,
 clinics, pharmacies, police, fire stations, drinking water, shelters, camp sites, fuel and supermarkets go
-into the `poi` table of `national.sqlite`, which the map draws and the assistant can cite.
+into the `poi` table of `national.sqlite`, which the map draws and the assistant can cite. A hospital keeps its
+emergency-department status in `poi.er`: `yes` (OSM `emergency=yes`), `no` (`emergency=no`) or NULL (no tag, so
+unknown). Unknown is never read as yes or as no. Classes and details come from tools/osm_help_points.py.
 
 Every region writes into its own directory (`derived/geo/regions/<region>/` by default), holding one
 `places.sqlite` and one `national.sqlite`. Nothing outside that directory is read or written, so a regional
@@ -29,6 +31,7 @@ from the same extract; in that case the place finder is the only thing missing.
 Reads the .pbf, never writes it.
 """
 import argparse
+from collections import Counter
 from contextlib import closing
 import re
 import sqlite3
@@ -37,14 +40,13 @@ from pathlib import Path
 
 import osmium
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from osm_help_points import classify, details  # noqa: E402  (the help-point rules every OSM builder shares)
+
 HERE = Path(__file__).resolve().parents[1]
 
 PLACE = {'city': 1, 'town': 2, 'village': 3, 'hamlet': 4, 'suburb': 5, 'quarter': 5, 'neighbourhood': 5,
          'locality': 4, 'isolated_dwelling': 5, 'farm': 5, 'island': 4, 'islet': 5, 'archipelago': 4}
-AMENITY = {'hospital', 'clinic', 'doctors', 'dentist', 'pharmacy', 'police', 'fire_station',
-           'shelter', 'toilets', 'fuel', 'ranger_station', 'community_centre', 'social_facility',
-           'water_point'}
-SHOP = {'supermarket', 'convenience', 'hardware', 'doityourself'}
 ZH = ('name:zh', 'name:zh-Hans', 'name:zh-Hant')
 
 
@@ -55,37 +57,6 @@ def local_name(tags):
         if v:
             return v
     return ''
-
-
-def poi_class(tags):
-    """The `cls` value the map draws, or None.
-
-    The class has to say what the thing is, not what it is nearest to: an ambulance station is not a fire
-    station, and a firefighting water tank is not drinking water. Classes the map has no layer for
-    (`water_tank`, `water_point`, `ambulance_station`) are kept in the data anyway — a layer can be added
-    later, but a wrong class cannot be taken back once somebody is looking for a drink.
-    """
-    a = tags.get('amenity')
-    if a == 'drinking_water':
-        # `drinking_water=no` on a tap or water point means exactly that: it is water, not a drink.
-        return 'water_point' if tags.get('drinking_water') == 'no' else 'drinking_water'
-    if a in AMENITY:
-        if a == 'shelter':
-            # amenity=shelter is a bus shelter in much of the world. A real refuge is either tagged as one,
-            # or carries a name; an anonymous shelter with no type is street furniture.
-            kind = tags.get('shelter_type')
-            if kind not in ('weather_shelter', 'basic_hut') and (kind or not tags.get('name')):
-                return None
-        return a
-    e = tags.get('emergency')
-    if e in ('ambulance_station', 'water_tank'):
-        return e
-    s = tags.get('shop')
-    if s in SHOP:
-        return 'supermarket' if s in ('supermarket', 'convenience') else s
-    if tags.get('tourism') in ('alpine_hut', 'wilderness_hut', 'camp_site'):
-        return 'camp_site' if tags.get('tourism') == 'camp_site' else 'shelter'
-    return None
 
 
 def ring_centroid(points):
@@ -123,6 +94,7 @@ class Extract(osmium.SimpleHandler):
         self.region = region
         self.bbox = bbox  # (west, south, east, north) or None
         self.places, self.pois = [], []
+        self.skipped = Counter()  # rule -> features a 'skip:' rule left out
 
     def inside(self, lat, lon):
         if not self.bbox:
@@ -140,10 +112,12 @@ class Extract(osmium.SimpleHandler):
         return True
 
     def add_poi(self, tags, name, lat, lon):
-        cls = poi_class(tags)
+        cls, rule = classify(tags)
+        if rule.startswith('skip: '):
+            self.skipped[rule[len('skip: '):]] += 1
         if cls:
             # Unnamed help points are kept: an unnamed water tank or clinic is still worth knowing about.
-            self.pois.append((cls, name or '', lon, lat))
+            self.pois.append((cls, name or '', lon, lat, details(tags).get('er')))
         return bool(cls)
 
     def node(self, n):
@@ -217,6 +191,8 @@ def open_dbs(out, fresh, region, want_poi=True):
         return pdb, None
     ndb = sqlite3.connect(national)
     ndb.executescript('CREATE TABLE IF NOT EXISTS poi(id INTEGER PRIMARY KEY, cls TEXT, name TEXT, lon REAL, lat REAL);')
+    if 'er' not in [c[1] for c in ndb.execute('PRAGMA table_info(poi)')]:
+        ndb.execute('ALTER TABLE poi ADD COLUMN er TEXT')  # 'yes' / 'no' / NULL = unknown (hospitals only)
     unique(ndb, 'poi', 'cls,name,lon,lat')
     for db in (pdb, ndb):
         db.executescript('CREATE TABLE IF NOT EXISTS build_meta(key TEXT PRIMARY KEY, value TEXT);')
@@ -268,13 +244,16 @@ def main():
     pdb.execute("INSERT INTO place_fts(place_fts) VALUES ('rebuild')")
     pdb.commit()
     if ndb is not None:
-        ndb.executemany('INSERT OR IGNORE INTO poi(cls,name,lon,lat) VALUES (?,?,?,?)', h.pois)
+        ndb.executemany('INSERT INTO poi(cls,name,lon,lat,er) VALUES (?,?,?,?,?) '
+                        'ON CONFLICT(cls,name,lon,lat) DO UPDATE SET er=excluded.er', h.pois)
         ndb.commit()
     if bbox and not (h.places or h.pois):
-        print('warning: nothing matched --bbox — it is west,south,east,north (lon first), not lat,lon',
+        print('warning: nothing matched --bbox - it is west,south,east,north (lon first), not lat,lon',
               file=sys.stderr)
     taught = '' if ndb is not None else '  (poi skipped)'
-    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  → {out / "places.sqlite"}')
+    print(f'places {len(h.places)}  poi {len(h.pois)}{taught}  -> {out / "places.sqlite"}')
+    if h.skipped and ndb is not None:
+        print('left out: ' + ', '.join(f'{n} {rule}' for rule, n in h.skipped.most_common()))
 
 
 if __name__ == '__main__':

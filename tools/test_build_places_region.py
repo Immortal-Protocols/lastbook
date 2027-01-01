@@ -147,6 +147,12 @@ class BuildPlacesRegionTest(unittest.TestCase):
         multi = next(p for p in poi if p[1] == 'MP Clinic')
         assert abs(multi[2] - 151.31) < 1e-6 and abs(multi[3] + 33.61) < 1e-6, multi
 
+    def test_left_out_features_are_counted(self):
+        # a skipped feature is counted on the summary, so nothing is dropped without a trace
+        r = build(self.osm, self.out, bbox='140,-40,155,-25')
+        assert r.returncode == 0, r.stderr
+        assert 'left out: 1 shelter_type=public_transport, 1 unnamed shelter' in r.stdout, r.stdout
+
     def test_bbox_is_west_south_east_north(self):
         # the order the region specs use: a box round Sydney keeps it, and drops the town at -20/140
         r = build(self.osm, self.out, bbox='151,-33.89,151.4,-33.85')

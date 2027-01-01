@@ -389,7 +389,7 @@ def transcript_text(vtt):
             if not s:
                 continue
             end = s.rfind('>') + 1      # past the last '>' nothing can match, and a line of nothing but '<' would take quadratic time to find that out
-            s = _TAG.sub('', s[:end]) + s[end:]
+            s = html.unescape(_TAG.sub('', s[:end]) + s[end:]).strip()    # &amp; and &gt;&gt; read as & and >>, as on the video page
             if s and (not parts or s != parts[-1]):
                 parts.append(s)
         full = text = ' '.join(parts)

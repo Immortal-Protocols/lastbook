@@ -18,6 +18,7 @@ struct InstallView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
+                    if let corrupt = m.status?.corruptPending { corruptPendingView(corrupt) }
                     if let note = m.note { noteView(note.ok, note.text, retry: nil) }
                     if let e = run.error, !run.running { noteView(false, e.code == "cancelled" ? "Stopped. What was already downloaded is kept." : "\(e)", retry: { run.resume() }) }
                     packSection
@@ -40,13 +41,51 @@ struct InstallView: View {
             if case .success(let url) = result { m.picked(url, state: run.state) { run.replan() } }
         }
         .task { run.prepare(); await m.refresh() }
+        .onChange(of: run.running) { _, isRunning in
+            if !isRunning { Task { await m.refresh() } }
+        }
         .alert("Replace the whole-US map?", isPresented: Binding(get: { m.confirm != nil }, set: { if !$0 { m.confirm = nil } })) {
             Button("Replace it", role: .destructive) { m.confirmReplace(state: run.state) { run.replan() } }
             Button("Keep the whole-US map", role: .cancel) { m.confirm = nil }
         } message: { Text(m.confirm?.text ?? "") }
+        .alert(
+            m.confirmDeleteOld.map { PackInstall.isRecoveryFolder($0, target: Installer.packTarget) } == true
+                ? "Delete recovered files?" : "Delete earlier library?",
+            isPresented: Binding(get: { m.confirmDeleteOld != nil }, set: { if !$0 { m.confirmDeleteOld = nil } })
+        ) {
+            Button("Delete permanently", role: .destructive) {
+                if let u = m.confirmDeleteOld {
+                    m.confirmDeleteOld = nil
+                    m.deleteOld(u) { run.replan() }
+                }
+            }
+            Button("Keep", role: .cancel) { m.confirmDeleteOld = nil }
+        } message: {
+            if let u = m.confirmDeleteOld {
+                if PackInstall.isRecoveryFolder(u, target: Installer.packTarget) {
+                    Text("“\(u.lastPathComponent)” may hold the only copy of an address index or model. Copy anything you need from Files › On My iPad › Lastbook before deleting it.")
+                } else {
+                    Text("No current library is installed, so “\(u.lastPathComponent)” may hold your only usable library and address indexes. Tap Use a LastbookData folder to reopen it, or copy anything you need from Files › On My iPad › Lastbook before deleting it.")
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ sections ----
+    private func corruptPendingView(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(text, systemImage: "exclamationmark.triangle.fill")
+                .font(.title3).foregroundStyle(.red)
+            Text("Finish recovery preserves unfinished files in On My iPad › Lastbook without deleting them. To reopen an earlier LastbookData folder, tap Use a LastbookData folder below.")
+                .font(.callout).foregroundStyle(.secondary)
+            Button("Finish recovery") { m.resolveCorruptPending { run.replan() } }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+                .disabled(run.running || m.busy)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16).background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+    }
+
     private func noteView(_ ok: Bool, _ text: String, retry: (() -> Void)?) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(text, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -174,12 +213,40 @@ struct InstallView: View {
     private func oldSection(_ old: [(url: URL, bytes: Int64)]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Earlier libraries").font(.title2.bold())
+            Text("Open Files › On My iPad › Lastbook to copy recovered files, or tap Use a LastbookData folder above to reopen an earlier library.")
+                .font(.callout).foregroundStyle(.secondary)
             ForEach(old, id: \.url) { o in
-                HStack {
-                    Text("\(o.url.lastPathComponent) (\(bytes(o.bytes)))")
+                let isRecovery = PackInstall.isRecoveryFolder(o.url, target: Installer.packTarget)
+                let needsConfirm = PackInstall.needsDeleteConfirmation(o.url, target: Installer.packTarget)
+                let isFailed = o.url.lastPathComponent == Installer.packTarget.lastPathComponent + ".failed"
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(o.url.lastPathComponent) (\(bytes(o.bytes)))")
+                            .fontWeight(needsConfirm ? .semibold : .regular)
+                        if needsConfirm {
+                            Label(isFailed
+                                  ? "Failed switch folder — may hold the only copy of an address index or model"
+                                  : isRecovery
+                                  ? "Recovered staging files — may hold the only copy of an address index or model"
+                                  : "No current library — may hold your only usable library and address indexes",
+                                  systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout).foregroundStyle(.orange)
+                        } else {
+                            Text("Earlier library backup")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                    }
                     Spacer()
-                    Button("Delete", role: .destructive) { m.deleteOld(o.url) { run.replan() } }.buttonStyle(.bordered).disabled(run.running)
+                    Button("Delete", role: .destructive) {
+                        if needsConfirm {
+                            m.confirmDeleteOld = o.url
+                        } else {
+                            m.deleteOld(o.url) { run.replan() }
+                        }
+                    }.buttonStyle(.bordered).disabled(run.running || m.busy)
                 }
+                .padding(needsConfirm ? 12 : 0)
+                .background(needsConfirm ? Color.orange.opacity(0.08) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
             }
         }
     }
@@ -201,6 +268,8 @@ final class InstallModel: ObservableObject {
     @Published var pickFolder = false
     /// A map zip chosen for a library with the whole-US map: asked before it replaces it.
     @Published var confirm: (url: URL, text: String)?
+    /// A recovery folder (.old-recovered-* or .failed) awaiting confirmation before permanent deletion.
+    @Published var confirmDeleteOld: URL?
     static var stateKey: String { InstallRun.stateKey }
 
     func confirmReplace(state: String?, then: @escaping () -> Void) {
@@ -219,6 +288,23 @@ final class InstallModel: ObservableObject {
         do { try PackInstall.deleteOld(u, target: Installer.packTarget); note = Note(ok: true, text: "Deleted \(u.lastPathComponent).") }
         catch { note = Note(ok: false, text: "\(error)") }
         Task { await refresh(); then() }
+    }
+
+    func resolveCorruptPending(then: @escaping () -> Void) {
+        note = nil
+        busy = true; phase = "Finishing recovery…"; done = 0; total = 0
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try PackInstall.resolveCorruptPending(target: Installer.packTarget) }
+            await MainActor.run {
+                switch result {
+                case .success(let message): self.note = Note(ok: true, text: message)
+                case .failure(let e): self.note = Note(ok: false, text: "\(e)")
+                }
+                self.busy = false
+            }
+            await self.refresh()
+            await MainActor.run { then() }
+        }
     }
 
     func picked(_ url: URL, state: String?, then: @escaping () -> Void) {

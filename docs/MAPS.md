@@ -170,6 +170,10 @@ OpenStreetMap.
 
 [REGIONS-CR.md](REGIONS-CR.md) does the same for Costa Rica as one country-wide region, with Isla del Coco and the Gran Área Metropolitana noted.
 
+[PILOT-JP-KAGAWA.md](PILOT-JP-KAGAWA.md) tests the [Japan proposal](REGIONS-JP.md) in Kagawa (JP-37).
+`tools/build_pilot_jp_kagawa.py` clips Shikoku places and ordinary help points to the prefecture and its
+islands. It includes OSM name aliases and excludes official evacuation registers.
+
 ### To do: maps for every place on Earth
 
 The goal is a detailed map for any place a person lives.

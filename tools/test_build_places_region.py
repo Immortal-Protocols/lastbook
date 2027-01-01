@@ -6,12 +6,14 @@
 Needs pyosmium (a build-time dependency already used by tools/build_coast.py). Builds from a tiny OSM file,
 so it runs without any library or data folder. Everything is written under a temporary directory.
 """
+import os
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from xml.sax.saxutils import quoteattr
 
 HERE = Path(__file__).resolve().parent
 
@@ -79,7 +81,10 @@ def build(osm, out, bbox=None, fresh=False, no_poi=False):
         cmd.append('--fresh')
     if no_poi:
         cmd.append('--no-poi')
-    return subprocess.run(cmd, capture_output=True, text=True)
+    # The builder writes and this reads UTF-8, whatever the console here is set to; the console cases have
+    # their own test (test_any_script_in_the_data_survives_any_console).
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    return subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', env=env)
 
 
 class BuildPlacesRegionTest(unittest.TestCase):
@@ -146,6 +151,70 @@ class BuildPlacesRegionTest(unittest.TestCase):
         assert abs(closed[2] - 151.11) < 1e-6 and abs(closed[3] + 33.81) < 1e-6, closed
         multi = next(p for p in poi if p[1] == 'MP Clinic')
         assert abs(multi[2] - 151.31) < 1e-6 and abs(multi[3] + 33.61) < 1e-6, multi
+
+    def test_left_out_features_are_counted(self):
+        # a skipped feature is counted on the summary, so nothing is dropped without a trace
+        r = build(self.osm, self.out, bbox='140,-40,155,-25')
+        assert r.returncode == 0, r.stderr
+        assert 'left out: 1 shelter_type=public_transport, 1 unnamed shelter' in r.stdout, r.stdout
+
+    def test_any_script_in_the_data_survives_any_console(self):
+        # People write anything in OSM: every script, emoji, math signs. A console that cannot show a letter
+        # must not stop the build, and the map data must keep the letter as it was written.
+        skipped = [
+            '公共',                     # the case from review: Japanese/Chinese
+            '避难所',                   # Chinese, simplified
+            '대피소',                   # Korean (Hangul)
+            'ملجأ',                     # Arabic, right to left
+            'מקלט',                     # Hebrew, right to left
+            'आश्रय',                    # Devanagari, with combining vowel signs
+            'ที่พักพิง',                 # Thai, stacked marks
+            'убежище',                  # Cyrillic
+            'καταφύγιο',                # Greek
+            '🏕️',                      # emoji outside the basic plane, plus a variation selector
+            '👨‍👩‍👧',                    # emoji joined by zero-width joiners
+            '🇨🇱',                      # a flag: two regional-indicator letters
+            '∑≠√∞≤',                    # math operators
+            'café',                     # é as one letter: cp1252 can show this one
+            'café',               # é as e + combining accent
+            'zero​width',          # a zero-width space inside
+            '€™',                       # signs cp1252 has and Latin-1 does not
+        ]
+        named = [
+            '서울대학교병원', '東京都立病院', 'مستشفى الشفاء', 'Больница №1', '🏥 Clínica Ñuñoa',
+            'Σ≈∞ Health', 'Hôpital Saint‑Éloi', 'काठमाडौं अस्पताल', '🚑👨‍⚕️',
+        ]
+        nodes = []
+        for i, kind in enumerate(skipped):
+            nodes.append(f'<node id="{100 + i}" lat="-33.{i:04d}" lon="151.{i:04d}"><tag k="amenity" v="shelter"/>'
+                         f'<tag k="shelter_type" v={quoteattr(kind)}/></node>')
+        for i, name in enumerate(named):
+            nodes.append(f'<node id="{200 + i}" lat="-34.{i:04d}" lon="150.{i:04d}"><tag k="amenity" v="hospital"/>'
+                         f'<tag k="name" v={quoteattr(name)}/></node>')
+        osm = self.tmp / 'scripts.osm'
+        osm.write_text('<?xml version="1.0" encoding="UTF-8"?>\n<osm version="0.6" generator="test">\n'
+                       + '\n'.join(nodes) + '\n</osm>\n', encoding='utf-8')
+
+        # 'strict' makes the console fail on the first letter it cannot show, as wonderdawg's test console did
+        for console in ('cp1252', 'ascii', 'utf-8'):
+            with self.subTest(console=console):
+                out = self.tmp / f'scripts-{console}'
+                cmd = [sys.executable, str(HERE / 'build_places_region.py'), str(osm), '--region', 'Australia',
+                       '--out', str(out)]
+                env = dict(os.environ, PYTHONIOENCODING=f'{console}:strict')
+                r = subprocess.run(cmd, capture_output=True, env=env)
+                stdout = r.stdout.decode(console)  # bytes in the console's own encoding, or this raises
+                self.assertEqual(r.returncode, 0, r.stderr.decode(console, 'backslashreplace'))
+                for kind in skipped:
+                    # a letter the console has is shown as itself, any other as its \u escape: never lost
+                    shown = kind.encode(console, 'backslashreplace').decode(console)
+                    self.assertIn(f'1 shelter_type={shown}', stdout)
+                db = sqlite3.connect(out / 'national.sqlite')
+                try:
+                    stored = sorted(n for (n,) in db.execute("SELECT name FROM poi WHERE cls='hospital'"))
+                finally:
+                    db.close()
+                self.assertEqual(stored, sorted(named))  # stored exactly as written, whatever the console
 
     def test_bbox_is_west_south_east_north(self):
         # the order the region specs use: a box round Sydney keeps it, and drops the town at -20/140

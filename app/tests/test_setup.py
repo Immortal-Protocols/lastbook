@@ -1569,6 +1569,17 @@ class Jobs(Base):
         self.assertEqual((j['state'], j['error']['code']), ('failed', 'found_mismatch'))
         self.assertEqual(short.read_bytes(), b'x' * len(self.model))
 
+    def test_short_library_zip_names_both_sizes(self):
+        """A nearly finished library zip rounds to the same GB as the published one, so the sizes are given in bytes."""
+        s = self.setup()
+        short = self.home / 'Downloads' / 'Lastbook-Small.zip'
+        short.write_bytes(self.zip[:-1])
+        r = s.use(str(short))
+        self.assertEqual(r['code'], 'size')
+        self.assertIn(f'That file is {len(self.zip) - 1:,} bytes, not the {len(self.zip):,} of the published Lastbook-Small.zip.', r['error'])
+        self.assertEqual(api._sizes(5_000_000_000, 7_691_528_852), '5.0 GB, not the 7.7 GB')          # sizes that differ stay in GB
+        self.assertEqual(api._sizes(9_999_999_999, 10_000_000_000), '9,999,999,999 bytes, not the 10,000,000,000')
+
     def test_pause_resume_cancel(self):
         self.files.pace = 0.01
         s = self.setup()
@@ -4348,6 +4359,16 @@ class Maps(Base):
         self.assertFalse((cur / 'LastbookData').exists())
         api.opened(self.settings, lib, note)
         self.assertFalse((self.parent / 'data.setup').exists())
+
+    def test_short_map_zip_names_both_sizes(self):
+        mf, _ = self.map_manifest()
+        s = self.setup(manifest=mf)
+        data = self.files.data['Lastbook-Map-CA.zip']
+        short = self.home / 'Downloads' / 'Lastbook-Map-CA.zip'
+        short.write_bytes(data[:-1])
+        r = s.use(str(short))
+        self.assertEqual(r['code'], 'size')
+        self.assertIn(f'That file is {len(data) - 1:,} bytes, not the {len(data):,} of the published Lastbook-Map-CA.zip.', r['error'])
 
     def test_map_zip_with_other_files_refused(self):
         mf, _ = self.map_manifest(extra={'library-data/catalog.json': b'{}'})

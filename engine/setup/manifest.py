@@ -115,8 +115,12 @@ def validate(m, allowed=None, *, bundled=False):
                 and NAME.match(x['file']) and _int(x.get('size')) and isinstance(x.get('sha256'), str) and SHA.match(x['sha256'])
                 and _from(x.get('url'), MODEL_HOSTS, allowed) and _int(x.get('memory_bytes'))):
             return None
-        models.append({'id': x['id'], 'title': str(x.get('title') or x['id']), 'file': x['file'], 'url': x['url'], 'size': x['size'],
-                       'sha256': x['sha256'], 'memory_bytes': x['memory_bytes'], 'available': bool(x.get('available', True))})
+        provisional = bool(x.get('memory_provisional', False))
+        models.append({'id': x['id'], 'title': str(x.get('title') or x['id']), 'summary': str(x.get('summary') or ''),
+                       'file': x['file'], 'url': x['url'], 'size': x['size'],
+                       'sha256': x['sha256'], 'memory_bytes': x['memory_bytes'],
+                       'memory_provisional': provisional,
+                       'available': bool(x.get('available', True)) and not provisional and bool(x['size']) and bool(x['memory_bytes'])})
     return {'version': 1, 'published': str(m.get('published') or ''), 'packs': packs, 'models': models, **collections}
 
 
@@ -143,7 +147,31 @@ def merge(bundled, fetched):
         for x in fetched.get(key, []):
             b = built.pop(x['id'], None)
             pinned = b is not None and (b.get('files') or b.get('sha256'))
-            merged.append({**b, 'available': bool(x.get('available'))} if pinned else x)
+            if pinned:
+                if key == 'models':
+                    same_pin = (
+                        x.get('file') == b.get('file')
+                        and x.get('size') == b.get('size')
+                        and str(x.get('sha256') or '').lower() == str(b.get('sha256') or '').lower()
+                        and x.get('url') == b.get('url')
+                    )
+                    if b.get('memory_provisional'):
+                        if (same_pin and not x.get('memory_provisional', True)
+                                and _int(x.get('memory_bytes')) and x['memory_bytes'] > 0):
+                            merged.append({
+                                **b,
+                                'memory_bytes': x['memory_bytes'],
+                                'memory_provisional': False,
+                                'available': bool(x.get('available')),
+                            })
+                        else:
+                            merged.append({**b, 'available': False})
+                    else:
+                        merged.append({**b, 'available': bool(x.get('available')) and not x.get('memory_provisional', False)} if same_pin else dict(b))
+                else:
+                    merged.append({**b, 'available': bool(x.get('available'))})
+            else:
+                merged.append(x)
         out[key] = merged + list(built.values())
     return out
 
@@ -193,8 +221,11 @@ class Manifest:
     def address_index(self, state):
         return next((x for x in self.current.get('address_indexes', []) if x['id'] == state), None)
 
+    def models(self):
+        return [m for m in self.current['models'] if m['available']]
+
     def model(self, mid=None):
-        ms = [m for m in self.current['models'] if m['available']]
+        ms = self.models()
         return next((m for m in ms if mid in (None, m['id'])), None)
 
     def public(self):

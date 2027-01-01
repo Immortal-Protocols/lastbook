@@ -32,22 +32,68 @@ BASE = 'https://downloads.lastbook.org'     # live since 12 Nov 2026; packs and 
 SMALL_SUMMARY = 'The essentials: first aid, water, food, shelter and repair, with the maps of this area.'
 
 
+def _entry_from_spec(spec, memory_override=None):
+    if memory_override is not None and (not isinstance(memory_override, int) or isinstance(memory_override, bool) or memory_override <= 0):
+        raise ValueError(f'measured memory_bytes for {spec["id"]} must be a positive integer')
+    rev = re.search(r'revision ([0-9a-f]{40})', spec['source']).group(1)
+    repo = spec['source'].split(',')[0].strip()
+    verified = bool(spec.get('memory_measured')) or memory_override is not None
+    return {'id': spec['id'], 'title': spec['title'], 'summary': spec.get('summary', ''), 'file': spec['file'],
+            'url': f'https://huggingface.co/{repo}/resolve/{rev}/{spec["file"]}?download=true',
+            'size': spec['size'], 'sha256': spec['sha256'],
+            'memory_bytes': int(spec['memory_bytes'] if memory_override is None else memory_override),
+            'memory_provisional': not verified,
+            'available': verified}
+
+
 def model_entry(memory_bytes):
-    rev = re.search(r'revision ([0-9a-f]{40})', llm_local.SOURCE).group(1)
-    repo = llm_local.SOURCE.split(',')[0].strip()
-    return {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'file': llm_local.FILE,
-            'url': f'https://huggingface.co/{repo}/resolve/{rev}/{llm_local.FILE}?download=true',
-            'size': llm_local.SIZE, 'sha256': llm_local.SHA256, 'memory_bytes': int(memory_bytes), 'available': True}
+    return _entry_from_spec(llm_local.models()[-1], memory_bytes)
 
 
-def measure(gguf):
+def model_entries(measured_26b=None, *, measured_e2b=None, measured_e4b=None):
+    overrides = {'gemma-4-e2b': measured_e2b, 'gemma-4-e4b': measured_e4b, 'gemma-4-26b-a4b': measured_26b}
+    return [_entry_from_spec(s, overrides.get(s['id'])) for s in llm_local.models()]
+
+
+def verify_pinned_model_file(gguf, model_id='gemma-4-26b-a4b'):
+    """Verify that gguf matches the exact pinned file name, byte size, and SHA-256 for model_id before measuring."""
+    spec = llm_local.model_by_id(model_id) if model_id else llm_local.models()[-1]
+    if not spec:
+        raise ValueError(f'unknown model id: {model_id!r}')
+    p = Path(gguf)
+    if not p.is_file():
+        raise FileNotFoundError(f'{p}: model file not found')
+    if p.name != spec['file']:
+        raise ValueError(f'{p.name} does not match pinned file name {spec["file"]} for {spec["id"]}')
+    actual_size = p.stat().st_size
+    if actual_size != spec['size']:
+        raise ValueError(f'{p.name} is {actual_size} bytes, expected pinned size {spec["size"]} for {spec["id"]}')
+    h = hashlib.sha256()
+    with p.open('rb') as fh:
+        while chunk := fh.read(8 * 1024 * 1024):
+            h.update(chunk)
+    digest = h.hexdigest()
+    if digest != spec['sha256'].lower():
+        raise ValueError(f'{p.name} SHA-256 {digest} does not match pinned {spec["sha256"]} for {spec["id"]}')
+    return p, spec
+
+
+def measure(gguf, model_id='gemma-4-26b-a4b'):
+    p, spec = verify_pinned_model_file(gguf, model_id)
     runner = llm_local.runner_path()
     if not runner:
         sys.exit('no lastbook-llm runner to measure with')
-    out = subprocess.run([str(runner), '--model', str(gguf), '--ctx', str(llm_local.CTX), '--threads', '8', '--measure'],
+    out = subprocess.run([str(runner), '--model', str(p), '--ctx', str(llm_local.CTX), '--threads', '8', '--measure'],
                          stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
-    fit = next(json.loads(l) for l in out.stdout.decode().splitlines() if l.startswith('{"ev":"fit"'))
-    return fit['device_bytes'] + fit['host_bytes']
+    if out.returncode != 0:
+        raise RuntimeError(f'lastbook-llm --measure failed for {spec["id"]} (exit {out.returncode})')
+    fit = next((json.loads(l) for l in out.stdout.decode('utf-8', 'replace').splitlines() if l.startswith('{"ev":"fit"')), None)
+    if not fit:
+        raise RuntimeError(f'lastbook-llm --measure produced no fit event for {spec["id"]}')
+    total = int(fit['device_bytes']) + int(fit['host_bytes'])
+    if total <= 0:
+        raise ValueError(f'non-positive measured memory ({total}) for {spec["id"]}')
+    return total
 
 
 def small_from(folder):
@@ -108,7 +154,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--packs', default=str(ROOT / 'derived' / 'release' / 'manifest-v1.json'))
     ap.add_argument('--out', default=str(ROOT / 'derived' / 'release' / 'setup' / 'manifest-v1.json'))
-    ap.add_argument('--measure', help='a copy of the model file to measure memory_bytes from')
+    ap.add_argument('--measure', help='a copy of the 26B A4B model file to measure memory_bytes from')
+    ap.add_argument('--measure-e2b', help='a copy of the E2B model file to measure memory_bytes from and mark available')
+    ap.add_argument('--measure-e4b', help='a copy of the E4B model file to measure memory_bytes from and mark available')
     ap.add_argument('--small-from', help='a release folder holding Lastbook-Small.zip and SHA256SUMS.txt')
     ap.add_argument('--split-pack', type=Path, help='split a published ZIP into cacheable objects for the bundled desktop manifest')
     ap.add_argument('--parts-dir', type=Path, help='new directory for --split-pack objects, to publish at downloads.lastbook.org')
@@ -133,9 +181,17 @@ def main():
                 pass
     if not packs:
         sys.exit(f'no packs: {a.packs} is missing or empty (publish-packs writes it); --small-from builds Small alone')
+    try:
+        measured_models = model_entries(
+            measure(a.measure, 'gemma-4-26b-a4b') if a.measure else MEASURED_MEMORY,
+            measured_e2b=measure(a.measure_e2b, 'gemma-4-e2b') if a.measure_e2b else None,
+            measured_e4b=measure(a.measure_e4b, 'gemma-4-e4b') if a.measure_e4b else None,
+        )
+    except (OSError, ValueError, RuntimeError) as e:
+        sys.exit(f'model measurement refused: {e}')
     out = {'version': 1, 'published': src.get('published') or time.strftime('%Y-%m-%d'), 'packs': packs, 'maps': list(src.get('maps') or []),
            'address_indexes': list(src.get('address_indexes') or []),
-           'models': [model_entry(measure(a.measure) if a.measure else MEASURED_MEMORY)]}
+           'models': measured_models}
     if manifest.validate(out, bundled=True) is None:
         bad = [f.get('url') for p in packs for f in p.get('files', []) if not download.url_allowed(f.get('url'))]
         sys.exit('the manifest does not pass engine/setup/manifest.validate' + (f'; addresses not allowed: {bad}' if bad else ''))
@@ -151,7 +207,7 @@ def main():
         print(f'{a.parts_dir}: {len(split["parts"])} parts for {a.split_pack.name}; publish them before shipping this manifest')
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(out, indent=1) + '\n', encoding='utf-8')
-    print(f'{a.out}: {len(out["maps"])} maps, {len(packs)} packs ({", ".join(p["id"] + ("" if p.get("available") else " later") for p in packs)}), 1 model')
+    print(f'{a.out}: {len(out["maps"])} maps, {len(packs)} packs ({", ".join(p["id"] + ("" if p.get("available") else " later") for p in packs)}), {len(out["models"])} models')
 
 
 if __name__ == '__main__':

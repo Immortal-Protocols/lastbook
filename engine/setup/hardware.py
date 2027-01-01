@@ -388,7 +388,7 @@ def estimate_ai(ram, gpus, unified, memory_bytes):
         vram = max(g['vram_bytes'] for g in gpus)
         in_ram = int(max(memory_bytes - max(vram - VRAM_KEPT, 0), 0) + RESERVE)
     fits = ram >= in_ram
-    out = {'fits': fits, 'needs_bytes': needs, 'estimate': True}
+    out = {'fits': fits, 'needs_bytes': needs, 'in_ram_bytes': in_ram, 'estimate': True}
     if fits:
         out['why'] = f'The local AI needs about {_gb(needs)} of memory, and this computer has {_gb(ram)}' + (
             '.' if unified or not gpus else ' plus its graphics memory.')
@@ -413,7 +413,10 @@ def measure_ai(llm_local, model_path, timeout=180):
         return None
     if not fit:
         return None
-    j = llm_local.judge(fit)
+    try:
+        j = llm_local.judge(fit, model_size=Path(model_path).stat().st_size)
+    except TypeError:
+        j = llm_local.judge(fit)
     return {'fits': bool(j['fits']), 'needs_bytes': int(j['needs']), 'estimate': False,
             'why': j.get('why') or f'Measured on this computer: the local AI needs about {_gb(j["needs"])} of memory, and it fits.'}
 

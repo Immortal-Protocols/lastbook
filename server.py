@@ -1947,22 +1947,28 @@ class Handler(library.Handler):
             text, summary = assistant.run_tool(name, args, sess, extra)
             images = [p['image_url']['url'] for m in extra for p in m['content'] if isinstance(p, dict) and p.get('type') == 'image_url']
             return self.send_json({'text': text, 'summary': summary, 'sources': list(sess.sources.values()), 'images': images})
-        if rpath == '/api/assistant/local':   # the optional local AI: look again for the file, turn it on or off, stop it
+        if rpath == '/api/assistant/local':   # the optional local AI: look again for the file, turn it on or off, stop it, switch tier
             if not assistant.LOCAL:
                 return self.send_json({'error': 'no local AI in this version'}, 404)
             try:
                 n = int(self.headers.get('Content-Length') or 0)
-                action = json.loads(self.rfile.read(min(max(n, 0), 2000)) or b'{}').get('action')
+                body = json.loads(self.rfile.read(min(max(n, 0), 2000)) or b'{}')
+                action = body.get('action') if isinstance(body, dict) else None
             except (ValueError, AttributeError):
-                action = None
+                body, action = {}, None
             if action == 'rescan':
                 threading.Thread(target=assistant.LOCAL.discover, daemon=True).start()
             elif action in ('on', 'off'):
                 assistant.LOCAL.set_enabled(action == 'on')
             elif action == 'stop':
                 assistant.LOCAL.stop('asked')
+            elif action == 'select':
+                try:
+                    return self.send_json(assistant.LOCAL.select_model(body.get('model')))
+                except (ValueError, FileNotFoundError) as e:
+                    return self.send_json({'error': str(e)}, 400)
             else:
-                return self.send_json({'error': 'action is rescan, on, off or stop'}, 400)
+                return self.send_json({'error': 'action is rescan, on, off, stop or select'}, 400)
             return self.send_json(assistant.LOCAL.status())
         if rpath != '/api/chat':
             return self.send_json({'error': 'not found'}, 404)

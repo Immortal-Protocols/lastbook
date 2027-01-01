@@ -36,8 +36,12 @@ MANIFEST = {
          'files': [{'name': 'Lastbook-All.zip', 'size': 262000000000, 'kind': 'zip'}]},
     ],
     'models': [
-        {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'file': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf',
-         'size': 16947541728, 'memory_bytes': 19027384256, 'available': True},
+        {'id': 'gemma-4-e2b', 'title': 'Gemma 4 E2B', 'summary': 'Compact and fast · for computers with 8 GB of memory or more.',
+         'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': 3106738272, 'memory_bytes': 4800000000, 'memory_provisional': False, 'available': True},
+        {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'summary': 'Balanced quality and speed · for computers with 12 GB of memory or more.',
+         'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': 4977171584, 'memory_bytes': 7500000000, 'memory_provisional': False, 'available': True},
+        {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'summary': 'Strongest answers · for computers with 24 GB of memory or a large graphics card.',
+         'file': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf', 'size': 16947541728, 'memory_bytes': 19027384256, 'memory_provisional': False, 'available': True},
     ],
     'maps': [   # as docs/SETUP-API.md "State maps"; sizes are made up until map-packages lists the real ones
         {'id': st, 'title': t, 'kind': 'state', 'installed_bytes': inst, 'available': ok,
@@ -58,7 +62,17 @@ def _hostile():
     return m
 
 
+def _gated():
+    m = copy.deepcopy(MANIFEST)
+    for e in m['models']:
+        if e['id'] in ('gemma-4-e2b', 'gemma-4-e4b'):
+            e['memory_provisional'] = True
+            e['available'] = False
+    return m
+
+
 HOSTILE = _hostile()
+GATED_MANIFEST = _gated()
 
 MAC = '/Users/you/Library/Application Support/Lastbook/LastbookData'
 WIN = 'C:\\Users\\you\\Documents\\LastbookData'
@@ -69,18 +83,40 @@ def hw(os_='macos', ram=32, free=412, fits=True, gpus=None, why=None):
     disks = [{'path': root, 'name': 'Macintosh HD' if os_ == 'macos' else 'Local Disk (C:)', 'free_bytes': int(free * GB), 'total_bytes': int(994 * GB)}]
     if os_ == 'windows':
         disks.append({'path': 'D:\\', 'name': 'Data (D:)', 'free_bytes': int(1800 * GB), 'total_bytes': int(2000 * GB)})
-    return {'os': os_, 'arch': 'arm64' if os_ == 'macos' else 'x64', 'ram_bytes': ram * GiB, 'unified_memory': os_ == 'macos',
-            'gpus': gpus or [], 'disks': disks,
-            'ai': {'fits': fits, 'needs_bytes': 19027384256 + int(2.5 * GiB), 'estimate': True,
-                   'why': why or ('This computer has enough memory for the local AI.' if fits else
-                                  f'The local AI needs about 20 GB of memory, and this computer has {ram} GB.')}}
+    unified = os_ == 'macos'
+    vram = max([g['vram_bytes'] for g in (gpus or [])], default=0)
+    ai_models = {}
+    for m in MANIFEST['models']:
+        need = m['memory_bytes'] + int(2.5 * GiB)
+        in_ram = need if (unified or not vram) else max(m['memory_bytes'] - max(vram - GiB, 0), 0) + int(2.5 * GiB)
+        ok = (ram * GiB >= in_ram) if fits is not False or ram >= 8 else False
+        if fits is False and ram < 6:
+            ok = False
+        ai_models[m['id']] = {
+            'fits': ok, 'needs_bytes': need, 'in_ram_bytes': in_ram, 'estimate': True,
+            'provisional': bool(m.get('memory_provisional')),
+            'why': why or ('This computer has enough memory for this model.' if ok else
+                           f'This model needs about {need / GiB:.1f} GB of memory, and this computer has {ram} GB.')
+        }
+    best = next((m for m in reversed(MANIFEST['models']) if ai_models[m['id']]['fits']), None)
+    top_ai = {**(ai_models[best['id']] if best else ai_models[MANIFEST['models'][0]['id']]), 'model': best['id'] if best else None}
+    if fits is False and ram < 6:
+        top_ai['fits'] = False
+    return {'os': os_, 'arch': 'arm64' if os_ == 'macos' else 'x64', 'ram_bytes': ram * GiB, 'unified_memory': unified,
+            'gpus': gpus or [], 'disks': disks, 'ai': top_ai, 'ai_models': ai_models}
 
 
 SCENARIOS = {
-    'mac': dict(hardware=hw(), recommend={'pack': 'medium', 'ai': True, 'why': 'There is plenty of room and memory, so Medium with the local AI fits well.'}),
-    'mac-small': dict(hardware=hw(ram=16, free=120, fits=False), recommend={'pack': 'medium', 'ai': False, 'why': 'Medium fits on this disk; the local AI needs more memory than this Mac has.'}),
+    'mac': dict(hardware=hw(), recommend={'pack': 'medium', 'ai': True, 'model': 'gemma-4-26b-a4b', 'why': 'There is plenty of room and memory, so Medium with the local AI fits well.'}),
+    'mac-small': dict(hardware=hw(ram=4, free=120, fits=False), recommend={'pack': 'medium', 'ai': False, 'model': None, 'why': 'Medium fits on this disk; the local AI needs more memory than this Mac has.'}),
+    'win-16gb': dict(hardware=hw('windows', ram=16, free=180, gpus=[{'name': 'Intel Iris Xe Graphics', 'vram_bytes': 0}]),
+                     recommend={'pack': 'small', 'ai': True, 'model': 'gemma-4-e4b', 'why': 'Small is selected to get started. You can choose a larger library.'}),
+    'win-16gb-gated': dict(manifest='gated',
+                           hardware=hw('windows', ram=16, free=180, gpus=[{'name': 'Intel Iris Xe Graphics', 'vram_bytes': 0}]),
+                           recommend={'pack': 'small', 'ai': False, 'model': None,
+                                      'why': 'Small is selected to get started. The verified 26B local AI needs about 22 GB of memory, and this computer has 16 GB.'}),
     'win': dict(hardware=hw('windows', ram=32, free=300, gpus=[{'name': 'NVIDIA GeForce RTX 4070', 'vram_bytes': 12 * GiB}]),
-                recommend={'pack': 'medium', 'ai': True, 'why': 'The graphics card and memory are enough for the local AI, and Medium fits on this disk.'}),
+                recommend={'pack': 'medium', 'ai': True, 'model': 'gemma-4-26b-a4b', 'why': 'The graphics card and memory are enough for the local AI, and Medium fits on this disk.'}),
     'found': dict(hardware=hw(), recommend={'pack': 'small', 'ai': True, 'why': 'You already downloaded Small, so it can be used straight away.'},
                   found=[{'path': '/Users/you/Downloads/Lastbook-Small.zip', 'kind': 'pack', 'id': 'small', 'name': 'Lastbook-Small.zip', 'size': 8236931672, 'size_ok': True},
                          {'path': '/Users/you/Downloads/gemma-4-26B-A4B-it-UD-Q4_K_M.gguf', 'kind': 'model', 'id': 'gemma-4-26b-a4b', 'name': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf', 'size': 16947541728, 'size_ok': True}]),
@@ -100,8 +136,11 @@ SCENARIOS = {
     'manage': dict(mode='manage', hardware=hw(), current={'folder': MAC, 'pack': 'small', 'model': None, 'map': 'base'},
                    recommend={'pack': 'medium', 'ai': True, 'why': 'There is room for Medium and memory for the local AI.'}),
     'manage-ai': dict(mode='manage', hardware=hw('windows', ram=32, free=300, gpus=[{'name': 'NVIDIA GeForce RTX 4070', 'vram_bytes': 12 * GiB}]),
-                      current={'folder': WIN, 'pack': 'medium', 'model': 'gemma-4-26b-a4b', 'map': 'CA'},
-                      recommend={'pack': 'medium', 'ai': True, 'why': 'You have Medium and the local AI.'}),
+                      current={'folder': WIN, 'pack': 'medium', 'model': 'gemma-4-26b-a4b', 'models': ['gemma-4-26b-a4b'], 'map': 'CA'},
+                      recommend={'pack': 'medium', 'ai': True, 'model': 'gemma-4-26b-a4b', 'why': 'You have Medium and the local AI.'}),
+    'manage-multi-ai': dict(mode='manage', hardware=hw('windows', ram=16, free=180, gpus=[{'name': 'Intel Iris Xe Graphics', 'vram_bytes': 0}]),
+                            current={'folder': WIN, 'pack': 'small', 'model': 'gemma-4-e4b', 'models': ['gemma-4-e2b', 'gemma-4-e4b'], 'map': 'CA'},
+                            recommend={'pack': 'small', 'ai': True, 'model': 'gemma-4-e4b', 'why': 'You have Small and Gemma 4 E4B.'}),
     # every string the engine or a fetched manifest hands the page carries markup; nothing may come out live (security audit C)
     'hostile': dict(hardware={**hw(gpus=[{'name': X, 'vram_bytes': 8 * GiB}], why=X), 'unified_memory': False},
                     recommend={'pack': 'small', 'ai': True, 'why': X}, manifest='hostile',
@@ -129,7 +168,7 @@ class Stub:
         self.name = name
         s = copy.deepcopy(SCENARIOS[name])   # each reset starts clean
         self.s = s
-        self.M = HOSTILE if s.get('manifest') == 'hostile' else MANIFEST
+        self.M = HOSTILE if s.get('manifest') == 'hostile' else GATED_MANIFEST if s.get('manifest') == 'gated' else MANIFEST
         self.current = s.get('current')
         self.job = None
         self.fault = s.get('fault')
@@ -148,11 +187,16 @@ class Stub:
 
     def state(self):
         self.tick()
-        return {'mode': self.s.get('mode', 'first-run'), 'hardware': self.s['hardware'], 'manifest': self.M,
+        hw_data = copy.deepcopy(self.s['hardware'])
+        for m in self.M.get('models', []):
+            mid = m.get('id')
+            if isinstance(mid, str) and mid in (hw_data.get('ai_models') or {}):
+                hw_data['ai_models'][mid]['provisional'] = bool(m.get('memory_provisional'))
+        return {'mode': self.s.get('mode', 'first-run'), 'hardware': hw_data, 'manifest': self.M,
                 'current': self.current, 'found': self.found, 'recommend': {**self.s['recommend'], 'folder': self.folder.rsplit('\\' if '\\' in self.folder else '/', 1)[0]},
                 'job': self.public()}
 
-    def _make(self, pack, ai, use=None, map_=None):
+    def _make(self, pack, ai, use=None, map_=None, model_id=None):
         items = []
         cur = self.current or {}
         if pack and pack != cur.get('pack'):
@@ -163,8 +207,9 @@ class Stub:
             m = next(m for m in self.M['maps'] if m['id'] == map_)
             items.append({'id': map_, 'kind': 'map', 'title': m['title'], 'state': 'waiting', 'bytes_done': 0,
                           'bytes_total': sum(f['size'] for f in m['files']), 'rate_bps': 0, 'eta_s': None, 'error': None})
-        if ai and not cur.get('model'):
-            m = self.M['models'][0]
+        inst = cur.get('models') or ([cur['model']] if cur.get('model') else [])
+        m = next((x for x in self.M['models'] if x['id'] == model_id), None) if model_id else self.M['models'][-1]
+        if ai and m and m['id'] not in inst:
             items.append({'id': m['id'], 'kind': 'model', 'title': m['title'], 'state': 'waiting', 'bytes_done': 0,
                           'bytes_total': m['size'], 'rate_bps': 0, 'eta_s': None, 'error': None})
         for it in items:    # as the engine: a file of the right size already here is used, and checked from its first byte
@@ -182,7 +227,7 @@ class Stub:
                 it['state'] = st
         self.job['state'] = st
 
-    def need(self, pack, ai, map_=None):
+    def need(self, pack, ai, map_=None, model_id=None):
         cur = self.current or {}
         n = 2 * GB
         if map_ and map_ != cur.get('map'):
@@ -191,33 +236,36 @@ class Stub:
         if pack and pack != cur.get('pack'):
             p = next(p for p in self.M['packs'] if p['id'] == pack)
             n += sum(f['size'] for f in p['files']) + p['installed_bytes']
-        if ai and not cur.get('model'):
-            n += self.M['models'][0]['size']
+        inst = cur.get('models') or ([cur['model']] if cur.get('model') else [])
+        m = next((x for x in self.M['models'] if x['id'] == model_id), None) if model_id else self.M['models'][-1]
+        if ai and m and m['id'] not in inst:
+            n += m['size']
         return n
 
     def free(self):
         return self.s['hardware']['disks'][0]['free_bytes'] if not self.folder.startswith('D:') else self.s['hardware']['disks'][1]['free_bytes']
 
     def start(self, body):
-        pack, ai = body.get('pack'), bool(body.get('ai'))
+        pack, ai, mid = body.get('pack'), bool(body.get('ai')), body.get('model')
         if body.get('folder'):
             self.folder = body['folder']
-        need = self.need(pack, ai, body.get('map'))
+        need = self.need(pack, ai, body.get('map'), mid)
         if body.get('repair'):
             self._make(None, False)
             p = next(p for p in self.M['packs'] if p['id'] == self.current['pack'])
             # as the engine answers: the job says it is a repair, and every item is still waiting
             self.job['items'] = [{'id': p['id'], 'kind': 'pack', 'title': p['title'], 'state': 'waiting', 'bytes_done': 0, 'source': 'download',
                                   'bytes_total': p['installed_bytes'], 'rate_bps': 0, 'eta_s': None, 'error': None}]
-            if self.current.get('model'):    # the installed AI file is found on this computer and checked after the library
-                m = self.M['models'][0]
+            inst = self.current.get('models') or ([self.current['model']] if self.current.get('model') else [])
+            for m_id in inst:
+                m = next((x for x in self.M['models'] if x['id'] == m_id), self.M['models'][-1])
                 self.job['items'].append({'id': m['id'], 'kind': 'model', 'title': m['title'], 'state': 'waiting', 'bytes_done': 0,
                                           'source': 'found', 'bytes_total': m['size'], 'rate_bps': 0, 'eta_s': None, 'error': None})
             self.job['repair'] = True
             return self.public()
         if need > self.free():
             return {'error': 'There is not enough room on this disk.', 'code': 'no_space', 'need_bytes': need, 'free_bytes': self.free()}
-        self._make(pack, ai, map_=body.get('map'))
+        self._make(pack, ai, map_=body.get('map'), model_id=mid)
         if not self.job['items']:
             return {'error': 'Nothing to add: this is what you have.', 'code': 'nothing'}
         return self.public()
@@ -422,10 +470,22 @@ class H(BaseHTTPRequestHandler):
             STUB.notify = body.get('notify') is True
             print('stub: notify =', STUB.notify, flush=True)     # what a reviewer can watch: only a click on the box writes it
             return self.send(200, {'supported': True, 'notify': STUB.notify, 'available': None, 'checking': False})
+        if a == 'select-ai':
+            mid = body.get('model')
+            if STUB.current and mid:
+                STUB.current['model'] = mid
+            return self.send(200, {'ok': True, 'model': mid})
         if a == 'remove-ai':
+            mid = body.get('model') or (STUB.current or {}).get('model')
+            m = next((x for x in STUB.M['models'] if x['id'] == mid), STUB.M['models'][-1])
             if STUB.current:
-                STUB.current['model'] = None
-            return self.send(200, {'ok': True, 'freed_bytes': STUB.M['models'][0]['size']})
+                prev = STUB.current.get('model')
+                inst = [x for x in (STUB.current.get('models') or ([prev] if prev else [])) if x != m['id']]
+                STUB.current['models'] = inst
+                fits = (STUB.s.get('hardware') or {}).get('ai_models') or {}
+                fitting = [x for x in inst if fits.get(x, {}).get('fits', True)]
+                STUB.current['model'] = prev if (prev and prev in fitting) else (fitting[-1] if fitting else None)
+            return self.send(200, {'ok': True, 'freed_bytes': m['size'], 'removed': m['id']})
         if a == 'delete-old':
             if STUB.current:
                 STUB.current['old'] = [o for o in STUB.current.get('old', []) if o != body.get('path')]
@@ -441,6 +501,10 @@ class H(BaseHTTPRequestHandler):
                         if not any(i['kind'] == 'map' for i in STUB.job['items']):
                             cur['map'] = next(p for p in STUB.M['packs'] if p['id'] == it['id']).get('map') or 'base'
                     if it['kind'] == 'model':
+                        inst = list(cur.get('models') or ([cur['model']] if cur.get('model') else []))
+                        if it['id'] not in inst:
+                            inst.append(it['id'])
+                        cur['models'] = inst
                         cur['model'] = it['id']
                     if it['kind'] == 'map':
                         cur['map'] = it['id']

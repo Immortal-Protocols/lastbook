@@ -246,6 +246,10 @@ only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
 
+For the [Croatia places and help-points pilot](PILOT-HR-PLACES.md), `tools/build_pilot_hr.py` clips a dated
+extract to all 21 county-level polygons. It builds one local preview with Croatian and Italian name search.
+The preview contains no street map or address index and is outside the Setup catalog.
+
 ## Checking a map change
 
 - A change to a layer in `web/map.js` is a change you can see: include screenshots in light and dark mode.

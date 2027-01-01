@@ -128,6 +128,22 @@ class Videos(ux_harness.LibraryTest):
         expect(page.locator('#cues .cue span')).to_have_text(want)
         expect(page.locator('#cues .cue mark').first).to_have_text('Caption 12')
 
+    def test_transcript_search_marks_words_with_an_apostrophe_or_ampersand(self):
+        # The marks were added to the escaped text: "don't" found its caption but marked nothing, and "amp" or "&"
+        # cut into &amp;, so the caption read "Salt &amp; pepper".
+        page = self.watching()
+        data = page.evaluate('() => fetch("/api/transcript/video-1").then(r => r.json())')
+        data['cues'][:2] = [dict(data['cues'][0], text="Don't touch it"), dict(data['cues'][1], text='Salt & pepper at camp')]
+        page.route('**/api/transcript/video-1', lambda route: route.fulfill(json=data))
+        page.reload()
+        page.wait_for_selector('#cues .cue')
+        for q, text, marks in (("don't", "Don't touch it", ["Don't"]), ('amp', 'Salt & pepper at camp', ['amp']),
+                               ('&', 'Salt & pepper at camp', ['&'])):
+            with self.subTest(q=q):
+                page.fill('#cueQ', q)
+                expect(page.locator('#cues .cue span')).to_have_text([text])
+                expect(page.locator('#cues .cue mark')).to_have_text(marks)
+
     def test_show_more_videos_keeps_the_keyboard_in_the_list(self):
         page = self.open('#/videos/all', wait='#vmb')
         expect(page.locator('#vg .vcard')).to_have_count(48)

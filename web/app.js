@@ -559,6 +559,9 @@ async function topicPage(id, open, y) {
   setTitle(t.title);
   remember({ key: 't:' + id, title: t.title, href: '#/t/' + id, sub: t.mode === 'learn' ? 'Learning route' : 'Guide' });
   const learn = t.mode === 'learn';
+  const kindFor = choice => id === 'hurt' ? (choice === 'poison' ? 'poison' : 'ambulance')
+    : id === 'disaster' ? (['wildfire', 'home-fire', 'highrise-fire'].includes(choice) ? 'fire' : 'general') : null;
+  let emergencyKind = kindFor(open), emergencyTables = null;
   const progress = store.get('progress', {});
   const sits = (t.choices || []).map(c => c.goto
     ? `<div class="sit"><a href="#/t/${esc(c.goto)}"><span class="dot"></span><span class="tx"><b>${esc(c.label)}</b>${c.hint ? `<span>${esc(c.hint)}</span>` : ''}</span><span class="chev">${ico('right')}</span></a></div>`
@@ -580,6 +583,7 @@ async function topicPage(id, open, y) {
       <div class="row1"><span class="ico">${ico(t.id)}</span><h1>${esc(t.title)}</h1></div><p class="lead">${esc(t.intro || '')}</p>
       <div class="vactions" style="margin-bottom:0">${askLink('topic:' + id, 'Ask a question about this')}</div></div></div>
     <div class="gcols" ${tcStyle(id)}><div>
+      ${emergencyKind ? '<section class="panel" id="emergency-directory" aria-label="Emergency numbers"><p class="muted small">Loading emergency numbers…</p></section>' : ''}
       ${(t.choices || []).length ? `<p class="ask" id="askh">${learn ? 'Where do you want to start?' : 'What’s happening?'}</p><div class="situations" aria-labelledby="askh">${sits}</div>` : ''}
       <div class="gnarrow">${limits}${disagree}</div>
       ${route}
@@ -589,6 +593,16 @@ async function topicPage(id, open, y) {
       ${(t.gaps?.missing || []).length ? `<details class="more"><summary>${ico('warn')}<span>Not in this library</span></summary><div class="body"><p class="muted small" style="margin-top:0">Looked for but not found when this guide was put together (October 2026):</p><ul>${t.gaps.missing.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div></details>` : ''}
       ${related.length ? `<h2>Related guides</h2><div class="related">${related.map(r => `<a class="chip" href="#/t/${r.id}" ${tcStyle(r.id)}><span style="color:var(--tc)">${ico(r.id)}</span>${esc(SHORT[r.id] || r.title)}</a>`).join('')}</div>` : ''}
     </div><aside class="gside" aria-label="Safety"></aside></div>`;
+  // The directory is supplementary: a missing table must never prevent the guide from opening.
+  const emergency = $('#emergency-directory', main);
+  if (emergency) {
+    api('/api/emergency-numbers').then(tables => {
+      emergencyTables = tables;
+      if (emergency.isConnected) Emergency.mount(emergency, tables, emergencyKind, store);
+    }).catch(() => {
+      if (emergency.isConnected) emergency.textContent = 'Emergency numbers are unavailable in this copy.';
+    });
+  }
   // On wide screens the safety box sits beside the choices so it stays visible.
   const side = $('.gside', main), nar = $('.gnarrow', main);
   const placeSide = () => { if (!side || !nar) return; if (innerWidth >= 1050) { if (!side.firstChild) side.append(...nar.childNodes) } else if (side.firstChild) nar.append(...side.childNodes) };
@@ -598,6 +612,8 @@ async function topicPage(id, open, y) {
     $$('.sit.open', main).forEach(x => { x.classList.remove('open'); $('button', x).setAttribute('aria-expanded', 'false') });
     if (on) { c.classList.add('open'); b.setAttribute('aria-expanded', 'true') }
     history.replaceState(null, '', '#/t/' + id + (on ? '/' + b.dataset.choice : ''));
+    emergencyKind = kindFor(on ? b.dataset.choice : null);
+    if (emergency && emergencyTables) Emergency.mount(emergency, emergencyTables, emergencyKind, store);
     if (on) setTimeout(() => c.scrollIntoView({ block: 'start', behavior: 'smooth' }), 30);
   }));
   $$('[data-prog]', main).forEach(cb => cb.addEventListener('change', () => {

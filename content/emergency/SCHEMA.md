@@ -4,8 +4,9 @@ One file per country, named with the country's ISO 3166-1 alpha-2 code in capita
 the guides: offline, no network. A wrong number in an emergency is worse than none, so every number carries where it
 came from and when someone last checked it, and `app/tests/test_emergency_numbers.py` fails when one does not.
 
-This folder holds the data and its format only. Nothing in the app reads it yet: choosing the country, the picker and
-what to show when the country is unknown are still being discussed in the issue.
+This folder holds the data and its format. The urgent-guide directory prototype reads it locally. The person
+chooses a country explicitly; map-based guesses, Chat integration and unknown-country fallback are still
+being discussed in the issue (#261).
 
 ```json
 {
@@ -88,8 +89,12 @@ does the same `number` listed twice in one file.
 
 A service whose `source` could not be reached is not added. A number nobody can source stays out of the table.
 
-## Showing it (not part of this change)
+## Showing it (design discussion)
 
 The agreed idea: an urgent guide or answer shows two numbers, the one for this emergency plus the most reliable
 fallback, with "See all numbers" for the rest; a calm question ("what's the police number in Chile?") shows the full
 list. That is why `services` is ordered and why `verified` exists.
+
+The guide-only prototype shows official, explicitly nationwide call options of the relevant kind and the
+country general number, when present. All other entries stay in the expandable directory with their
+coverage notes, sources and dates. With no explicit country choice, it displays no assumed numbers.

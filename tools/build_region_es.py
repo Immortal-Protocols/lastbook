@@ -173,8 +173,8 @@ def finish_databases(geo, metadata, features):
         # Tiles require both the base schema and the national layer used for regional features.
         empty.executescript(build_map.MAP_SCHEMA)
         empty.executemany('INSERT INTO meta VALUES (?,?)', metadata.items())
-    (geo / 'national-status.json').write_text(json.dumps({'state': 'complete', 'stage': 'ready', 'features': features}))
-    (geo / 'socal-cells.json').write_text('[]')
+    (geo / 'national-status.json').write_text(json.dumps({'state': 'complete', 'stage': 'ready', 'features': features}), encoding='utf-8')
+    (geo / 'socal-cells.json').write_text('[]', encoding='utf-8')
 
 
 def build_region(work, code, title, region_path, bounds, expected):
@@ -209,17 +209,17 @@ def build_nationwide(work):
     return pack_map(work, code, 'All of Spain', bounds, '17 autonomous communities, Ceuta and Melilla · ' + CONTENTS)
 
 
-def pack_map(work, code, title, bounds, includes):
+def pack_map(work, code, title, bounds, includes, *, country='ES', credit=CREDIT, data_as_of=DATE):
     data = work / code
     files = {p.relative_to(data).as_posix(): p.stat().st_size for p in sorted((data / GEO).iterdir())}
-    info = {'name': code, 'title': title, 'country': 'ES', 'bounds': bounds, 'credit': CREDIT, 'data_as_of': DATE,
+    info = {'name': code, 'title': title, 'country': country, 'bounds': bounds, 'credit': credit, 'data_as_of': data_as_of,
             'files': files, 'bytes': sum(files.values())}
     receipt = data / 'map-set.json'
     receipt.write_text(json.dumps(info, ensure_ascii=False) + '\n', encoding='utf-8')
     install.check_map(data)
     total = info['bytes'] + receipt.stat().st_size
     archive = work / f'Lastbook-Map-{code}.zip'
-    timestamp = date.fromisoformat(DATE).timetuple()[:6]
+    timestamp = date.fromisoformat(data_as_of).timetuple()[:6]
     with zipfile.ZipFile(archive, 'w') as z:
         for rel in (*files, 'map-set.json'):
             item = zipfile.ZipInfo(rel, timestamp)

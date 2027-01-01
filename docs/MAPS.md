@@ -147,6 +147,9 @@ as one map.
 [REGIONS-AB.md](REGIONS-AB.md) does the same for the Canadian province of Alberta.
 [RECEIPT-AB-ADDRESSES.md](RECEIPT-AB-ADDRESSES.md) records a small Alberta address sample from Overture and keeps the three Canadian source records separate.
 [REGIONS-DK.md](REGIONS-DK.md) does the same for Denmark's 5 regions.
+[MAP-DK.md](MAP-DK.md) builds one nationwide Denmark map with `tools/build_region_dk.py`. It includes
+OpenStreetMap detail and Danish street and postcode search from Danmarks Adresseregister via OpenAddresses.
+
 [REGIONS-AT.md](REGIONS-AT.md) does the same for Austria's nine states.
 [REGIONS-NL.md](REGIONS-NL.md) does the same for the Netherlands' 12 provinces, with figures from a trial build of all
 twelve.

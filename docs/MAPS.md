@@ -246,6 +246,10 @@ only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
 
+For [Czechia's local pilot](PILOT-CZ-PLACES.md), `tools/build_pilot_cz.py` clips both sets of points
+to the boundaries of all 14 regions, checks Czech and ASCII searches and measures the national databases.
+It builds no street map or Setup download.
+
 ## Checking a map change
 
 - A change to a layer in `web/map.js` is a change you can see: include screenshots in light and dark mode.

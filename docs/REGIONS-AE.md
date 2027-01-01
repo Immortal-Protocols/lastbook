@@ -201,8 +201,8 @@ people copy for each other is for the maintainers; REGIONS.md turned down HydroR
   of five: "30032 95320". The app's own description calls it the official geographic addressing system of Dubai,
   Ajman, Umm Al Quwain, Fujairah and Ras Al Khaimah, and a trade press report says five digits are an easting and
   five a northing (both search only). Dubai Municipality offers Makani as an online service, which does not fit an
-  offline build, and Dubai Pulse (now Data Dubai) listed a building entrances file dated 23 April 2024 that was
-  not opened.
+  offline build. The November review found a listing dated 23 April 2024. The [Dubai pilot](#dubai-pilot)
+  records a newer Entrances listing. Neither check established whether the file contains Makani numbers.
 - **Onwani (Abu Dhabi).** Building number, street name and city: "26, Al Seray Street, Khalifa City, Abu Dhabi".
   News reports give about 200,000 numbered buildings, 19,000 named streets and 240 districts, and say each location
   also has a postal code (search only). No open file of these addresses was found.
@@ -259,10 +259,10 @@ Each of these needs the maintainers' decision before any code changes. The first
 - Read in this repository: `STATE_CODES`, `normalize()`, `is_address_query()` and `_parts()` in
   `engine/address_search.py`, `NAMES` in `packaging/state_maps.py`, the country filter in
   `tools/build_addresses.py`, and the layer list in `web/map.js`.
-- Seen only in search results: everything about Makani and Onwani, the federal licence, the dam figures, the NYU
+- Seen only in search results on 17 November 2026: Makani and Onwani, the federal licence, the dam figures, the NYU
   copies of ministry layers, the health facility datasets, Dubai Pulse's dataset lists, COD-AB for the UAE, and
   Geofabrik's GCC States extract.
-- Not checked: HDX and COD-AB itself; the boxes against COD-AB; ISO's own site; any OpenStreetMap count for the UAE
+- Not checked on 17 November 2026: HDX and COD-AB itself; the boxes against COD-AB; ISO's own site; any OpenStreetMap count for the UAE
   (taginfo and Overpass refused); Microsoft's file index and Overture's coverage for the UAE; whether every Copernicus
   tile for the UAE is public; the contents of any Dubai Pulse file; Sharjah's addressing; Abu Dhabi's open data
   platform and its licence; the positions and status of the islands and enclaves, which are from general knowledge;
@@ -271,8 +271,7 @@ Each of these needs the maintainers' decision before any code changes. The first
 ### Dubai portal check, 21 December 2026
 
 The [archived Dubai Pulse list](https://web.archive.org/web/20251215092223/https://www.dubaipulse.gov.ae/organisation/dubai-municipality/service/dm-location)
-gives the old dataset keys. The English pages on Data Dubai returned these titles. This check covers the
-catalogue pages only. The contents of the three data files remain unverified.
+gives the old dataset keys. The 21 December check covered the English catalogue pages only. The file checks follow below.
 
 | Dubai Pulse key | Data Dubai page title |
 | --- | --- |
@@ -284,3 +283,25 @@ The [Dubai Pulse licence archived on 7 July 2022](https://web.archive.org/web/20
 and the [Data Dubai licence](https://data.dubai/documents/20117/0/Open+Data+License+-+English+%284%29.pdf/b4116590-0abb-ee75-5d74-ca33eca79b64)
 were identical byte for byte. Both PDFs were 92,998 bytes and had the same SHA-256 digest
 `f380f9fe755c9f298bba40f94bf2638abd06de851dc813a0c35ad8a9adacbadc`.
+
+### Dubai pilot
+
+The [26 December 2026 check](https://github.com/Immortal-Protocols/lastbook/issues/31#issuecomment-8087937990)
+recorded these KML file dates on Data Dubai.
+
+| Dataset | File date | What was checked |
+| --- | --- | --- |
+| Communities | 19 November 2026 | Opened. 224 polygons with community numbers and names in Arabic and English. |
+| Sectors | 19 November 2026 | Opened. Nine numbered sectors without names. |
+| Entrances | 25 August 2026 | Download listed. The file was not opened. |
+
+On 29 December 2026, the Communities and Sectors pages asked users to request geospatial maps through
+[GeoDubai](https://geodubai.dm.gov.ae/en/Pages/default.aspx) before integrating the data into an application.
+Describe the intended use in the request. The data owner must approve it. The Entrances page did not show
+the same condition. Keep all three datasets out of distributed packs until Dubai Municipality confirms in
+writing that the proposed offline use and redistribution are permitted.
+
+Start with Al Souq Al Kabeer (community 312). Its approximate extent was 55.2843–55.3014° E and
+25.2583–25.2660° N. Use only OpenStreetMap for the first test. With the network off, look up a street and
+a numbered address in Arabic and English. Record each query, the expected match and the result. Flag missing
+names or address points separately from search failures.

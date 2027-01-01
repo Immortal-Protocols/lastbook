@@ -58,6 +58,24 @@ def normalize_de(text):
     return ' '.join(word[:-len('strasse')] + 'str' if word.endswith('strasse') else word for word in words)
 
 
+def fold(text):
+    """Drop accents: 'Ffordd y Cŵn' -> 'Ffordd y Cwn'. normalize() turns an accented letter into a space, which is what the
+    US indexes were built with, so a caller tries the text as typed first and this folded form second."""
+    return ''.join(c for c in unicodedata.normalize('NFKD', text) if not unicodedata.combining(c)).replace('ß', 'ss')
+
+
+def uk_postcode(words):
+    """A UK postcode ('SW1A 2AA', 'sw1a2aa') at the end of lowercase words: (canonical 'SW1A 2AA', words it used), else None.
+    Only a full postcode counts, so a US street such as 'Highway I5' is never read as one. tools/build_addresses_osm.py
+    imports this and fold() to write a region's index; nothing in the US search path calls either."""
+    outward, inward = r'[a-z]{1,2}\d[a-z\d]?', r'\d[a-z]{2}'
+    if words and len(words[-1]) in (5, 6, 7) and re.fullmatch(outward + inward, words[-1]):
+        return f'{words[-1][:-3]} {words[-1][-3:]}'.upper(), 1
+    if len(words) >= 2 and re.fullmatch(outward, words[-2]) and re.fullmatch(inward, words[-1]):
+        return f'{words[-2]} {words[-1]}'.upper(), 2
+    return None
+
+
 def is_address_query(query):
     """A standalone ZIP remains a place query. A number followed by words is an address."""
     return bool(re.match(r'^\s*\d[\w-]*\s+\S', query))

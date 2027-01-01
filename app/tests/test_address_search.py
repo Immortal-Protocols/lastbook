@@ -47,7 +47,11 @@ class AddressSearchTests(unittest.TestCase):
             ('123', 'Main Street', 'North Hollywood', 'CA', '91601', 34.16, -118.37),
             ('123', 'North Main Street', 'North Hollywood', 'CA', '91601', 34.17, -118.38),
         ])
-        self.write_state('MN', [('10', 'Oak Avenue', 'Saint Paul', 'MN', '55101', 44.95, -93.09)])
+        self.write_state('MN', [
+            ('10', 'Oak Avenue', 'Saint Paul', 'MN', '55101', 44.95, -93.09),
+            ('72', 'East Avenue', 'St. Paul', 'MN', '55101', 44.96, -93.10),
+            ('72', 'Maple Avenue', 'St. Paul', 'MN', '55101', 44.97, -93.11),
+        ])
         self.write_state('MO', [('10', 'Oak Avenue', 'St. Louis', 'MO', '63101', 38.63, -90.20)])
 
     def tearDown(self):
@@ -124,6 +128,60 @@ class AddressSearchTests(unittest.TestCase):
         for query in ('100 Main St IN', '100 Main St NE', '100 Main St Indiana', '100 Main St IN 90301', '23001 Maple Ave Kansas'):
             with self.subTest(query=query):
                 self.assertEqual(find_addresses(query, self.geo), [])
+
+    def test_complete_street_names_made_of_directions_and_street_types(self):
+        self.write_state('DE', [
+            ('42', 'East Avenue', 'Newark', 'DE', '19711', 39.68, -75.75),
+            ('42', 'Court Drive', 'Newark', 'DE', '19711', 39.69, -75.76),
+            ('42', 'East Avenue Extension', 'Newark', 'DE', '19711', 39.70, -75.77),
+            ('42', 'E Street', 'Newark', 'DE', '19711', 39.71, -75.78),
+            ('42', 'Avenue E', 'Newark', 'DE', '19711', 39.72, -75.79),
+            ('53', 'South Avenue', None, 'DE', '19711', 39.73, -75.80),
+            ('53', 'South Avenue', 'Newark', 'DE', '19711', 39.74, -75.81),
+        ])
+        for name in ('East Avenue', 'Court Drive', 'Avenue E'):
+            with self.subTest(name=name):
+                exact = '42 ' + name
+                self.assertEqual([r['name'] for r in find_addresses(exact, self.geo)], [exact])
+                for query in ('43 ' + name, exact + ' RI', exact + ' DE 99999', exact + ' Elsewhere DE'):
+                    with self.subTest(query=query):
+                        self.assertEqual(find_addresses(query, self.geo), [])
+        self.assertEqual(len(find_addresses('53 South Ave DE', self.geo)), 2)
+        for query, name in [('42 East Ave., Newark, DE 19711', 'East Avenue'),
+                            ('42 Court Dr Newa Delaware', 'Court Drive'), ('42 E St DE', 'E Street'),
+                            ('42 Avenue E, DE', 'Avenue E')]:
+            with self.subTest(query=query):
+                self.assertEqual([r['name'] for r in find_addresses(query, self.geo)], ['42 ' + name])
+        for query in ('42 East', '42 East St DE', '42 East Ave North DE', '42 East Ave DE 99999',
+                      '42 Court Dr RI', '43 Court Dr DE', '42 West Ave DE', '42 East Avenue Elsewhere DE',
+                      '42 Avenue East DE'):
+            with self.subTest(query=query):
+                self.assertEqual(find_addresses(query, self.geo), [])
+
+    def test_short_city_after_a_complete_street_name(self):
+        for street in ('East', 'Maple'):
+            for city in ('Saint', 'Saint Paul', 'St.', 'St Paul'):
+                query = f'72 {street} Ave {city} MN'
+                with self.subTest(query=query):
+                    rows = find_addresses(query, self.geo)
+                    self.assertEqual([(r['name'], r['detail']) for r in rows],
+                                     [(f'72 {street} Avenue', 'St. Paul, MN, 55101')])
+
+    def test_city_abbreviation_must_be_a_word_after_a_literal_street(self):
+        self.write_state('DE', [
+            ('42', 'Court Drive', 'Stamford', 'DE', '19711', 39.68, -75.75),
+            ('42', 'Court Drive', 'Newark', 'DE', '19711', 39.69, -75.76),
+            ('42', 'Court Drive', 'N. Hills', 'DE', '19711', 39.70, -75.77),
+            ('42', 'Court Drive', 'Mt. Pleasant', 'DE', '19711', 39.71, -75.78),
+            ('42', 'Court Drive', 'Fort N. Hills', 'DE', '19711', 39.72, -75.79),
+            ('42', 'Court Drive', 'Fort Newark', 'DE', '19711', 39.73, -75.80),
+        ])
+        for prefix, city in [('North', 'N. Hills'), ('Mount', 'Mt. Pleasant'), ('Stam', 'Stamford'),
+                             ('Fort North', 'Fort N. Hills')]:
+            with self.subTest(prefix=prefix):
+                rows = find_addresses(f'42 Court Dr {prefix} DE', self.geo)
+                self.assertEqual([r['detail'] for r in rows], [city + ', DE, 19711'])
+        self.assertEqual(find_addresses('42 Court Dr Saint DE', self.geo), [])
 
     def test_ordinal_street(self):
         result = find_addresses('21 ninth st Example CA', self.geo)

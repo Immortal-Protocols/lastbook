@@ -326,6 +326,25 @@ def _find_us(query, geo_directory, limit, near):
     return []
 
 
+def _literal_streets(plain, ending):
+    """For names like East Avenue keep the first word literal. E Street may be a different street."""
+    endings = [plain[1]]
+    # Avenue E and Avenue East must stay distinct. Saint also normalizes to the street suffix st.
+    if ending not in ('n', 'e', 's', 'w', 'mt') and plain[1] != 'saint':
+        endings = [ending] + [word for word, short in WORDS.items() if short == ending and word != 'saint']
+    return [plain[0] + ' ' + word for word in endings]
+
+
+def _city_with_abbreviation(stored, words, full):
+    """Saint can prefix Saintville or stand for St. in St. Paul, but must not prefix Stamford."""
+    parts = re.sub(r'[^a-z0-9 ]+', ' ', stored.lower()).split()
+    if len(parts) < len(words):
+        return False
+    last = parts[len(words) - 1]
+    return (last == words[-1] or last.startswith(full)) and all(
+        WORDS.get(part, part) == word for part, word in zip(parts, words[:-1]))
+
+
 def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, near):
     if not words:
         return []
@@ -344,13 +363,25 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                 continue
         for count in range(len(words), 0 if town else len(words) - 1, -1):
             street = ' '.join(words[:count])
-            if all(word in set(WORDS.values()) for word in words[:count]):
+            only_types = all(word in WORDS.values() for word in words[:count])
+            if only_types and count != 2:
                 continue
             city = ' '.join(words[count:])
+            abbreviated_city = None
             rows = []
-            for form in street_forms(street):
-                conditions = ['num IN (?, ?)', 'norm >= ?', 'norm < ?']
-                parameters = [number, number.lower(), form, form + '\uffff']
+            for form in ([street] if only_types else street_forms(street)):
+                if only_types:
+                    names = _literal_streets(plain, words[1])
+                    slots = ','.join('?' for _ in names)
+                    conditions = ['num IN (?, ?)', 'norm = ?', f"lower(trim(replace(street,'.',''))) IN ({slots})"]
+                    parameters = [number, number.lower(), form, *names]
+                    if city and town == 'starts' and plain[-1] in ('north', 'south', 'east', 'west', 'mount', 'saint'):
+                        abbreviated_city = words[count:]  # Fort North may match Fort N. Hills but not Fort Newark.
+                    elif len(words) == 3:
+                        city = plain[2]
+                else:
+                    conditions = ['num IN (?, ?)', 'norm >= ?', 'norm < ?']
+                    parameters = [number, number.lower(), form, form + '\uffff']
                 if state:
                     conditions.append('state = ?')
                     parameters.append(state)
@@ -377,7 +408,12 @@ def _lookup(number, words, state, postcode, plain, town, geo_directory, limit, n
                     try:
                         for row in connection.execute(sql, parameters):
                             stored = row[2] or ''
-                            if city and not (match(normalize(stored), city) or match(stored.lower(), plain_city)):
+                            if only_types and row[2] is None:  # no city must sort alongside a named one
+                                row = (*row[:2], '', *row[3:])
+                            if abbreviated_city:
+                                if not _city_with_abbreviation(stored, abbreviated_city, plain[-1]):
+                                    continue
+                            elif city and not (match(normalize(stored), city) or match(stored.lower(), plain_city)):
                                 continue
                             rows.append(row)
                             kept += 1

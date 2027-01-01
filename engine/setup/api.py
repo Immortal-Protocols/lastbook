@@ -406,6 +406,19 @@ class Setup:
                 self._llm = False
         return self._llm or None
 
+    def _active_installed_model(self, installed, *, saved_choice=None):
+        if not installed:
+            return None
+        installed_ids = [m['id'] for m in installed]
+        multi = len(self.manifest.current.get('models') or []) > 1
+        fits = (self.hardware().get('ai_models') or {}) if (multi or len(installed) > 1) else {}
+        if saved_choice in installed_ids and (not fits or fits.get(saved_choice, {}).get('fits', True)):
+            return saved_choice
+        fitting_inst = [m for m in installed if not fits or fits.get(m['id'], {}).get('fits', True)]
+        if fitting_inst:
+            return max(fitting_inst, key=lambda m: (m['memory_bytes'], m['size']))['id']
+        return None if multi else max(installed, key=lambda m: (m['memory_bytes'], m['size']))['id']
+
     def current_info(self):
         if not self.current:
             return None
@@ -426,16 +439,7 @@ class Setup:
             except OSError:
                 pass
         installed_ids = [m['id'] for m in installed]
-        fits = (self.hardware().get('ai_models') or {}) if len(installed) > 1 else {}
-        saved_choice = self._saved_library_model()
-        if saved_choice in installed_ids and (len(installed) <= 1 or fits.get(saved_choice, {}).get('fits', True)):
-            model = saved_choice
-        elif installed:
-            fitting_inst = [m for m in installed if fits.get(m['id'], {}).get('fits', True)]
-            pool = fitting_inst or installed
-            model = max(pool, key=lambda m: (m['memory_bytes'], m['size']))['id']
-        else:
-            model = None
+        model = self._active_installed_model(installed, saved_choice=self._saved_library_model())
         return {'folder': str(self.current), 'pack': pack, 'content_revision': revision, 'map_bytes': install.map_bytes(self.current), 'model': model, 'models': installed_ids, 'map': install.map_name(self.current), 'address_indexes': self.address_indexes(), 'old': self._settings().get('old', []),
                 'checked': self._settings().get('checks', {}).get(str(self.current)),   # the last full check of this library (Check now, Repair)
                 **self._cloud_only()}
@@ -1448,31 +1452,44 @@ class Setup:
             p.unlink()
         except OSError as e:
             return {'error': f'Lastbook could not remove the model file ({type(e).__name__}). Quit anything using it, then try again.', 'code': 'folder'}
-        remaining = [x['id'] for x in self.manifest.models()
-                     if (self.current / 'models' / x['file']).is_file() and (self.current / 'models' / x['file']).stat().st_size == x['size']]
-        if self._saved_library_model() == m['id']:
-            self._save_library_model(remaining[-1] if remaining else None)
-        if local is not None:
-            if not removing_active:
-                if hasattr(local, 'refresh_installed'):
+        remaining_entries = []
+        for x in self.manifest.models():
+            rp = self.current / 'models' / x['file']
+            try:
+                if rp.is_file() and rp.stat().st_size == x['size']:
+                    remaining_entries.append(x)
+            except OSError:
+                pass
+        prev_saved = self._saved_library_model()
+        if not prev_saved and local is not None:
+            saved_dict = getattr(local, 'saved', None)
+            if isinstance(saved_dict, dict):
+                prev_saved = saved_dict.get('model')
+        keep_saved = prev_saved if (prev_saved and prev_saved != m['id']) else None
+        next_model = self._active_installed_model(remaining_entries, saved_choice=keep_saved)
+        if not removing_active:
+            if local is not None and hasattr(local, 'refresh_installed'):
+                try:
+                    local.refresh_installed(removed_file=m['file'])
+                except Exception:
+                    traceback.print_exc()
+            if prev_saved == m['id']:
+                self._save_library_model(next_model)
+        else:
+            if local is not None and hasattr(local, 'refresh_installed'):
+                try:
+                    local.refresh_installed(removed_file=m['file'], clear_active=(next_model is None), next_model=next_model)
+                except Exception:
+                    traceback.print_exc()
+            self._save_library_model(next_model)
+            if local is not None and getattr(local, '_started', False):
+                if next_model and hasattr(local, 'select_model'):
                     try:
-                        local.refresh_installed(removed_file=m['file'])
+                        local.select_model(next_model)
                     except Exception:
-                        traceback.print_exc()
-            else:
-                if hasattr(local, 'refresh_installed'):
-                    try:
-                        local.refresh_installed(removed_file=m['file'], clear_active=not remaining)
-                    except Exception:
-                        traceback.print_exc()
-                if getattr(local, '_started', False):
-                    if remaining and hasattr(local, 'select_model'):
-                        try:
-                            local.select_model(self._saved_library_model() or remaining[-1])
-                        except Exception:
-                            threading.Thread(target=local.discover, daemon=True).start()
-                    else:
                         threading.Thread(target=local.discover, daemon=True).start()
+                elif not next_model:
+                    threading.Thread(target=local.discover, daemon=True).start()
         return {'ok': True, 'freed_bytes': size, 'removed': m['id']}
 
     def delete_old(self, path):

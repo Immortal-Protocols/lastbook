@@ -246,8 +246,8 @@ class Local:
                     wrong = (spec, p, size)
         return found_by_id, wrong
 
-    def refresh_installed(self, removed_file=None, *, clear_active=False):
-        """Refreshes the installed-model list after a model file is removed."""
+    def refresh_installed(self, removed_file=None, *, clear_active=False, next_model=None):
+        """Refreshes the installed-model list after a model file is removed, updating or clearing the active selection synchronously."""
         found_by_id, _ = self._scan_installed()
         with self.lock:
             self.installed = [{'id': s['id'], 'title': s['title'], 'name': s['name'], 'file': s['file'], 'size': s['size']}
@@ -256,13 +256,25 @@ class Local:
             if removed_file and isinstance(self.saved.get('checked_files'), dict) and removed_file in self.saved['checked_files']:
                 self.saved['checked_files'].pop(removed_file, None)
                 dirty = True
-            if clear_active:
+            if next_model and next_model in found_by_id:
                 self._epoch += 1
+                spec, path = found_by_id[next_model]
+                self.spec = spec
+                self.path = path
+                self.fit = None
+                self.ready_info = None
+                self.state, self.pct, self.message = ('absent' if self.enabled() else 'off'), None, ''
+                if self.saved.get('model') != next_model:
+                    self.saved['model'] = next_model
+                    dirty = True
+            elif clear_active:
+                self._epoch += 1
+                self.spec = None
                 self.path = None
                 self.fit = None
                 self.ready_info = None
                 self.state, self.pct, self.message = ('absent' if self.enabled() else 'off'), None, ''
-                if self.saved.get('model') not in found_by_id:
+                if 'model' in self.saved:
                     self.saved.pop('model', None)
                     dirty = True
             if dirty:

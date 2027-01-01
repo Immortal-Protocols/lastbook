@@ -37,9 +37,9 @@ MANIFEST = {
     ],
     'models': [
         {'id': 'gemma-4-e2b', 'title': 'Gemma 4 E2B', 'summary': 'Compact and fast · for computers with 8 GB of memory or more.',
-         'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': 3106738272, 'memory_bytes': 4800000000, 'memory_provisional': True, 'available': True},
+         'file': 'gemma-4-E2B-it-Q4_K_M.gguf', 'size': 3106738272, 'memory_bytes': 4800000000, 'memory_provisional': False, 'available': True},
         {'id': 'gemma-4-e4b', 'title': 'Gemma 4 E4B', 'summary': 'Balanced quality and speed · for computers with 12 GB of memory or more.',
-         'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': 4977171584, 'memory_bytes': 7500000000, 'memory_provisional': True, 'available': True},
+         'file': 'gemma-4-E4B-it-Q4_K_M.gguf', 'size': 4977171584, 'memory_bytes': 7500000000, 'memory_provisional': False, 'available': True},
         {'id': 'gemma-4-26b-a4b', 'title': 'Gemma 4 26B A4B', 'summary': 'Strongest answers · for computers with 24 GB of memory or a large graphics card.',
          'file': 'gemma-4-26B-A4B-it-UD-Q4_K_M.gguf', 'size': 16947541728, 'memory_bytes': 19027384256, 'memory_provisional': False, 'available': True},
     ],
@@ -65,7 +65,8 @@ def _hostile():
 def _gated():
     m = copy.deepcopy(MANIFEST)
     for e in m['models']:
-        if e.get('memory_provisional'):
+        if e['id'] in ('gemma-4-e2b', 'gemma-4-e4b'):
+            e['memory_provisional'] = True
             e['available'] = False
     return m
 
@@ -186,7 +187,12 @@ class Stub:
 
     def state(self):
         self.tick()
-        return {'mode': self.s.get('mode', 'first-run'), 'hardware': self.s['hardware'], 'manifest': self.M,
+        hw_data = copy.deepcopy(self.s['hardware'])
+        for m in self.M.get('models', []):
+            mid = m.get('id')
+            if isinstance(mid, str) and mid in (hw_data.get('ai_models') or {}):
+                hw_data['ai_models'][mid]['provisional'] = bool(m.get('memory_provisional'))
+        return {'mode': self.s.get('mode', 'first-run'), 'hardware': hw_data, 'manifest': self.M,
                 'current': self.current, 'found': self.found, 'recommend': {**self.s['recommend'], 'folder': self.folder.rsplit('\\' if '\\' in self.folder else '/', 1)[0]},
                 'job': self.public()}
 
@@ -476,7 +482,9 @@ class H(BaseHTTPRequestHandler):
                 prev = STUB.current.get('model')
                 inst = [x for x in (STUB.current.get('models') or ([prev] if prev else [])) if x != m['id']]
                 STUB.current['models'] = inst
-                STUB.current['model'] = prev if (prev and prev in inst) else (inst[-1] if inst else None)
+                fits = (STUB.s.get('hardware') or {}).get('ai_models') or {}
+                fitting = [x for x in inst if fits.get(x, {}).get('fits', True)]
+                STUB.current['model'] = prev if (prev and prev in fitting) else (fitting[-1] if fitting else None)
             return self.send(200, {'ok': True, 'freed_bytes': m['size'], 'removed': m['id']})
         if a == 'delete-old':
             if STUB.current:

@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 from tools.export_reading_catalog import export
 
 
@@ -13,7 +14,7 @@ class ReadingCatalogBrowseTests(unittest.TestCase):
             catalog = root / "catalog.json"
             output = root / "catalog.html"
             catalog.write_text(json.dumps([
-                {"kind": "pdf", "title": "Alpha", "collection": "Z"},
+                {"kind": "pdf", "title": "Alpha", "collection": "Z", "publisher": "Example Press"},
                 {"kind": "html", "title": "Beta", "collection": "A"},
                 {"kind": "pptx", "title": "Another title", "collection": "B"},
             ]), encoding="utf-8")
@@ -26,7 +27,11 @@ class ReadingCatalogBrowseTests(unittest.TestCase):
                              "r.textContent.toLocaleLowerCase().includes(v)",
                              "n+' of '+rs.length+' titles'"):
                 self.assertIn(expected, page)
-            self.assertLess(page.index('<td>A</td><td>Beta'), page.index('<td>B</td><td>Another title'))
+            # The search uses each row's textContent, including the spaces between cells.
+            body = ElementTree.fromstring(page[page.index('<tbody>'):page.index('</tbody>') + len('</tbody>')])
+            self.assertEqual([''.join(row.itertext()).strip() for row in body], [
+                'A Beta HTML', 'B Another title PPTX', 'Z Alpha PDF Example Press',
+            ])
             self.assertLess(page.index('id="type"'), page.index("const q=document.getElementById"))
             self.assertLess(page.index('id="letter"'), page.index("const q=document.getElementById"))
             self.assertIn("for(const control of [q,type,letter])", page)

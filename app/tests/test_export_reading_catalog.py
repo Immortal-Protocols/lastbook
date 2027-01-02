@@ -40,8 +40,8 @@ class ReadingCatalogExportTests(unittest.TestCase):
             ]), encoding="utf-8")
             self.assertEqual(export(catalog, output), 2)
             result = output.read_text(encoding="utf-8")
-            self.assertIn("<td>Other</td><td>Valid</td>", result)
-            self.assertIn("<td>Science</td><td>Good</td>", result)
+            self.assertIn("<td>Other</td> <td>Valid</td>", result)
+            self.assertIn("<td>Science</td> <td>Good</td>", result)
             self.assertNotIn("invalid", result)
             self.assertNotIn("bad", result)
 

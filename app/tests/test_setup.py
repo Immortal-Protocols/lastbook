@@ -3777,6 +3777,8 @@ console.log(JSON.stringify({copy: errorBox(job('copy')), full: errorBox(job('no_
         if sys.platform == 'darwin' and importlib.util.find_spec('Foundation'):   # the disk name needs PyObjC (packaging/requirements_macos.txt)
             self.assertTrue(r['disk'])
         self.assertEqual(self.setup(pick_folder=lambda: None).pick(), {'path': None, 'cancelled': True})
+        self.assertEqual(self.setup().pick(), {'path': None, 'cancelled': False})     # a browser has no picker to close
+        self.assertEqual(self.setup(pick_folder=mock.Mock(side_effect=OSError)).pick(), {'path': None, 'cancelled': False})
         self.assertTrue(all('name' in d for d in hardware.detect([self.parent])['disks']))
 
     def damaged_library(self):
@@ -4224,6 +4226,101 @@ class Maps(Base):
         self.assertIsNone(note.get('error'))
         self.assertEqual(install.map_name(new), 'CA')
         self.assertEqual((new / 'derived/geo/terrain.sqlite').read_bytes(), map_files['derived/geo/terrain.sqlite'])
+
+    def test_a_repair_keeps_an_added_map_and_shows_it(self):
+        """docs/MAPS.md, Several maps in one library: an added map is the person's, not the pack's."""
+        lib, mf, _ = self.library_with_state_map()
+        make_map(self.tmp / 'RJ.zip', 'RJ')
+        install.add_map(lib, self.tmp / 'RJ.zip')
+        added, shown = install.added_maps(lib), install.shown_map(lib)
+        (lib / 'derived/geo/terrain.sqlite').unlink()
+        s = self.setup('manage', current=lib, manifest=mf)
+        s.start(repair=True)
+        self.assertEqual(self.wait(s)['state'], 'done')
+        new, note = api.startup(self.settings)
+        self.assertIsNone(note.get('error'))
+        self.assertTrue((new / 'derived/geo/terrain.sqlite').is_file())
+        self.assertEqual((install.map_name(new), install.added_maps(new), install.shown_map(new)), ('CA', added, shown))
+
+    def with_added_map(self):
+        """A Setup on a library with one added map, shown: (setup, library, the map's folder). FR.zip holds another to add."""
+        lib, mf, _ = self.library_with_state_map()
+        for name in ('RJ', 'FR'):
+            make_map(self.tmp / f'{name}.zip', name)
+        (self.tmp / 'usb').mkdir()
+        s = self.setup('manage', current=lib, manifest=mf)
+        return s, lib, s.maps({'file': str(self.tmp / 'RJ.zip')})['shown']
+
+    def test_the_maps_stay_as_they_are_while_a_job_runs_or_is_still_stopping(self):
+        s, lib, rio = self.with_added_map()
+        before = {p: p.read_bytes() for p in lib.rglob('*') if p.is_file()}
+        for what, job in {'repair': {'repair': True}, 'check': {'check': True}, 'copy': {'copy_to': str(self.tmp / 'usb')}, 'download': {'ai': True}}.items():
+            release = threading.Event()
+            with self.subTest(what), mock.patch.object(api.Setup, '_work', lambda *a: release.wait(10)), \
+                    mock.patch.object(api.Setup, '_join', lambda self_: self_.thread.join(0.05)):
+                self.addCleanup(release.set)
+                self.assertEqual(s.start(**job)['state'], 'waiting')
+                for then, said in ((s.public_job, 'under way'), (s.cancel, 'still stopping')):     # cancelled with its worker still at it
+                    then()
+                    for change in ({'file': str(self.tmp / 'FR.zip')}, {'show': None}, {'show': rio}):
+                        r = s.maps(change)
+                        self.assertEqual(r['code'], 'busy')
+                        self.assertIn(said, r['error'])
+                self.assertEqual({p: p.read_bytes() for p in lib.rglob('*') if p.is_file()}, before)
+                release.set()
+                s.thread.join(10)
+                self.assertEqual(s.maps({'show': None})['shown'], None)
+                self.assertEqual(s.maps({'show': rio})['shown'], rio)
+
+    def test_no_job_begins_or_goes_on_while_a_map_is_being_added(self):
+        s, lib, rio = self.with_added_map()
+        entered, release, real = threading.Event(), threading.Event(), install.unpack
+
+        def held(*a, **k):
+            entered.set()
+            release.wait(10)
+            return real(*a, **k)
+        self.addCleanup(release.set)
+        with mock.patch.object(install, 'unpack', held):
+            adding = threading.Thread(target=s.maps, args=({'file': str(self.tmp / 'FR.zip')},))
+            adding.start()
+            self.assertTrue(entered.wait(10))
+            for what, job, act in (('repair', None, lambda: s.start(repair=True)), ('check', None, lambda: s.start(check=True)),
+                                   ('copy', None, lambda: s.start(copy_to=str(self.tmp / 'usb'))), ('download', None, lambda: s.start(ai=True)),
+                                   ('resume', {'state': 'paused'}, s.resume), ('retry', {'state': 'failed'}, s.retry), ('restart', {'state': 'done'}, s.finish)):
+                with self.subTest(what):
+                    s.job = job
+                    self.assertEqual(act()['code'], 'busy')
+                    self.assertIsNone(s.thread)
+            s.job = None
+            release.set()
+            adding.join(10)
+        self.assertEqual(sorted(install.added_maps(lib).values()), ['FR', 'RJ'])
+        self.assertEqual(s.start(check=True)['state'], 'waiting')
+        self.assertEqual(self.wait(s)['state'], 'done')
+
+    def test_a_map_can_be_chosen_while_a_download_is_paused(self):
+        s, lib, rio = self.with_added_map()
+        self.files.pace = 0.05
+        s.start(ai=True)
+        self.assertEqual(s.pause()['state'], 'paused')
+        self.assertIsNone(s.maps({'show': None})['shown'])
+        self.files.pace = 0
+        s.resume()
+        self.assertEqual(self.wait(s)['state'], 'done')
+
+    def test_a_map_setup_installs_is_shown_rather_than_an_added_one(self):
+        mf, _ = self.map_manifest()
+        lib = install.unpack(self.tmp / 'Lastbook-Small.zip', self.parent, self.installed, Control(), lambda d, t: None)
+        make_map(self.tmp / 'RJ.zip', 'RJ')
+        install.add_map(lib, self.tmp / 'RJ.zip')
+        added = install.added_maps(lib)
+        s = self.setup('manage', current=lib, manifest=mf)
+        s.start(None, False, map_id='CA')
+        self.assertEqual(self.wait(s)['state'], 'done')
+        lib, note = api.startup(self.settings)
+        self.assertIsNone(note.get('error'))
+        self.assertEqual((install.map_name(lib), install.added_maps(lib), install.shown_map(lib)), ('CA', added, None))
 
     def test_check_now_reports_a_damaged_state_map_and_downloads_nothing(self):
         """Check now never downloads, even where Repair would fetch the state map again (#88): it reports the map as damaged."""

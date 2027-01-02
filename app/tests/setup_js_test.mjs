@@ -135,6 +135,46 @@ const check = (name, ok) => { if (!ok) { bad++; console.log('FAIL', name) } else
   check('and leave the scroll position alone', scrolls === 1);
 }
 
+{   // A map the person built (docs/MAPS.md, Several maps in one library): the file picker, or the path typed where none opens
+  const manage = { ...state(), mode: 'manage', current: { folder: '/x/LastbookData', pack: 'small', map: 'base' } };
+  const row = p => p.el('#ownSlot').innerHTML, sent = p => p.calls.filter(c => c[0] === 'maps').map(c => c[1].file).join();
+  const press = async (p, id) => { p.el(id).onclick(); await flush() };
+  let picked = { path: '/d/rio.zip' }, answer = { shown: 'RJ-1', added: [{ folder: 'RJ-1', name: 'RJ' }] };
+  const open = async () => { const p = page({ state: manage, pick: () => picked, maps: () => answer }); await flush(); return p };
+
+  let p = await open();
+  await press(p, '#ownPick');
+  check('the picker is asked for a file, and that one is added', p.calls.some(c => c[0] === 'pick' && c[1].files === true) && sent(p) === '/d/rio.zip');
+  check('then the page says where the map is', row(p).includes('The map was added.') && row(p).includes('id="ownPick">'));
+
+  answer = { error: 'The map file is damaged (BadZipFile).', code: 'unpack' };
+  p = await open();
+  await press(p, '#ownPick');
+  check('a refused map says why, and another can be chosen', row(p).includes('is damaged') && !row(p).includes('was added') && row(p).includes('id="ownPick">'));
+
+  let done; answer = new Promise(r => { done = r });
+  p = await open();
+  await press(p, '#ownPick');
+  check('one map is added at a time', row(p).includes('Adding the map…') && row(p).includes('id="ownPick" disabled'));
+  done({ shown: 'RJ-1', added: [] }); await flush();
+  check('and the button comes back after it', row(p).includes('id="ownPick">'));
+
+  picked = { path: null, cancelled: true };
+  p = await open();
+  await press(p, '#ownPick');
+  check('a picker that was closed changes nothing', sent(p) === '' && row(p).includes('ownPick') && !row(p).includes('ownPath'));
+
+  picked = { path: null, cancelled: false }; answer = { error: 'Lastbook cannot find that file.', code: 'missing' };
+  p = await open();
+  await press(p, '#ownPick');
+  check('where no picker opens, the path can be typed', sent(p) === '' && row(p).includes('id="ownPath"') && !row(p).includes('ownPick'));
+  p.el('#ownPath').oninput({ target: { value: '/d/"rio".zip' } });
+  await press(p, '#ownAdd');
+  check('the typed path is sent, and kept when it is refused', sent(p) === '/d/"rio".zip' && row(p).includes('cannot find that file') && row(p).includes('value="/d/&quot;rio&quot;.zip"'));
+  await press(p, '#ownCancel');
+  check('Cancel goes back to the button', row(p).includes('ownPick') && !row(p).includes('cannot find that file'));
+}
+
 {   // "Use this file": it goes to the folder chosen on screen, with nothing to download; a noted map does not tick the AI
   const p = page({ state: state(), pick: { path: '/d/Lastbook-Map-CA.zip' }, use: { noted: true, kind: 'map', job: null } });
   await flush();

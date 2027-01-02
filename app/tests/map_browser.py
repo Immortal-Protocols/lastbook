@@ -17,6 +17,8 @@ BASE_ONLY = {'aerial': False, 'layers': [], 'bounds': None, 'detail': False, 'co
              'aerial_detail': None, 'aerial_rev': None, 'terrain_circle': None}
 # A map of somewhere else, as a region build (tools/build_region_de_be.py) describes one: only its own area is drawn
 BERLIN = {**BASE_ONLY, 'layers': ['hospital'], 'bounds': [13.084, 52.34, 13.762, 52.662], 'detail': True, 'meta': {'region': 'DE-BE'}, 'version': 'mDE-BEn0'}
+# The same for a map added to the library (docs/MAPS.md, Several maps in one library)
+RIO = {**BERLIN, 'bounds': [-43.8, -23.1, -43.1, -22.7], 'meta': {}, 'version': 'RJ-1~n1'}
 OUTSIDE = 'Outside the area this map covers'
 
 
@@ -143,6 +145,82 @@ class Map(ux_harness.LibraryTest):
         page.wait_for_function('/[?&]lon=1[34]\\./.test(location.hash)')   # the whole of Berlin's map, as on a first visit
         lat, lon, _ = view(page)
         self.assertAlmostEqual(lat, 52.5, delta=0.3)
+
+    def with_maps(self, status=200, added=({'folder': 'RJ-1', 'name': 'Rio <b>'},)):
+        """A page on the map of a library with one added map. Changes of map wait in `asked` for the test to answer them."""
+        page, asked, now = self.open(), [], {'info': BASE_ONLY, 'shown': None}
+        def maps(route):
+            if route.request.method == 'POST':
+                return asked.append(route)
+            route.fulfill(status=status, content_type='application/json', body=json.dumps(
+                {'shown': now['shown'], 'added': added} if status == 200 else {'error': 'Setup is only open on this computer.'}))
+        page.route('**/api/setup/maps', maps)
+        page.route('**/api/map/info', lambda r: r.fulfill(content_type='application/json', body=json.dumps(now['info'])))
+        page.route('**/api/map/tile/**', lambda r: r.fulfill(content_type='application/json', body='{"z":8,"layers":{}}'))
+        page.evaluate('location.hash = "#/map?lat=39.74&lon=-104.99&z=8"')
+        expect(page.locator('#mdata')).to_contain_text('Main roads')
+        page.evaluate("document.getElementById('mapwrap').dataset.old = '1'")
+        return page, asked, now
+
+    def test_a_refused_change_of_map_keeps_the_map_and_says_why(self):
+        page, asked, _ = self.with_maps(added=({'folder': 'RJ-1', 'name': 'Rio <b>'}, {'folder': 'FR-1', 'name': 'Paris'}))
+        own, rio, paris = page.locator('#maplist li').all()
+        show = rio.get_by_role('button')
+        for refusal, said in ((dict(status=409, json={'error': 'Something is under way.', 'code': 'busy'}), 'Something is under way.'),
+                              (dict(status=500, body='no answer'), 'Lastbook did not answer. Try again.')):
+            expect(rio).to_contain_text('Rio <b>')
+            show.click()
+            expect(page.locator('#mapsay')).to_have_text('Changing the map…')
+            expect(own).to_contain_text('Shown')     # until the server has accepted
+            expect(show).to_be_disabled()
+            paris.get_by_role('button').click()     # one change at a time
+            self.assertEqual([r.request.post_data_json for r in asked], [{'show': 'RJ-1'}])
+            asked.pop().fulfill(**refusal)
+            expect(page.locator('#mapsay')).to_have_text(said)
+            expect(own).to_contain_text('Shown')
+            expect(show).to_be_focused()
+        self.assertEqual(page.locator('#mapwrap[data-old]').count(), 1, 'the map was drawn again')
+
+    def test_a_map_is_shown_once_the_server_has_accepted_it(self):
+        page, asked, now = self.with_maps()
+        tiles = []
+        page.on('request', lambda r: '/api/map/tile/' in r.url and tiles.append(r.url))
+        page.locator('#maplist').get_by_role('button').click()
+        expect(page.locator('#mapsay')).to_have_text('Changing the map…')
+        self.assertEqual(asked[0].request.post_data_json, {'show': 'RJ-1'})
+        now.update(info=RIO, shown='RJ-1')
+        tiles.clear()
+        asked.pop().fulfill(json={'shown': 'RJ-1', 'added': []})
+        page.wait_for_selector('#mapwrap:not([data-old])')
+        expect(page.locator('#maplist li').nth(1)).to_contain_text('Shown')
+        expect(page.locator('#mapc')).to_be_focused()
+        page.wait_for_function('/[?&]lon=-43\\./.test(location.hash)')     # the whole of the new map
+        self.assertAlmostEqual(view(page)[0], -22.9, delta=0.1)
+        self.assertTrue(tiles and all('?v=RJ-1~n1' in u for u in tiles), tiles)
+        page.locator('#maplist').get_by_role('button').click()     # and back
+        expect(page.locator('#mapsay')).to_have_text('Changing the map…')
+        self.assertEqual(asked.pop().request.post_data_json, {'show': None})
+
+    def test_a_map_chosen_in_another_window_is_followed(self):
+        page, _, now = self.with_maps()
+        page.clock.install()
+        page.evaluate('location.hash = "#/guides"')
+        page.wait_for_selector('#mapwrap', state='detached')
+        page.evaluate('location.hash = "#/map?lat=-22.9&lon=-43.2&z=11"')
+        expect(page.locator('#maplist li').nth(0)).to_contain_text('Shown')
+        expect(page.locator('#mdata')).to_contain_text('Main roads')
+        now.update(info=RIO, shown='RJ-1')
+        page.clock.fast_forward(61_000)     # the page asks once a minute
+        expect(page.locator('#maplist li').nth(1)).to_contain_text('Shown')
+        expect(page.locator('#map-us')).to_have_text('All')
+        self.assertEqual(view(page), (-22.9, -43.2, 11))     # where the person was
+
+    def test_there_is_no_switcher_without_added_maps_or_on_another_device(self):
+        for what in ({'added': ()}, {'status': 403}):
+            with self.subTest(what):
+                page, _, _ = self.with_maps(**what)
+                page.wait_for_load_state('networkidle')
+                expect(page.locator('#maps')).to_be_hidden()
 
     def test_a_map_of_somewhere_else_says_it_has_nothing_in_the_us(self):
         page = self.base_only('#/map?lat=39.74&lon=-104.99&z=8', BERLIN)   # Denver, with Berlin's map active

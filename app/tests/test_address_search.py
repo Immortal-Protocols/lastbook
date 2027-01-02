@@ -731,8 +731,7 @@ class GermanAddressSearchTests(unittest.TestCase):
             places.commit()
         finally:
             places.close()
-        with patch.object(server, 'HERE', root), patch.object(server, 'PLACEDB', geo / 'places.sqlite'), \
-                patch.object(server, 'WATERDB', root / 'no-water.sqlite'), patch.object(server, 'home_area', return_value=None):
+        with patch.object(server, 'HERE', root), patch.object(server, 'home_area', return_value=None):
             self.assertEqual([hit['name'] for hit in server.places('Route 66')], ['Route 66'])
             self.assertEqual([hit['name'] for hit in server.places('10117 Berlin')], ['Berlin'])
             self.assertEqual([hit['name'] for hit in server.places('Kreuzberg')], [])
@@ -759,8 +758,7 @@ class GermanAddressSearchTests(unittest.TestCase):
         finally:
             db.close()
         names = ['Notfall Treffpunkt', 'Notfall-Treffpunkt', 'Notfalltreffpunkt']
-        with patch.object(server, 'PLACEDB', path), patch.object(server, 'WATERDB', self.geo / 'no-water.sqlite'), \
-                patch.object(server, 'home_area', return_value=None), patch.object(server, 'national_mapdb', return_value=None):
+        with patch.object(server, 'geo_dir', return_value=self.geo), patch.object(server, 'home_area', return_value=None):
             self.assertEqual([row['name'] for row in server.places('Sampleville')], ['Sampleville'])
             for spelling in ('Notfalltreffpunkt', 'Notfall Treffpunkt', 'Notfall-Treffpunkt', 'NOTFALL‑TREFFPUNKT'):
                 with self.subTest(spelling=spelling):

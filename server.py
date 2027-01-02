@@ -36,14 +36,12 @@ if __name__ == '__main__':  # --data must be known before the paths below are wo
 import engine.paths as lastbook_paths  # noqa: E402  (data folder and program folder can differ in the packaged app)
 from engine.paths import ro_uri  # noqa: E402
 from engine import saved_pages, address_search, encyclopedias  # noqa: E402
-from engine.setup import api as setup_api  # noqa: E402  (the one module that may download: only when the person asks)
+from engine.setup import api as setup_api, install  # noqa: E402  (api: the one module that may download, only when the person asks)
 HERE = lastbook_paths.DATA  # holds derived/
 APP = lastbook_paths.APP  # holds web/ and content/
 LIB = lastbook_paths.LIB
 WEB = APP / 'web'
 CACHE = HERE / 'derived' / 'cache'
-MAPDB = HERE / 'derived' / 'geo' / 'map.sqlite'
-PLACEDB = HERE / 'derived' / 'geo' / 'places.sqlite'
 os.environ.setdefault('SURVIVAL_DISABLE_INDEX_WATCH', '1')
 import engine.library as library  # noqa: E402  (provides Handler, search DB path, ZIM reader)
 import retrieval, assistant  # noqa: E402
@@ -712,26 +710,60 @@ def transcript(video_id):
 _tls = threading.local()
 
 
-def mapdb():
-    if not MAPDB.exists():
+def shown_map():
+    """The folder of the added map being shown, or None for the library's own (docs/MAPS.md, Several maps in one library)."""
+    return _tls.shown if hasattr(_tls, 'shown') else install.shown_map(HERE)
+
+
+def one_map(answer):
+    """A request keeps the map it began with, even when another is chosen meanwhile: nothing it sends, or leaves in a cache, mixes two maps."""
+    @functools.wraps(answer)
+    def wrapped(self):
+        _tls.shown = install.shown_map(HERE)
+        try:
+            return answer(self)
+        finally:
+            del _tls.shown
+    return wrapped
+
+
+def map_dir():
+    """The folder of the map being shown, laid out as a library is: the library itself, or an added map's own."""
+    folder = shown_map()
+    return HERE / install.MAPS / folder if folder else HERE
+
+
+def geo_dir():
+    return map_dir() / 'derived' / 'geo'
+
+
+def atlas_db():
+    return map_dir() / 'library-data' / 'geography' / 'resources' / 'atlas.sqlite'
+
+
+def geo_db(name):
+    """This thread's read-only connection to one database of the map being shown, or None when the map does not have it."""
+    geo = geo_dir()
+    path = geo / name
+    if not path.exists():
         return None
-    if not hasattr(_tls, 'map'):
-        _tls.map = sqlite3.connect(ro_uri(MAPDB), uri=True, check_same_thread=False)
-    return _tls.map
+    dbs = _tls.__dict__.setdefault('dbs', {})
+    if path not in dbs:
+        dbs[path] = sqlite3.connect(ro_uri(path), uri=True, check_same_thread=False)
+        dbs[path].create_function('socal', 3, lambda cls, lo, la: 1 if cls in socal_classes(geo) and in_socal(lo, la, geo) else 0, deterministic=True)
+    return dbs[path]
+
+
+def mapdb():
+    return geo_db('map.sqlite')
 
 
 def national_mapdb():
-    path = HERE / 'derived/geo/national.sqlite'
-    if not path.exists():
-        return None
-    if not hasattr(_tls, 'national_map'):
-        _tls.national_map = sqlite3.connect(ro_uri(path), uri=True, check_same_thread=False)
-        _tls.national_map.execute('PRAGMA query_only=ON')
-    return _tls.national_map
+    return geo_db('national.sqlite')
 
 
 def national_status():
-    path = HERE / 'derived/geo/national-status.json'
+    path = geo_dir() / 'national-status.json'
     try:
         return json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
@@ -739,27 +771,25 @@ def national_status():
 
 
 SOCAL_CELL = 0.05
-_socal = {'cells': None}
 
 
-def socal_cells():
+@functools.lru_cache(maxsize=8)   # one answer for each map: geo is geo_dir(), here and below
+def socal_cells(geo):
     """0.05° cells holding detailed SoCal features; national rows inside them are duplicates and are skipped."""
-    if _socal['cells'] is None:
-        cache = HERE / 'derived/geo/socal-cells.json'
-        try:
-            _socal['cells'] = set(json.loads(cache.read_text(encoding='utf-8')))
-        except (OSError, ValueError):
-            db = mapdb()
-            cells = set() if db is None else {r[0] for r in db.execute(
-                'SELECT DISTINCT CAST((minx+180)/? AS INT)*100000+CAST((miny+90)/? AS INT) FROM feat_idx WHERE maxx-minx<?',
-                (SOCAL_CELL, SOCAL_CELL, SOCAL_CELL))}
-            cache.write_text(json.dumps(sorted(cells)))
-            _socal['cells'] = cells
-    return _socal['cells']
+    cache = geo / 'socal-cells.json'
+    try:
+        return set(json.loads(cache.read_text(encoding='utf-8')))
+    except (OSError, ValueError):
+        db = mapdb()
+        cells = set() if db is None else {r[0] for r in db.execute(
+            'SELECT DISTINCT CAST((minx+180)/? AS INT)*100000+CAST((miny+90)/? AS INT) FROM feat_idx WHERE maxx-minx<?',
+            (SOCAL_CELL, SOCAL_CELL, SOCAL_CELL))}
+        cache.write_text(json.dumps(sorted(cells)))
+        return cells
 
 
-def in_socal(lon, lat):
-    return int((lon + 180) / SOCAL_CELL) * 100000 + int((lat + 90) / SOCAL_CELL) in socal_cells()
+def in_socal(lon, lat, geo):
+    return int((lon + 180) / SOCAL_CELL) * 100000 + int((lat + 90) / SOCAL_CELL) in socal_cells(geo)
 
 
 def unpack(blob):
@@ -815,22 +845,12 @@ def clip_ring(pts, x0, y0, x1, y1):
 EXT = 512
 
 
-TERRAINDB = HERE / 'derived/geo/terrain.sqlite'
-
-
-TERRAIN_DETAIL = HERE / 'derived/geo/terrain-detail.sqlite'
-
-
 def terrain_tile(z, x, y):
     """Elevation tile (terrain-RGB PNG) or None for open ocean / outside the data: zoom 4-12 nationwide (30 m),
     zoom 13-17 from 1 m lidar around chosen places (tools/build_terrain_detail.py)."""
-    path, attr = (TERRAIN_DETAIL, 'terrain_detail') if z >= 13 else (TERRAINDB, 'terrain')
-    if not path.exists():
-        return None
-    db = getattr(_tls, attr, None)
+    db = geo_db('terrain-detail.sqlite' if z >= 13 else 'terrain.sqlite')
     if db is None:
-        db = sqlite3.connect(ro_uri(path), uri=True, check_same_thread=False)
-        setattr(_tls, attr, db)
+        return None
     try:
         row = db.execute('SELECT png FROM tile WHERE z=? AND x=? AND y=?', (z, x, y)).fetchone()
     except sqlite3.OperationalError:  # still being created
@@ -840,11 +860,9 @@ def terrain_tile(z, x, y):
 
 def crop_tile(z, x, y):
     """Orchard / vineyard colour overlay (RGBA PNG) or None."""
-    if not CROPDB.exists():
-        return None
-    db = getattr(_tls, 'crops', None)
+    db = geo_db('crops.sqlite')
     if db is None:
-        db = _tls.crops = sqlite3.connect(ro_uri(CROPDB), uri=True, check_same_thread=False)
+        return None
     try:
         row = db.execute('SELECT png FROM tile WHERE z=? AND x=? AND y=?', (z, x, y)).fetchone()
     except sqlite3.OperationalError:  # rebuilding
@@ -853,12 +871,14 @@ def crop_tile(z, x, y):
 
 
 def data_version():
-    """Changes whenever map data changes: every 20 s while the national map builds, and when the water inventory is written."""
-    status = national_status()
-    v = f"n{int(time.time() // 20)}" if status.get('state') == 'building' else f"n{status.get('features', 0)}"
-    for f in (WATERDB, WATERDB.with_name(WATERDB.name + '-wal'), CROPDB, TERRAINDB, BLDGDB, BLDGDB.with_name(BLDGDB.name + '-wal')):
+    """Changes whenever map data changes: every 20 s while the national map builds, and when the water inventory is written.
+    An added map's begins with its folder and ~, so nothing kept from one map is used for another."""
+    status, geo = national_status(), geo_dir()
+    v = f'{shown_map()}~' if shown_map() else ''
+    v += f"n{int(time.time() // 20)}" if status.get('state') == 'building' else f"n{status.get('features', 0)}"
+    for name in ('water.sqlite', 'water.sqlite-wal', 'crops.sqlite', 'terrain.sqlite', 'buildings.sqlite', 'buildings.sqlite-wal'):
         try:
-            v += f".{int(f.stat().st_mtime) // 60}"
+            v += f".{int((geo / name).stat().st_mtime) // 60}"
         except OSError:
             pass
     return v
@@ -869,7 +889,7 @@ def map_tile(z, x, y):
     if z > 9 or national_status().get('state') != 'complete':
         return _map_tile(z, x, y, version)
     # zoomed-out tiles cover huge areas and are slow to assemble: keep them on disk once the data has settled
-    path = HERE / f'derived/geo/tilecache/{version}/{z}/{x}/{y}.json'
+    path = geo_dir() / f'tilecache/{version}/{z}/{x}/{y}.json'
     try:
         return path.read_bytes()
     except OSError:
@@ -904,7 +924,7 @@ def _map_tile(z, x, y, version):
     national = national_mapdb()
     if national is not None and z >= 11:
         c = SOCAL_CELL
-        cells = socal_cells()
+        cells = socal_cells(geo_dir())
         if all(i * 100000 + j in cells for i in range(int((lon0 + 180) / c), int((lon1 + 180) / c) + 1)
                for j in range(int((lat0 + 90) / c), int((lat1 + 90) / c) + 1)):
             national = None  # fully covered by the detailed SoCal map
@@ -912,9 +932,8 @@ def _map_tile(z, x, y, version):
         rows += national.execute('SELECT f.layer,f.cls,f.name,f.geom FROM feat_idx i JOIN feat f ON f.id=i.id '
                       'WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=? ORDER BY f.id',
                       (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)).fetchall()
-    if WATERDB.exists():  # NHD lakes, reservoirs, ponds and marsh outlines
-        wdb = getattr(_tls, 'water', None) or sqlite3.connect(ro_uri(WATERDB), uri=True, check_same_thread=False)
-        _tls.water = wdb
+    wdb = geo_db('water.sqlite')
+    if wdb is not None:  # NHD lakes, reservoirs, ponds and marsh outlines
         rows += wdb.execute('SELECT f.layer,f.cls,f.name,f.geom FROM feat_idx i JOIN feat f ON f.id=i.id '
                             'WHERE i.maxx>=? AND i.minx<=? AND i.maxy>=? AND i.miny<=? AND i.minz<=?',
                             (lon0 - pad, lon1 + pad, lat0 - pad, lat1 + pad, z)).fetchall()
@@ -951,18 +970,12 @@ def _map_tile(z, x, y, version):
     return json.dumps({'z': z, 'layers': layers}, separators=(',', ':')).encode()
 
 
-BLDGDB = HERE / 'derived/geo/buildings.sqlite'
-
-
 @functools.lru_cache(maxsize=192)
 def ms_bucket(x14, y14, version):
     """Microsoft footprints filed under zoom-14 tile x14/y14: [(minX, maxX, minY, maxY, height_dm, pts)].
     version (data_version()) is only part of the cache key, so a rebuilt database is never served stale."""
-    db = getattr(_tls, 'bldg', None)
-    if db is None:
-        db = _tls.bldg = sqlite3.connect(ro_uri(BLDGDB), uri=True, check_same_thread=False)
     out = []
-    for (data,) in db.execute('SELECT data FROM bldg WHERE x=? AND y=?', (x14, y14)):
+    for (data,) in geo_db('buildings.sqlite').execute('SELECT data FROM bldg WHERE x=? AND y=?', (x14, y14)):
         a = array('i'); a.frombytes(zlib.decompress(data)); i = 0
         while i < len(a):
             n, h, X, Y = a[i], a[i + 1], a[i + 2], a[i + 3]; i += 4
@@ -974,24 +987,14 @@ def ms_bucket(x14, y14, version):
     return out
 
 
-AERIALDB = HERE / 'derived/geo/aerial.sqlite'
-
-
-AERIAL_DETAIL = HERE / 'derived/geo/aerial-detail.sqlite'
-AERIAL_COAST = HERE / 'derived/geo/aerial-coast.sqlite'
-
-
 def aerial_tile(z, x, y):
     """JPEG/PNG bytes of the aerial photo tile, or None: zoom 0-16 from tools/fetch_aerial.py (national),
     zoom 17-19 from tools/build_aerial_coast.py (25 cm NOAA coastal photos) where it has them, otherwise
     tools/fetch_aerial_detail.py (full detail around chosen places)."""
-    for path, attr in ((AERIAL_COAST, 'aerial_coast'), (AERIAL_DETAIL, 'aerial_detail')) if z >= 17 else ((AERIALDB, 'aerial'),):
-        if not path.exists():
-            continue
-        db = getattr(_tls, attr, None)
+    for name in ('aerial-coast.sqlite', 'aerial-detail.sqlite') if z >= 17 else ('aerial.sqlite',):
+        db = geo_db(name)
         if db is None:
-            db = sqlite3.connect(ro_uri(path), uri=True, check_same_thread=False)
-            setattr(_tls, attr, db)
+            continue
         try:
             r = db.execute('SELECT jpg FROM tile WHERE z=? AND x=? AND y=?', (z, x, y)).fetchone()
         except sqlite3.Error:
@@ -1003,7 +1006,7 @@ def aerial_tile(z, x, y):
 
 def aerial_coast_building():
     """Is tools/build_aerial_coast.py writing aerial-coast.sqlite right now (no 'built' stamp yet)?"""
-    db = getattr(_tls, 'aerial_coast', None) if AERIAL_COAST.exists() else None
+    db = geo_db('aerial-coast.sqlite')
     try:
         return db is not None and db.execute("SELECT 1 FROM meta WHERE key='built'").fetchone() is None
     except sqlite3.Error:
@@ -1014,11 +1017,9 @@ def bldg3d(x14, y14):
     """Every footprint (with height) centred in zoom-14 tile x14/y14, for the 3D view, as little-endian int32:
     [number of Microsoft ints] + Microsoft records [npts, height_dm, X0, Y0, dX1, dY1, ...] (SoCal included)
     + OpenStreetMap records [npts, height_dm, min_height_dm, is_part, X0, Y0, ...] (tools/build_osm_heights.py)."""
-    if not BLDGDB.exists():
-        return b''
-    db = getattr(_tls, 'bldg', None)
+    db = geo_db('buildings.sqlite')
     if db is None:
-        db = _tls.bldg = sqlite3.connect(ro_uri(BLDGDB), uri=True, check_same_thread=False)
+        return b''
     def rows(table):
         try:
             return [zlib.decompress(d) for (d,) in db.execute(f'SELECT data FROM {table} WHERE x=? AND y=?', (x14, y14))]
@@ -1030,7 +1031,7 @@ def bldg3d(x14, y14):
 
 def ms_buildings(layers, z, x, y, tol, version):
     """Add national building footprints (outside the detailed SoCal map) to a z>=15 tile."""
-    if not BLDGDB.exists():
+    if geo_db('buildings.sqlite') is None:
         return
     span = 1 << (30 - z); pad = span // 25
     X0, Y0 = x * span - pad, y * span - pad
@@ -1081,21 +1082,19 @@ HELP = {'hospital': 'Hospital', 'clinic': 'Clinic', 'doctors': 'Doctor', 'pharma
 
 CROP_KINDS = {'orchard', 'vineyard', 'berries', 'perennial_veg'}
 RESOURCE_KINDS = {'mineral', 'oil_gas_well', 'boat_launch', 'fish_stocking', 'dam', 'reservoir', 'lake', 'pond'} | CROP_KINDS
-WATERDB = HERE / 'derived/geo/water.sqlite'
-CROPDB = HERE / 'derived/geo/crops.sqlite'
 
 
 def resource_dbs(kinds):
-    """Point databases holding these resource kinds: the library's resource atlas and the derived water inventory."""
+    """Point databases holding these resource kinds: the map's resource atlas and the derived water inventory."""
     water = {'dam', 'reservoir', 'lake', 'pond'}
     out = []
-    if set(kinds) - water - CROP_KINDS and (LIB / 'geography/resources/atlas.sqlite').exists():
-        out.append(LIB / 'geography/resources/atlas.sqlite')
-    if set(kinds) & water and WATERDB.exists():
-        out.append(WATERDB)
-    if set(kinds) & CROP_KINDS and CROPDB.exists():
-        out.append(CROPDB)
-    return out
+    if set(kinds) - water - CROP_KINDS:
+        out.append(atlas_db())
+    if set(kinds) & water:
+        out.append(geo_dir() / 'water.sqlite')
+    if set(kinds) & CROP_KINDS:
+        out.append(geo_dir() / 'crops.sqlite')
+    return [path for path in out if path.exists()]
 
 
 def resource_near(lat, lon, cls, limit):
@@ -1120,7 +1119,7 @@ def resource_near(lat, lon, cls, limit):
 
 
 def resource_view(west, south, east, north, zoom, kinds):
-    path = LIB / 'geography/resources/atlas.sqlite'
+    path = atlas_db()
     if not path.exists():
         return {'points': [], 'records': 0}
     kinds = [k for k in kinds if k in RESOURCE_KINDS]
@@ -1166,8 +1165,8 @@ def _resource_summary(cls, detail):
     return ' · '.join(out)
 
 
-@functools.lru_cache(maxsize=1)
-def socal_classes():
+@functools.lru_cache(maxsize=8)
+def socal_classes(geo):
     """Service classes the detailed SoCal map has; for anything else (e.g. fuel) the national points are the only ones."""
     db = mapdb()
     return frozenset(r[0] for r in db.execute('SELECT DISTINCT cls FROM poi')) if db else frozenset()
@@ -1181,9 +1180,6 @@ def _poi_sources(west, south, east, north):
     nat = national_mapdb()
     if nat is not None:
         dedupe = east >= -121.4 and west <= -114.1 and north >= 32.5 and south <= 35.9 and mapdb() is not None
-        if dedupe and not getattr(_tls, 'socal_fn', False):
-            nat.create_function('socal', 3, lambda cls, lo, la: 1 if cls in socal_classes() and in_socal(lo, la) else 0, deterministic=True)
-            _tls.socal_fn = True
         out.append((nat, dedupe))
     return out
 
@@ -1235,7 +1231,7 @@ def _pins(west, south, east, north, cx, cy, kinds, version):
                    "COUNT(DISTINCT CASE WHEN r.kind='fish_stocking' THEN r.name ELSE r.source_id END) "
                    "FROM spatial s CROSS JOIN resource r ON r.id=s.id WHERE s.minx>=? AND s.maxx<=? AND s.miny>=? AND s.maxy<=? "
                    "AND r.kind IN (%s) GROUP BY r.kind, CAST((r.lon+180)/? AS INT), CAST((r.lat+90)/? AS INT)" % ','.join('?' * len(resources)))
-            g = 3 if path == CROPDB and cx > 1e-5 else 1  # farm blocks are dense: group them more coarsely (the colour overlay shows the detail)
+            g = 3 if path.name == 'crops.sqlite' and cx > 1e-5 else 1  # farm blocks are dense: group them more coarsely (the colour overlay shows the detail)
             for k, n, la, lo, x0, x1, y0, y1, name, detail, source, sites in rdb.execute(sql, (west, east, south, north, *resources, cx * g, cy * g)):
                 add(k, n, sites, la, lo, x0, x1, y0, y1, name or '', json.loads(detail or '{}') if sites == 1 else {}, source or '')
         finally:
@@ -1318,8 +1314,8 @@ def near(lat, lon, classes, limit=8):
             for source in sources:
                 found = source.execute('SELECT cls,name,lon,lat FROM poi WHERE cls=? AND lon BETWEEN ? AND ? AND lat BETWEEN ? AND ?',
                                        (cls, lon - d, lon + d, lat - d, lat + d)).fetchall()
-                if source is not db and db is not None and cls in socal_classes():
-                    found = [r for r in found if not in_socal(r[2], r[3])]
+                if source is not db and db is not None and cls in socal_classes(geo_dir()):
+                    found = [r for r in found if not in_socal(r[2], r[3], geo_dir())]
                 rows.extend(found)
             rows = list({(r[0],r[1],round(r[2],5),round(r[3],5)):r for r in rows}.values())
             d *= 2
@@ -1370,13 +1366,14 @@ def word_sets(words):
 
 def water_places(q, limit=10, near=None):
     """Named lakes, reservoirs and dams matching the query (generic words like 'lake' only help ranking)."""
-    if not WATERDB.exists():
+    path = geo_dir() / 'water.sqlite'
+    if not path.exists():
         return []
     words = [w.lower() for w in re.findall(r'\w+', q)]
     core = [w for w in words if w not in WATER_WORDS]
     if not core:
         return []
-    db = sqlite3.connect(ro_uri(WATERDB), uri=True)
+    db = sqlite3.connect(ro_uri(path), uri=True)
     try:
         try:
             rows, full = [], False
@@ -1423,7 +1420,8 @@ def places(q, limit=20, near=None):
         found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
         if found:
             return found
-    if not PLACEDB.exists():
+    path = geo_dir() / 'places.sqlite'
+    if not path.exists():
         return []
     words = re.findall(r'\w+', NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', q))
     if not words:
@@ -1433,7 +1431,7 @@ def places(q, limit=20, near=None):
     word_groups = (words,) if assembly_lookup else word_sets(words)
     rows = []
     full = False
-    db = sqlite3.connect(ro_uri(PLACEDB), uri=True)
+    db = sqlite3.connect(ro_uri(path), uri=True)
     try:  # closed here, so the file can be removed or replaced afterwards (Windows refuses while it is open)
         for ws in word_groups:
             if full and len(ws) < len(words):
@@ -1478,7 +1476,7 @@ def places(q, limit=20, near=None):
             continue
         seen.add(k)
         out.append({'name': name, 'kind': kind, 'detail': detail, 'lat': lat, 'lon': lon, 'source': src,
-                    'onMap': bool(pack_info()) or 32.5 < lat < 35.9 and -121.4 < lon < -114.1})
+                    'onMap': bool(pack_info() or shown_map()) or 32.5 < lat < 35.9 and -121.4 < lon < -114.1})
         if len(out) >= limit:
             break
     water = [] if assembly_lookup else water_places(q, near=near)
@@ -1535,7 +1533,7 @@ SOURCES_PAGE = 'documents/lastbook/sources-and-permissions.html'   # every pack'
 
 
 def has_aerial():
-    return any(p.exists() for p in (AERIALDB, AERIAL_DETAIL, AERIAL_COAST))
+    return any((geo_dir() / name).exists() for name in ('aerial.sqlite', 'aerial-detail.sqlite', 'aerial-coast.sqlite'))
 
 
 def _distinct(path, sql):
@@ -1550,13 +1548,13 @@ def _distinct(path, sql):
         db.close()
 
 
-@functools.lru_cache(maxsize=1)
-def map_contents():
-    """What a pack's map really holds, decided from its own files: which pin kinds, and the box they fall in. The rest of the map is the plain base."""
+@functools.lru_cache(maxsize=8)
+def map_contents(geo):
+    """What a pack's map, or an added one, really holds, decided from its own files: which pin kinds, and the box they fall in. The rest of the map is the plain base."""
     kinds, boxes = set(), []
-    for path in (MAPDB, HERE / 'derived/geo/national.sqlite'):
+    for path in (geo / 'map.sqlite', geo / 'national.sqlite'):
         kinds |= set(_distinct(path, 'SELECT DISTINCT cls FROM poi'))
-        if Path(path).exists():
+        if path.exists():
             db = sqlite3.connect(ro_uri(path), uri=True)
             try:
                 box = db.execute('SELECT MIN(lon),MIN(lat),MAX(lon),MAX(lat) FROM poi').fetchone()
@@ -1566,9 +1564,9 @@ def map_contents():
                 pass
             finally:
                 db.close()
-    for path in (LIB / 'geography/resources/atlas.sqlite', WATERDB, CROPDB):
+    for path in (atlas_db(), geo / 'water.sqlite', geo / 'crops.sqlite'):
         kinds |= set(_distinct(path, 'SELECT DISTINCT kind FROM resource'))
-    contours = any(r for r in _distinct(TERRAINDB, 'SELECT 1 FROM tile WHERE z>=11 LIMIT 1'))
+    contours = any(r for r in _distinct(geo / 'terrain.sqlite', 'SELECT 1 FROM tile WHERE z>=11 LIMIT 1'))
     bounds = None
     if boxes:
         bounds = [min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)]
@@ -1593,9 +1591,9 @@ def map_info():
         if p.exists() and label:
             geo.append({'label': label, 'status': status, 'path': rel, 'bytes': p.stat().st_size})
     geo.append({'label': 'US place names (USGS GNIS) and Census 2025 ZIP-code and county centres', 'status': 'Used by "Find a place", together with named lakes, reservoirs and dams', 'path': 'geography/geographic-names/'})
-    if WATERDB.exists():
+    if db := geo_db('water.sqlite'):
         try:
-            w = dict(sqlite3.connect(ro_uri(WATERDB), uri=True).execute('SELECT key,value FROM meta').fetchall())
+            w = dict(db.execute('SELECT key,value FROM meta').fetchall())
             nid = json.loads(w.get('nid', '{}'))
             states = [k[4:] for k in w if k.startswith('nhd:')]
             if nid:
@@ -1604,36 +1602,36 @@ def map_info():
                         'status': f'{len(states)} of 56 states and territories imported' if states else 'Downloading / importing'})
         except (sqlite3.Error, ValueError):
             pass
-    if TERRAINDB.exists():
+    if (geo_dir() / 'terrain.sqlite').exists():
         geo.append({'label': 'Elevation: shaded relief, contour lines, spot heights and 3D (USGS 3DEP, 30 m)', 'status': 'Whole US and territories'})
-    if CROPDB.exists():
+    if db := geo_db('crops.sqlite'):
         try:
-            c = json.loads(dict(sqlite3.connect(ro_uri(CROPDB), uri=True).execute('SELECT key,value FROM meta').fetchall()).get('built', '{}'))
+            c = json.loads(dict(db.execute('SELECT key,value FROM meta').fetchall()).get('built', '{}'))
             geo.append({'label': f"Orchards, vineyards & berry fields (USDA Cropland Data Layer {c.get('year', '')})",
                         'status': f"{c.get('cells', 0):,} mapped blocks in {c.get('states', 0)} states (lower 48)"})
         except (sqlite3.Error, ValueError):
             pass
-    if BLDGDB.exists():
+    if db := geo_db('buildings.sqlite'):
         try:
-            m = dict(sqlite3.connect(ro_uri(BLDGDB), uri=True).execute('SELECT key,value FROM meta').fetchall())
+            m = dict(db.execute('SELECT key,value FROM meta').fetchall())
             n, h = m.get('buildings'), m.get('osm_heights')
             geo.append({'label': 'Building outlines for the whole US, plus heights for 3D (Microsoft Global ML Building Footprints, 2026 release, ODbL; OpenStreetMap is used where its outlines are complete)',
                         'status': (f"{int(n):,} buildings, shown from street level zoom" + (f" · {int(h):,} OpenStreetMap buildings with measured heights in 3D" if h else '')) if n else 'Converting'})
         except (sqlite3.Error, ValueError):
             pass
     detail = None
-    if AERIAL_DETAIL.exists():
+    if db := geo_db('aerial-detail.sqlite'):
         try:
-            m = dict(sqlite3.connect(ro_uri(AERIAL_DETAIL), uri=True).execute('SELECT key,value FROM meta').fetchall())
+            m = dict(db.execute('SELECT key,value FROM meta').fetchall())
             detail = [float(v) for v in m['bbox'].split(',')] if m.get('bbox') else None
             geo.append({'label': 'Full-detail aerial photos, 30-60 cm (USGS NAIP Plus: USDA NAIP and high-resolution orthoimagery)',
                         'status': m.get('area', '') + ('' if m.get('built') else ' · downloading')})
         except (sqlite3.Error, ValueError, KeyError):
             pass
     rev = None
-    if AERIAL_COAST.exists():
+    if db := geo_db('aerial-coast.sqlite'):
         try:
-            m = dict(sqlite3.connect(ro_uri(AERIAL_COAST), uri=True).execute('SELECT key,value FROM meta').fetchall())
+            m = dict(db.execute('SELECT key,value FROM meta').fetchall())
             # zoom 17+ photo URLs carry this, so browsers (which keep photo tiles a week) fetch a rebuilt layer afresh
             rev = (m.get('rev') or '') + ('' if m.get('built') else '.building')
             geo.append({'label': 'Sharpest aerial photos, 25 cm, 2024-25 (NOAA coastal mapping, public domain)',
@@ -1641,39 +1639,40 @@ def map_info():
         except (sqlite3.Error, ValueError):
             pass
     tdetail = None
-    if TERRAIN_DETAIL.exists():
+    if db := geo_db('terrain-detail.sqlite'):
         try:
-            m = dict(sqlite3.connect(ro_uri(TERRAIN_DETAIL), uri=True).execute('SELECT key,value FROM meta').fetchall())
+            m = dict(db.execute('SELECT key,value FROM meta').fetchall())
             tdetail = [float(v) for v in m['circle'].split(',')] if m.get('circle') else None
             geo.append({'label': 'Detailed elevation from 1 m lidar: relief, 5 ft contours, exact heights (USGS 3DEP)',
                         'status': m.get('area', '') + ('' if m.get('built') else ' · building')})
         except (sqlite3.Error, ValueError, KeyError):
             pass
-    if AERIALDB.exists():
+    if (geo_dir() / 'aerial.sqlite').exists():
         geo.append({'label': 'Aerial photos, whole US (USGS The National Map: USDA NAIP and other orthoimagery)', 'status': 'Zoom 0-15 nationwide, 16 in California and towns · downloading'})
-    pack = pack_info()
     extra = {'aerial': has_aerial()}
-    if pack:
-        extra.update(map_contents())
+    if pack_info() or shown_map():
+        extra.update(map_contents(geo_dir()))
         geo = pack_datasets(extra)
     return {**extra, 'meta': meta, 'datasets': geo, 'national': {k: v for k, v in national_status().items() if k not in ('source', 'database')}, 'version': data_version(), 'aerial_detail': detail, 'aerial_rev': rev, 'terrain_circle': tdetail}
 
 
 def pack_datasets(have):
-    """The panel beside a pack's map says only what this pack's map files hold."""
+    """The panel beside a pack's map, or an added one, says only what that map's files hold."""
+    geo = geo_dir()
     area = 'the area this map details' if have['bounds'] else 'the whole US'
-    out = [{'label': 'Main roads, towns and water for the whole US (OpenStreetMap, USGS)', 'status': 'Shown at every zoom level'}]
+    out = [{'label': 'Roads, towns and water (OpenStreetMap)' if shown_map() else 'Main roads, towns and water for the whole US (OpenStreetMap, USGS)',
+            'status': 'Shown at every zoom level'}]
     if have['detail']:
         out.append({'label': f'Streets, places and help points (OpenStreetMap) for {area}', 'status': 'Street detail stops at the edge of this area.' if have['bounds'] else 'Shown when you zoom in'})
     else:
         out.append({'label': 'No street detail or help points', 'status': 'This download has only the base map. Hospitals, water taps and side streets are not in it.'})
-    if PLACEDB.exists():
-        out.append({'label': 'Place names (USGS GNIS, Census 2025 ZIP codes and counties)', 'status': 'Used by "Find a town, ZIP or place"'})
-    if TERRAINDB.exists():
+    if (geo / 'places.sqlite').exists():
+        out.append({'label': 'Place names' if shown_map() else 'Place names (USGS GNIS, Census 2025 ZIP codes and counties)', 'status': 'Used by "Find a town, ZIP or place"'})
+    if (geo / 'terrain.sqlite').exists():
         out.append({'label': 'Elevation (USGS 3DEP)', 'status': 'Shaded relief. Contour lines only where this map has fine detail.' if have['detail'] else 'Shaded relief at broad zoom levels'})
-    if BLDGDB.exists():
+    if (geo / 'buildings.sqlite').exists():
         out.append({'label': 'Building outlines (Microsoft Global ML Building Footprints, ODbL; OpenStreetMap)', 'status': f'For {area}, shown from street level zoom'})
-    if CROPDB.exists():
+    if (geo / 'crops.sqlite').exists():
         out.append({'label': 'Orchards, vineyards and berry fields (USDA Cropland Data Layer)', 'status': f'For {area}'})
     return out
 
@@ -1905,6 +1904,7 @@ class Handler(library.Handler):
             traceback.print_exc()
             return self.send_error(500)
 
+    @one_map
     def do_POST(self):
         try:
             return self.handle_post()
@@ -2002,6 +2002,7 @@ class Handler(library.Handler):
             traceback.print_exc()
             emit({'type': 'error', 'error': 'internal', 'text': f'The assistant stopped on an internal error ({type(e).__name__}).'})
 
+    @one_map
     def do_GET(self):
         try:
             if not self.host_ok():
@@ -2016,6 +2017,10 @@ class Handler(library.Handler):
             if not self.path_ok(path):
                 return self.send_json({'error': 'not found'}, 404)
             qs = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+            if path.startswith('/api/map/') and 'v' in qs:   # the map its address names (data_version), or a browser could keep a tile of the map just chosen under the last one's address
+                folder = qs['v'].rpartition('~')[0]
+                if not folder or install.added_map(HERE, folder):   # else a copy that has been replaced: the map shown now
+                    _tls.shown = folder or None
             if path.startswith('/api/setup/'):
                 return setup_api.handle(self, 'GET', path)
             if path.startswith('/api/update/'):
@@ -2147,7 +2152,7 @@ class Handler(library.Handler):
                 sources = (catalog()['by_path'].get(SOURCES_PAGE) or {}).get('id')
                 return self.send_json({**{k: s.get(k) for k in ('resources', 'pdfs', 'pdf_pages', 'web_pages', 'videos', 'collections', 'document_bytes')},
                                        'zims': zim_names(), 'sources': sources, 'pack': bool(pack_info()),
-                                       'pins': bool(map_contents()['layers']) if pack_info() else True})
+                                       'pins': bool(map_contents(geo_dir())['layers']) if pack_info() or shown_map() else True})
             if path.startswith('/api/') and path not in self.LIBRARY_ROUTES:
                 return self.send_json({'error': 'not found'}, 404)
             return super().do_GET()

@@ -244,7 +244,7 @@ class Lookup(unittest.TestCase):
         with mock.patch.object(sys, 'platform', 'win32'), \
                 mock.patch.dict(sys.modules, {'shell_windows': SimpleNamespace(pick_folder=picker)}):
             self.assertEqual(main.pick_folder(files=True), str(self.tmp / 'model.gguf'))
-            picker.assert_called_once_with('Choose a library zip or model file', main.app_folders()[1], files=True)
+            picker.assert_called_once_with('Choose a library zip, map zip or model file', main.app_folders()[1], files=True)
 
     def test_model_discovery_stays_inside_selected_library(self):
         import llm_local

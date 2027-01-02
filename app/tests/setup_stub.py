@@ -413,9 +413,15 @@ class H(BaseHTTPRequestHandler):
             if body.get('library'):
                 return self.send(200, {'path': None, 'cancelled': True})
             other = 'D:\\LastbookData' if STUB.s['hardware']['os'] == 'windows' else '/Volumes/Big Disk/LastbookData'
+            if body.get('files'):
+                other = other.replace('LastbookData', 'Lastbook-Map-RJ.zip')
             if STUB.s['hardware']['os'] == 'macos':
                 STUB.s['hardware']['disks'].append({'path': '/Volumes/Big Disk', 'name': 'Big Disk', 'free_bytes': 1800 * GB, 'total_bytes': 2000 * GB})
             return self.send(200, {'path': other, 'free_bytes': 1800 * GB, 'disk': 'Data (D:)' if STUB.s['hardware']['os'] == 'windows' else 'Big Disk'})
+        if a == 'maps':      # a map the person built: any .zip is taken for one
+            if not str(body.get('file')).endswith('.zip'):
+                return self.send(400, {'error': 'Lastbook cannot find that file.', 'code': 'missing'})
+            return self.send(200, {'shown': 'RJ-1', 'added': [{'folder': 'RJ-1', 'name': 'RJ'}]})
         if a == 'updates':
             if STUB.s.get('updates_fail'):
                 return self.send(400, {'error': 'Lastbook could not save this setting. Try again.', 'code': 'save'})

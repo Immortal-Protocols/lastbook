@@ -146,7 +146,7 @@ def choose_folder(title, message):
 def pick(files, start):
     """For setup's Choose… buttons. Called on the main thread (main.pick_folder posts it here)."""
     parent = SHELL.window if SHELL else None
-    return _chooser('Choose a library zip or model file' if files else 'Choose a folder', parent, files, start) or None
+    return _chooser('Choose a library zip, map zip or model file' if files else 'Choose a folder', parent, files, start) or None
 
 
 # --------------------------------------------------------------------------------------------------------- one copy only --

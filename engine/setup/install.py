@@ -451,7 +451,7 @@ def stage_switch(pend, new_lib, target, model_file=None, kind=None, model_sha256
 
 
 def carry_over(old, new, moved=None):
-    """What belongs to the person, not the pack, goes with them: the model file, address indexes, and the AI's on/off setting.
+    """What belongs to the person, not the pack, goes with them: the model file, address indexes, the AI's on/off setting and its own settings.
     Each move is added to `moved` as it happens, so a caller still knows what moved when a later move raises."""
     old, new = Path(old), Path(new)
     moved = [] if moved is None else moved
@@ -472,10 +472,11 @@ def carry_over(old, new, moved=None):
             if source.is_file() and re.fullmatch(r'[A-Z]{2}\.(sqlite|json)', source.name) and not dest.exists():
                 os.replace(source, dest)
                 moved.append(dest)
-    state = old / 'derived' / 'llm' / 'state.json'
-    if state.is_file():      # copied, not moved: copied again over one a refused switch left, as the person may have changed it since
-        (new / 'derived' / 'llm').mkdir(parents=True, exist_ok=True)
-        shutil.copy2(state, new / 'derived' / 'llm' / 'state.json')
+    for name in ('state.json', 'config.json'):
+        kept = old / 'derived' / 'llm' / name
+        if kept.is_file():      # copied, not moved: copied again over one a refused switch left, as the person may have changed it since
+            (new / 'derived' / 'llm').mkdir(parents=True, exist_ok=True)
+            shutil.copy2(kept, new / 'derived' / 'llm' / name)
     return moved
 
 

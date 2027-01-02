@@ -9,6 +9,7 @@ import retrieval
 from engine import encyclopedias
 from engine.paths import ro_uri
 from engine import page_tables
+from engine.setup import ai_settings
 
 import os
 from engine.model_server import LOOPBACK, loopback_base, model_open   # noqa: F401  (LOOPBACK and model_open: also used by the tests)
@@ -23,8 +24,6 @@ MODELS_URL = BASE + '/v1/models'
 MODEL = os.environ.get('SURVIVAL_MODEL', 'deepseek-v4.1-flash')
 STARTED_WITH = (BASE, MODEL)
 CHOSEN = False  # True while a model server the person chose in Setup answers, instead of Lastbook's own local AI (#78)
-# Some servers' thinking models (Ollama's gemma4) spend a whole round's tokens thinking at 'low'; 'none' answers straight away.
-REASONING_EFFORT = os.environ.get('SURVIVAL_REASONING_EFFORT', 'low')
 MAX_ROUNDS = 2  # tool rounds; then the model must answer with what it has
 S = None        # server module, set by init()
 INDEX = None    # retrieval.Index
@@ -529,7 +528,7 @@ def _http_round(msgs, tools, cancelled, wrote, set_state):
         if i > 0 and m['role'] == 'system':
             m = {**m, 'role': 'user', 'content': '[Note from the Lastbook app, not from the person]\n' + m['content']}
         wire.append(m)
-    body = {'model': MODEL, 'messages': wire, 'stream': True, 'temperature': 0.2, 'max_tokens': ROUND_TOKENS, 'reasoning_effort': REASONING_EFFORT}
+    body = {'model': MODEL, 'messages': wire, 'stream': True, 'temperature': 0.2, 'max_tokens': ROUND_TOKENS, 'reasoning_effort': ai_settings.get('reasoning_effort')}
     if tools:
         body['tools'] = tools
     req = urllib.request.Request(MODEL_URL, json.dumps(body).encode(), {'Content-Type': 'application/json'})

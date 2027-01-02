@@ -110,6 +110,39 @@ class Catalogues(unittest.TestCase):
             catalogues.check_assets(web, generated)
 
 
+class SetupSpaceCopy(unittest.TestCase):
+    """Issue #681: Setup's larger figure is space needed during installation, and it includes the temporary archive.
+    es-419, de and zh-Hans omit these messages and fall back to English. nl and vi already translate every setup string."""
+
+    @classmethod
+    def setUpClass(cls):
+        load = lambda name: json.loads((ROOT / 'translations' / 'desktop' / name).read_text(encoding='utf-8'))
+        cls.en, cls.nl, cls.vi = load('en.json'), load('nl.json'), load('vi.json')
+        cls.partial = {name: load(name + '.json') for name in ('es-419', 'de', 'zh-Hans')}
+
+    def test_english_label_and_archive_note(self):
+        self.assertEqual(self.en['setup.spaceNeeded'], 'Space needed during installation')
+        self.assertEqual(self.en['setup.spaceIncludesArchive'], 'Includes the temporary archive.')
+        setup = (ROOT / 'web' / 'setup.js').read_text(encoding='utf-8')
+        self.assertIn("i18n('setup.spaceNeeded')}>Space needed during installation", setup)
+        self.assertIn("i18n('setup.spaceIncludesArchive')}>Includes the temporary archive.", setup)
+
+    def test_complete_catalogues_translate_it(self):
+        self.assertEqual(self.nl['setup.spaceNeeded'], 'Benodigde ruimte tijdens het installeren')
+        self.assertEqual(self.nl['setup.spaceIncludesArchive'], 'Inclusief het tijdelijke archief.')
+        self.assertEqual(self.vi['setup.spaceNeeded'], 'Dung lượng cần khi cài đặt')
+        self.assertEqual(self.vi['setup.spaceIncludesArchive'], 'Gồm tệp lưu trữ tạm thời.')
+        for key in ('setup.spaceNeeded', 'setup.spaceIncludesArchive'):
+            self.assertNotEqual(self.nl[key], self.en[key])
+            self.assertNotEqual(self.vi[key], self.en[key])
+
+    def test_partial_catalogues_fall_back_to_english(self):
+        for name, loc in self.partial.items():
+            with self.subTest(locale=name):
+                self.assertNotIn('setup.spaceNeeded', loc)
+                self.assertNotIn('setup.spaceIncludesArchive', loc)
+
+
 class FallbackWording(unittest.TestCase):
     """language.unavailable is shown in English when the saved language's catalogue cannot load (web/i18n-app.js), whichever
     language that is. The selector offers more than one translated language, so the message must not name one."""

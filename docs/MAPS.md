@@ -170,6 +170,10 @@ OpenStreetMap.
 
 [REGIONS-CR.md](REGIONS-CR.md) does the same for Costa Rica as one country-wide region, with Isla del Coco and the Gran Área Metropolitana noted.
 
+[PILOT-NO-OSLO.md](PILOT-NO-OSLO.md) tests the [Norway proposal](REGIONS-NO.md) in Oslo (`NO-03`).
+[`tools/build_pilot_no_oslo.py`](../tools/build_pilot_no_oslo.py) builds a standalone street index and keeps
+cadastral addresses separate. Search runs in the tool. The app and Setup do not use this pilot.
+
 ### To do: maps for every place on Earth
 
 The goal is a detailed map for any place a person lives.

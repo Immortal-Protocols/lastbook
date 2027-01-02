@@ -193,6 +193,10 @@ The design discussion is in #23, #25, #31 and #95.
 
 ## Building the place finder for a region outside the US
 
+The [Swiss places and help-points pilot](PILOT-CH-PLACES.md) uses `tools/build_pilot_ch.py` to
+cut the OSM extract to the Swiss border, preserve both enclave holes and index multilingual names.
+It stays local. Keep its POI-only `national.sqlite` separate from installed maps.
+
 `tools/build_places_region.py` builds the two files the app already reads — `places.sqlite` (`place` +
 `place_fts`) and the `poi` table of `national.sqlite` — from one OpenStreetMap extract, so a region does not
 need a federal gazetteer of its own. Each region writes into its own directory

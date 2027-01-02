@@ -1,0 +1,314 @@
+{
+  "country": "Canada",
+  "code": "CA",
+  "calling_code": "+1",
+  "languages": [
+    "en",
+    "fr"
+  ],
+  "general": "911",
+  "services": [
+    {
+      "kind": "general",
+      "name": "9-1-1",
+      "number": "911",
+      "how": [
+        "call"
+      ],
+      "works_from": [
+        "mobile",
+        "landline"
+      ],
+      "works_from_source": "https://ised-isde.canada.ca/site/emergency-communications/en",
+      "free": null,
+      "keywords": {
+        "en": [
+          "emergency",
+          "police",
+          "fire",
+          "ambulance",
+          "911",
+          "text with 911"
+        ],
+        "fr": [
+          "urgence",
+          "police",
+          "pompiers",
+          "ambulance",
+          "secours",
+          "911",
+          "message texte"
+        ]
+      },
+      "when": "Call for help from police, fire departments, and ambulances when someone is in immediate danger or needs urgent medical support. In an emergency or to save a life, call; do not call if it is not an emergency. You cannot currently text 9-1-1. Text with 9-1-1 is separate from sending a text message to 9-1-1: it is text-message access for people with a hearing or speech impairment, in most areas of Canada. Once it is available in their area, they register with their wireless service provider. In an emergency, a registered user first dials 9-1-1, and the operator then receives a notification to communicate with them by text message. The call is free from any Canadian telephone number. Some areas do not have 9-1-1 service: call the local police emergency number there. Keep local police, fire, and hospital numbers as well, in case 911 services become inoperative. During a telecommunications emergency, use a wired phone rather than a wireless phone if you can. If a 911 call does not connect right away, do not hang up; it can take seconds or minutes, and if it fails, wait at least 10 seconds and try again.",
+      "source": [
+        "https://www.canada.ca/en/services/policing/emergencies/preparedness/get-prepared/emergency-planning-resources/children.html",
+        "https://www.canada.ca/en/services/policing/emergencies/preparedness/get-prepared/emergency-preparedness-week/toolkit/sample-articles.html",
+        "https://www.canada.ca/en/employment-social-development/services/foreign-workers/report-abuse.html",
+        "https://justice.canada.ca/eng/cj-jp/fv-vf/help-aide.html",
+        "https://ised-isde.canada.ca/site/emergency-communications/en",
+        "https://crtc.gc.ca/eng/phone/911/can.htm#s2"
+      ],
+      "area_whole_country": false,
+      "area": "Communities in Canada that have 9-1-1 service",
+      "checked_on": "2026-12-17",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "9-8-8: Suicide Crisis Helpline",
+      "number": "988",
+      "how": [
+        "call",
+        "sms"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://crtc.gc.ca/eng/phone/988.htm",
+      "keywords": {
+        "en": [
+          "suicide",
+          "crisis",
+          "mental health",
+          "suicide prevention",
+          "988"
+        ],
+        "fr": [
+          "suicide",
+          "crise",
+          "santé mentale",
+          "prévention du suicide",
+          "988"
+        ]
+      },
+      "when": "Canada's national line for a mental health crisis or suicide prevention. Call or text if you are thinking about suicide, or if you are worried about someone else. The service is free and confidential, in English and French, 24 hours a day, 7 days a week, 365 days a year, for anyone in Canada. Other languages are available by request, and the line can be reached through the Canada Video Relay Service. A call or text is routed by the phone number's area code, not by where the person is: a person in Vancouver who dials from a number with a Toronto area code is connected to a response centre in Toronto.",
+      "source": [
+        "https://crtc.gc.ca/eng/phone/988.htm",
+        "https://www.canada.ca/en/public-health/services/suicide-prevention/government-canada-doing-help-prevent-suicide.html",
+        "https://crtc.gc.ca/eng/archive/2025/2025-317.htm"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Poison centres (1-844-POISON-X)",
+      "number": "1 844 764 7669",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "poison",
+          "poisoning",
+          "poison centre",
+          "toxic"
+        ],
+        "fr": [
+          "poison",
+          "empoisonnement",
+          "intoxication",
+          "centre antipoison",
+          "toxique"
+        ]
+      },
+      "when": "Toll-free line to the nearest poison centre for people in Canada other than Québec and Nunavut. Canadian poison centres operate 24 hours a day, seven days a week, and can be reached at this helpline. In Québec, call 1 800 463 5060. In Nunavut, contact the local public health unit; this number is not the public line there.",
+      "source": [
+        "https://www.canada.ca/en/health-canada/services/cosmetics/children.html",
+        "https://www.canada.ca/en/services/policing/emergencies/preparedness/get-prepared/hazards-emergencies/chemical-releases/how-prepare.html"
+      ],
+      "area_whole_country": false,
+      "area": "Canada except Québec and Nunavut",
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "poison",
+      "name": "Centre antipoison du Québec",
+      "number": "1 800 463 5060",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": true,
+      "free_source": "https://www.ciusss-capitalenationale.gouv.qc.ca/antipoison/a-propos-de-nous/missions-mandat",
+      "keywords": {
+        "en": [
+          "poison",
+          "poisoning",
+          "quebec poison centre",
+          "toxic"
+        ],
+        "fr": [
+          "centre antipoison",
+          "empoisonnement",
+          "intoxication",
+          "poison",
+          "québec"
+        ]
+      },
+      "when": "Québec's poison centre, for a real or suspected acute poisoning. Nurses and doctors answer a free emergency telephone line 24 hours a day, 7 days a week, 365 days a year. They say what to do and, if they send the caller to a hospital emergency department, they warn the hospital. The centre does not answer questions about infection, electric shock, a bite from an animal that is not venomous, allergy, a poisoned animal, or chronic poisoning. Health Canada gives this number for people in Québec, and gives 1 844 764 7669 for people in Canada other than Québec and Nunavut.",
+      "source": [
+        "https://www.ciusss-capitalenationale.gouv.qc.ca/antipoison/a-propos/nous-joindre",
+        "https://www.ciusss-capitalenationale.gouv.qc.ca/antipoison/a-propos-de-nous/missions-mandat",
+        "https://www.canada.ca/en/health-canada/services/cosmetics/children.html"
+      ],
+      "url": "https://www.ciusss-capitalenationale.gouv.qc.ca/antipoison/",
+      "area_whole_country": false,
+      "area": "Québec",
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "other",
+      "name": "811 health line",
+      "number": "811",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": false,
+      "free_source": "https://crtc.gc.ca/eng/archive/2022/2022-234.htm",
+      "keywords": {
+        "en": [
+          "health line",
+          "nurse",
+          "health advice",
+          "telehealth",
+          "811",
+          "healthlink",
+          "option 1",
+          "option 2"
+        ],
+        "fr": [
+          "info-santé",
+          "info-social",
+          "télé-soins",
+          "infirmière",
+          "conseil santé",
+          "811",
+          "ligne santé",
+          "option 1",
+          "option 2"
+        ]
+      },
+      "when": "Not an emergency: for immediate danger or urgent medical help, call 911. What 811 offers varies by province and territory. For example, Health Canada's substance-use page describes HealthLink BC (a health-services navigator or a registered nurse, 24/7 health advice), Alberta's Health Link (free 24/7 nurse advice), and Saskatchewan's HealthLine (free 24/7 mental health and addictions support from registered nurses and social workers). In Québec, dial 811 and choose an option. Option 1, Info-Santé, is a free and confidential consultation with a nurse for a non-urgent health issue, 24 hours a day, 365 days a year. Anyone living in Québec can call for themselves or a family member. For a serious problem or an emergency, dial 9-1-1 or go to the emergency room. Info-Santé is available in all regions of Quebec except the Cree Territory of James Bay and Nunavik. Option 2, Info-Social, is a free and confidential consultation with a psychosocial worker, 24 hours a day, 365 days a year. Anyone who lives in Québec can call for themselves or for a family member or friend. A person who lives in Québec cannot call Info-Social if they are outside Québec. It is available in all regions of Québec except the Cree Territory of James Bay and Nunavik, from a landline or a cell phone with a Québec number. Option 3, the Primary Care Access Point, is reserved for people who do not have a family doctor: a nurse offers recommendations for self-care at home and, if necessary, refers them to the most appropriate health professional. The CRTC says callers bear the cost of an 811 call from a mobile or pay phone.",
+      "source": [
+        "https://www.canada.ca/en/health-canada/services/substance-use/get-help-with-substance-use.html",
+        "https://www.quebec.ca/en/health/finding-a-resource/info-sante-811",
+        "https://www.quebec.ca/en/health/finding-a-resource/info-social-811"
+      ],
+      "area_whole_country": false,
+      "area": "Varies by province and territory. For example, British Columbia, Alberta, Saskatchewan, and Québec.",
+      "checked_on": "2026-12-17",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Hope for Wellness Help Line",
+      "number": "1 855 242 3310",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "hope for wellness",
+          "indigenous",
+          "first nations",
+          "inuit",
+          "métis",
+          "crisis"
+        ],
+        "fr": [
+          "espoir pour le mieux-être",
+          "autochtone",
+          "première nation",
+          "inuit",
+          "métis",
+          "crise"
+        ]
+      },
+      "when": "For First Nations, Inuit, and Métis Peoples across Canada: emotional support, crisis intervention, or referral to community services, 24 hours a day, 7 days a week. Support is in English and French and, by request, in Cree, Ojibway, and Inuktitut. The call is toll-free. The same service also offers an online chat.",
+      "source": [
+        "https://www.canada.ca/en/public-health/services/mental-health-services/mental-health-get-help.html",
+        "https://crtc.gc.ca/eng/phone/988.htm"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Kids Help Phone",
+      "number": "1 800 668 6868",
+      "how": [
+        "call"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "kids help phone",
+          "children",
+          "youth",
+          "counselling",
+          "crisis"
+        ],
+        "fr": [
+          "jeunesse j'écoute",
+          "enfants",
+          "jeunes",
+          "aide",
+          "crise"
+        ]
+      },
+      "when": "Confidential, anonymous care from trained responders for Canadians aged 5 to 29, 24 hours a day, 7 days a week, across Canada. The call is toll-free. Text CONNECT to 686868 for the text line, which the same pages list as available 24 hours a day. Online chat is on the Kids Help Phone website.",
+      "source": [
+        "https://www.canada.ca/en/public-health/services/mental-health-services/mental-health-get-help.html",
+        "https://crtc.gc.ca/eng/phone/988.htm"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    },
+    {
+      "kind": "crisis",
+      "name": "Kids Help Phone, text",
+      "number": "686868",
+      "how": [
+        "sms"
+      ],
+      "works_from": [],
+      "free": null,
+      "keywords": {
+        "en": [
+          "kids help phone",
+          "text",
+          "children",
+          "youth",
+          "crisis"
+        ],
+        "fr": [
+          "jeunesse j'écoute",
+          "texto",
+          "enfants",
+          "jeunes",
+          "crise"
+        ]
+      },
+      "when": "Text the word CONNECT to this number for Kids Help Phone, 24 hours a day, 7 days a week, for Canadians aged 5 to 29, across Canada. The phone line is 1 800 668 6868.",
+      "source": [
+        "https://www.canada.ca/en/public-health/services/mental-health-services/mental-health-get-help.html",
+        "https://crtc.gc.ca/eng/phone/988.htm"
+      ],
+      "area_whole_country": true,
+      "checked_on": "2026-12-16",
+      "verified": "official"
+    }
+  ]
+}

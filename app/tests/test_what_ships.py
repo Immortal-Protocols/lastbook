@@ -6,6 +6,7 @@ and no household area or working name in the web/ and content/ an app build pack
 
 Uses the made-up library in derived/app-build/testdata (no model). Never packaged."""
 import json, os, re, subprocess, sys, tempfile, unittest
+from unittest import mock
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -82,6 +83,14 @@ class Article(unittest.TestCase):
 
 class Guides(unittest.TestCase):
     """The made-up library holds none of the guides' documents and no encyclopedia, so nothing the guides name may show."""
+
+    def setUp(self):
+        # server reads its library folder once, when first imported: a test module run before this one may have imported
+        # it with the real library, which LASTBOOK_DATA above can no longer change
+        for p in (mock.patch.object(server, 'LIB', (DATA / 'library-data').resolve()),
+                  mock.patch.dict(server._cat, mtime=0), mock.patch.dict(server._excl, mtime=None, ids=set())):
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_nothing_shown_opens_nothing(self):
         self.assertEqual(server.zim_names(), [])

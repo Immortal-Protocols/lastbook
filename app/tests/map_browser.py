@@ -3,6 +3,7 @@
 The test library has no map data; where a map response matters it is stubbed with page.route.
     python3 -B app/tests/map_browser.py [--chromium /path/to/chromium]
 """
+import base64
 import json
 import re
 from urllib.parse import parse_qs
@@ -28,6 +29,98 @@ def view(page):
 
 
 class Map(ux_harness.LibraryTest):
+    def crop_map(self, metric, source, declaration=None):
+        """One apple block, both as a coloured patch and in the nearby list."""
+        page = self.open()
+        info = {**BASE_ONLY, 'layers': ['orchard'], 'units': 'metric' if metric else 'us'}
+        if metric:
+            info.update(meta={'region': 'Basse-Normandie', 'data_as_of': '2026-11-24T21:00:00Z'},
+                        credit='OpenStreetMap · IGN/ASP, RPG 2025', datasets=[dict(label='Basse-Normandie', status='IGN')])
+        apple = dict(cls='orchard', name='Apples', lat=49, lon=0, source=source)
+        if declaration:
+            apple['crop_declaration'] = declaration
+        detail = dict(crop='Apples', year=2025, crop_acres=24.7, perennial_acres=37.1)
+        if metric:
+            detail.update(crop_ha=10, perennial_ha=15.01)
+        area = '10 ha' if metric else '25 acres'
+        nearby = dict(apple, km=3.22, dir='N', detail=f'Apples · about {area} in this block')
+        page.route('**/api/map/info', lambda r: r.fulfill(json=info))
+        page.route('**/api/map/tile/**', lambda r: r.fulfill(json={'layers': {}}))
+        page.route('**/api/map/pins?*', lambda r: r.fulfill(json={'points': []}))
+        page.route('**/api/map/members?*', lambda r: r.fulfill(json={'items': [dict(apple, detail=detail)]}))
+        page.route('**/api/map/near?*', lambda r: r.fulfill(json=[nearby]))
+        # Apples in the crop palette. Two elevations (100 and 200 m) in terrain RGB.
+        for layer, colors in [('crops', ['#c82828', '#c82828']), ('terrain', ['#018a88', '#018e70'])]:
+            png = page.evaluate('''colors => {
+                const c = document.createElement('canvas'), g = c.getContext('2d');
+                c.width = c.height = 256;
+                colors.forEach((v, i) => { g.fillStyle = v; g.fillRect(i * 128, 0, 128, 256) });
+                return c.toDataURL().split(',')[1];
+            }''', colors)
+            page.route(f'**/api/map/{layer}/**', lambda r, *_, data=base64.b64decode(png): r.fulfill(content_type='image/png', body=data))
+        page.evaluate('location.hash = "#/map?lat=49&lon=0&z=13&layers=orchard"')
+        expect(page.locator('#near')).to_contain_text(area)
+        return page
+
+    def check_crop_cards(self, page, wording, year_label, area_label):
+        # No pins in view. Wait for the red overlay to draw, then click the patch itself.
+        page.wait_for_function('''() => {
+            const c = document.querySelector('#mapc');
+            const [r,g] = c.getContext('2d').getImageData(c.width/2+30,c.height/2,1,1).data;
+            return r - g > 80;
+        }''')
+        page.locator('#mapc').click()
+        card = page.locator('#card')
+        expect(card.locator('.caveat')).to_have_text(wording)
+        expect(card).to_contain_text(year_label)
+        expect(card).to_contain_text(area_label)
+        if 'IGN' in wording:
+            expect(card).not_to_contain_text(re.compile('USDA|satellite|acres', re.I))
+        page.click('#card .x')
+        page.click('#near button')
+        expect(card).to_be_visible()
+        expect(card).to_contain_text('Apples · about ' + ('10 ha' if 'IGN' in wording else '25 acres') + ' in this block')
+        expect(card.locator('.caveat')).to_have_text(wording)
+
+    def test_us_crop_cards(self):
+        page = self.crop_map(False, 'https://www.nass.usda.gov/Research_and_Science/Cropland/SARS1a.php')
+        self.check_crop_cards(page, 'USDA 2025 satellite crop map: usually right for big orchards, sometimes wrong for small ones. '
+                              'Trees and vines keep producing for decades but need water in dry regions and winter pruning. '
+                              'Private farmland — ask first.', 'Satellite crop map year', 'Acres of it in this ~600 m block')
+
+    def test_normandy_crop_cards(self):
+        page = self.crop_map(True, 'https://geoservices.ign.fr/rpg', 'IGN/ASP, RPG 2025')
+        self.check_crop_cards(page, 'IGN/ASP, RPG 2025. Farmers declared these parcels. Public access is unverified. '
+                              'Private farmland — ask first.', 'Declaration year', 'Crop area in this block (ha)')
+
+    def test_region_without_a_date_never_promises_the_us_date(self):
+        info = {**BERLIN, 'units': 'metric', 'credit': 'OpenStreetMap contributors',
+                'datasets': [dict(label='DE-BE', status='Geoportal Berlin')]}
+        page = self.base_only('#/map', info)
+        expect(page.locator('.maphead')).to_contain_text('DE-BE')
+        expect(page.locator('.maphead')).not_to_contain_text('25 Oct 2026')
+        expect(page.locator('.mapattr')).to_have_text('OpenStreetMap contributors')
+        expect(page.locator('#pq')).to_have_accessible_name('Find an address, town, postcode or place')
+        page.route('**/api/places?*', lambda r: r.fulfill(json=[]))
+        page.fill('#pq', 'unknown')
+        page.press('#pq', 'Enter')
+        expect(page.locator('#pres')).to_contain_text('Try a town or postcode.')
+
+    def test_map_units_credits_and_dates(self):
+        for metric in (False, True):
+            with self.subTest(metric=metric):
+                page = self.crop_map(metric, '')  # even on a metric map a legacy row keeps its source wording
+                expect(page.locator('#pq')).to_have_attribute('placeholder', 'Find an address, town or ' + ('postcode' if metric else 'ZIP'))
+                expect(page.locator('.maphead')).to_contain_text('2026-11-24' if metric else '25 Oct 2026')
+                expect(page.locator('.mapattr')).to_contain_text('IGN/ASP, RPG 2025' if metric else 'Microsoft buildings · USGS · USDA')
+                expect(page.locator('#map-us')).to_have_text('All' if metric else 'US')
+                expect(page.locator('#mscale')).to_have_text('1 km' if metric else '1 km · 3281 ft')
+                expect(page.locator('#near')).to_contain_text('3.2 km' if metric else '2.0 mi')
+                page.click('#near button')
+                expect(page.locator('#card .caveat')).to_contain_text('USDA 2025 satellite crop map')
+                expect(page.locator('#card .coords')).to_contain_text('Elevation 100 m' if metric else 'Elevation 328 ft (100 m)')
+                page.click('#map-3d')
+                expect(page.locator('.t3d .hint')).to_contain_text('100–200 m' if metric else '328–656 ft')
     def test_phone_tab_bar_does_not_cover_the_map(self):
         for w, h in ((360, 740), (390, 844)):
             page = self.open('#/map', width=w, height=h, phone=True, wait='#mapwrap')
@@ -74,7 +167,7 @@ class Map(ux_harness.LibraryTest):
         page.route('**/api/map/info', lambda r: r.fulfill(content_type='application/json', body=json.dumps(info)))
         page.route('**/api/map/tile/**', lambda r: r.fulfill(content_type='application/json', body='{"z":8,"layers":{}}'))
         page.evaluate('r => { location.hash = r }', route)
-        expect(page.locator('#mdata')).to_contain_text('Main roads')
+        expect(page.locator('#mdata')).to_contain_text(info['datasets'][0]['label'])
         return page
 
     def test_outside_the_us_a_base_map_says_it_has_nothing_there(self):

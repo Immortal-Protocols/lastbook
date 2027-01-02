@@ -186,7 +186,11 @@ The goal is a detailed map for any place a person lives.
   Setup is #53. A hand-built library already opens with [`--data`](#opening-a-locally-built-map-on-windows).
 - [ ] **Address search.** It knows US state names and US street words. Other countries write the number after the
   street, fold accents, or have no postcode.
-- [ ] **Units.** The map shows distances in miles above 1.6 km and contour lines in feet (`web/map.js`).
+- [x] **Units and credits.** A non-US `meta.region` in `national.sqlite` or `map.sqlite` selects metric
+  distances, areas and heights. Spain supplies `country` and `title` in `map-set.json`. The street map's
+  `data_as_of` gives its date. Each layer can supply a full `source` and a short `attribution` in `meta`.
+  US maps and maps without a region keep their existing wording. Crop cards follow the individual
+  record's `source`, including the IGN/ASP RPG for declared parcels.
 - [ ] **Emergency number** for the person's country (#261).
 
 The design discussion is in #23, #25, #31 and #95.

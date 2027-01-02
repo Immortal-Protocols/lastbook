@@ -101,7 +101,7 @@ output in place.
 
 ## Try it
 
-With the demo server running, the map opens over the US; go to Berlin with
+The map opens over Berlin on a first visit. To go straight to the city centre, use
 `http://127.0.0.1:8890/#/map?lat=52.5163&lon=13.39&z=15&layers=hospital,pharmacy,fire,police`.
 
 With only this map set installed:
@@ -131,10 +131,6 @@ in the Water preset.
 
 ## Limits
 
-- **The app's words are still American.** The map page says it shows what was mapped by 25 Oct 2026 (a fixed line in
-  `web/map.js`; this map's date is in its `meta`), the search box asks for a ZIP, a button says "Whole United States",
-  and the map opens over the US. The source list in `map_info` names US datasets. These belong to the shared region
-  work, not to one region's builder.
 - **Not in this map:** terrain, the water and dam layers, crops and the resource atlas (US datasets); Berlin's
   disaster-relief points (Katastrophenschutz-Leuchttürme), which are published only as a map and a PDF without a licence.
 - **Pumps are not checked.** OpenStreetMap does not say whether a pump works, and the water is untested.

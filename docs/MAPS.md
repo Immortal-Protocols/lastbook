@@ -148,6 +148,9 @@ as one map.
 [RECEIPT-AB-ADDRESSES.md](RECEIPT-AB-ADDRESSES.md) records a small Alberta address sample from Overture and keeps the three Canadian source records separate.
 [REGIONS-DK.md](REGIONS-DK.md) does the same for Denmark's 5 regions.
 [REGIONS-AT.md](REGIONS-AT.md) does the same for Austria's nine states.
+[MAP-AT.md](MAP-AT.md) builds the whole-country alternative (`eu-at`) with
+`tools/build_region_at.py`. It includes an offline street map, places and four-digit postcodes,
+with a separate Austrian Address Register index for house searches.
 [REGIONS-NL.md](REGIONS-NL.md) does the same for the Netherlands' 12 provinces, with figures from a trial build of all
 twelve.
 

@@ -670,7 +670,7 @@ class Setup:
                 return {'error': 'No local AI is offered for this version.', 'code': 'unavailable'}
             mp = self.manifest.map(map_id) if map_id else None
             if map_id and (not mp or not mp['available']):
-                return {'error': 'That state’s map is not available yet.', 'code': 'unavailable'}
+                return {'error': 'That map is not available yet.', 'code': 'unavailable'}
             requested_address = address_id
             if not as_is:      # a library zip used as it is (use()) brings no address index its pack's map would add
                 address_id = address_id or map_id or (pack or {}).get('map') or cur.get('map')

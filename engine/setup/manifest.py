@@ -199,7 +199,8 @@ class Manifest:
 
     def public(self):
         strip = lambda f: {k: v for k, v in f.items() if k != 'url'}
-        return {'source': self.source, 'published': self.current['published'],
+        fetch = self.fetching
+        return {'source': self.source, 'loading': bool(fetch and fetch.is_alive()), 'published': self.current['published'],
                 'packs': [{**{k: v for k, v in p.items() if k != 'parts'}, 'files': [strip(f) for f in p['files']]} for p in self.current['packs']],
                 'models': [strip(m) for m in self.current['models']],
                 'maps': [{**x, 'files': [strip(f) for f in x['files']]} for x in self.current.get('maps', [])],

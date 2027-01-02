@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 from engine.setup import install
-from tools import build_map, build_region_es
+from tools import build_map, build_region_es, region_map
 
 
 class BuildControl:
@@ -24,7 +24,7 @@ class NationwideMap(unittest.TestCase):
                            (fid, 'place', 'city', name, 6, build_map.pack([[lon, lat]])))
                 db.execute('INSERT INTO feat_idx VALUES (?, ?, ?, ?, ?, ?, ?)', (fid, lon, lon, lat, lat, 6, 30))
             db.execute("INSERT INTO poi VALUES (1, 'drinking_water', NULL, -3.7, 40.4)")
-            build_region_es.build_places(db, geo / 'places.sqlite', title)
+            region_map.build_places(db, geo / 'places.sqlite', title)
 
     def test_merged_extracts_keep_spatial_matches_and_search_without_boundary_duplicates(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -246,6 +246,37 @@ only pyosmium (already a build-time dependency in `tools/build_coast.py`) and no
 
 The data is OpenStreetMap, ODbL: a pack built from it must carry the attribution the other OSM layers already do.
 
+## Building country downloads
+
+Download the free Geofabrik GeoPackage ZIP for the country you want and keep it intact.
+Build each country into a new output folder with Python 3.11 or later.
+[Mexico source](https://download.geofabrik.de/north-america/mexico.html) · [Costa Rica source](https://download.geofabrik.de/central-america/costa-rica.html)
+
+```bash
+python3 -B tools/build_country_map.py na-mx /path/to/mexico-latest-free.gpkg.zip derived/regions/na-mx
+python3 -B tools/build_country_map.py na-cr /path/to/costa-rica-latest-free.gpkg.zip derived/regions/na-cr
+```
+
+Allow disk space for the extracted GeoPackage, map databases, and finished ZIP. For another country, use its two-letter ISO country code and the name to display in Setup.
+
+```bash
+python3 -B tools/build_country_map.py LI /path/to/liechtenstein-latest-free.gpkg.zip derived/regions/country-li --name Liechtenstein
+```
+
+Use a Geofabrik-format GeoPackage ZIP that covers the country named on the command line. For countries that
+Geofabrik groups into a single extract or serves only as part of a larger region, prepare a country extract first.
+The build runs offline and records
+the source ZIP’s SHA-256, the snapshot date, and attribution to OpenStreetMap contributors under ODbL 1.0.
+Each map covers one country and includes OpenStreetMap streets, buildings, water, places, and help points.
+This first build omits street-address search, elevation, and the other layers that need separate sources.
+
+The output contains a map ZIP and a `manifest-v1.json` fragment with its download URL, sizes, and SHA-256.
+For release, inspect the ZIP and confirm that the map opens and finds places offline. Upload the ZIP to the URL
+in the fragment on `downloads.lastbook.org` and verify the hosted file’s size and SHA-256. Then add the country
+entry to the live manifest’s existing `maps` list. Keep the other entries in that manifest. The country will then
+appear under Countries and regions in the local map picker, alongside U.S. states and territories.
+Installing a country map replaces the library’s current map set, including the nationwide U.S. map in All.
+
 ## Checking a map change
 
 - A change to a layer in `web/map.js` is a change you can see: include screenshots in light and dark mode.

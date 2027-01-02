@@ -71,7 +71,8 @@
  },
  "energy": {
   "missing": [
-   "Micro-hydro and wind material is mostly old or utility-scale.",
+   "Micro-hydro and wind overviews are still mostly old or utility-scale. Route step 8 is a workshop manual for the alternator only, not a turbine you can finish from scrap in a day.",
+   "No complete openly licensed guide to a junkyard wind turbine, to a car-alternator pico-hydro the source says was actually built, or to thermoelectric modules on a stove.",
    "No official, beginner-level guide to pedal power or to charging a battery from it safely. The two Appropedia build guides (route step 7) are community-written and leave out battery gas and ventilation."
   ]
  },

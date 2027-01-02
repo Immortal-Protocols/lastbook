@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.lastbook.Lastbook</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Lastbook</name>
+  <summary>Offline survival library, maps and videos</summary>
+  <developer_name>Lastbook</developer_name>
+
+  <description>
+    <p>
+      Lastbook puts manuals, videos, encyclopedias, an offline map and short practical guides on one computer.
+      After setup it works offline.
+    </p>
+    <p>The sidebar opens Videos, Map and Chat:</p>
+    <ul>
+      <li>Guides first, for urgent needs, each pointing to real pages in the library.</li>
+      <li>Manuals, PDFs, videos and offline encyclopedias, with keyword search everywhere.</li>
+      <li>An offline map of the world and the US, plus a detailed map for one chosen state.</li>
+      <li>Optional local AI that answers from the library and cites its sources.</li>
+    </ul>
+    <p>
+      Setup downloads the library the first time, so the internet is needed once. The app opens no network port,
+      has no account and no telemetry.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">org.lastbook.Lastbook.desktop</launchable>
+
+  <url type="homepage">https://lastbook.org</url>
+  <url type="bugtracker">https://github.com/Immortal-Protocols/lastbook/issues</url>
+  <url type="vcs-browser">https://github.com/Immortal-Protocols/lastbook</url>
+  <url type="help">https://github.com/Immortal-Protocols/lastbook#readme</url>
+
+  <categories>
+    <category>Education</category>
+  </categories>
+
+  <keywords>
+    <keyword>survival</keyword>
+    <keyword>library</keyword>
+    <keyword>offline</keyword>
+    <keyword>first aid</keyword>
+    <keyword>maps</keyword>
+  </keywords>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="1.1.26" date="2025-12-05">
+      <description>
+        <p>Chat follows the answer as it is written and keeps its ending in view when sources arrive, the offline map finds more German spellings and street names, the guides on can openers and carbon monoxide alarms are clearer, and indexing falls back to SQLite's rollback journal where the library folder cannot support WAL.</p>
+      </description>
+    </release>
+  </releases>
+</component>

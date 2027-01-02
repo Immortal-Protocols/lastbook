@@ -22,7 +22,7 @@ requests, and adds a few read-only endpoints:
 
 Nothing in library-data is written. Caches go to derived/cache.
 """
-import argparse, functools, html, io, ipaddress, json, math, os, re, sqlite3, struct, sys, threading, time, traceback, urllib.parse, zlib
+import argparse, functools, html, io, ipaddress, json, math, os, re, sqlite3, struct, sys, threading, time, traceback, unicodedata, urllib.parse, zlib
 from array import array
 from pathlib import Path
 
@@ -1413,7 +1413,59 @@ def water_places(q, limit=10, near=None):
     return [o for _, o in out[:limit]]
 
 
+# Same runs as tools/build_places_region.index_place_chars. Split adjacent Latin qualifiers too.
+PLACE_CJK = re.compile(r'[\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fc-\u30ff\u3400-\u9fff'
+                       r'\uac00-\ud7a3\uf900-\ufaff\U00020000-\U000323af]+')
+PLACE_GREEK = re.compile(r'[\u0370-\u03ff]')
+KANA = str.maketrans({i: i + 0x60 for i in range(0x3041, 0x3097)})
+HIRA = {v: k for k, v in KANA.items()}
+TONOS = dict(zip('αεηιουωϊϋ', 'άέήίόύώΐΰ'))
+NO_TONOS = str.maketrans({v: k for k, v in TONOS.items()})
+
+
+def place_prefix(word):
+    if word == 'notfalltreffpunkt':
+        return '("notfalltreffpunkt"* OR "notfall treffpunkt"*)'
+    if not PLACE_GREEK.search(word):
+        return f'"{word}"*'
+    # unicode61 strips Latin accents but retains Greek tonos. Try each possible position
+    # within this word independently, keeping diaeresis and the original spelling.
+    word = word.lower()
+    plain = word.translate(NO_TONOS)
+    forms = [word, plain] + [plain[:i] + TONOS[c] + plain[i + 1:] for i, c in enumerate(plain) if c in TONOS]
+    return '(' + ' OR '.join(f'"{w}"*' for w in dict.fromkeys(forms)) + ')'
+
+
+def cjk_places(db, runs, words):
+    """Match every qualifier. Legacy databases have only the unicode61 prefix index."""
+    db.execute('PRAGMA mmap_size=67108864')  # up to 64 MiB for scans and frequent single characters
+    where, args = [], []
+    if words:
+        where.append('p.id IN (SELECT rowid FROM place_fts WHERE place_fts MATCH ?)')
+        args.append(' AND '.join(map(place_prefix, words)))
+    indexed = db.execute("SELECT 1 FROM sqlite_master WHERE name='place_cjk'").fetchone()
+    phrases = []
+    for run in dict.fromkeys(runs):
+        variants = dict.fromkeys((run, run.replace('臺', '台'), run.replace('台', '臺'),
+                                  run.translate(KANA), run.translate(HIRA)))
+        if indexed:
+            phrases.append('(' + ' OR '.join('"' + ' '.join(v) + '"' for v in variants) + ')')
+        else:
+            where.append('(' + ' OR '.join('instr(p.name, ?) OR instr(p.detail, ?)' for _ in variants) + ')')
+            for v in variants:
+                args.extend((v, v))
+    if indexed:
+        where.append('p.id IN (SELECT rowid FROM place_cjk WHERE place_cjk MATCH ?)')
+        args.append(' AND '.join(phrases))
+    # Prefer exact names and prefixes even when a common character occurs in >200 places.
+    pattern = runs[0].replace('臺', '台').replace('台', '[台臺]')
+    return db.execute('SELECT p.name,p.kind,p.detail,p.lat,p.lon,p.rank,p.source FROM place p WHERE '
+                      + ' AND '.join(where) + ' ORDER BY p.name GLOB ? DESC, p.name GLOB ? DESC, p.rank LIMIT 200',
+                      (*args, pattern, pattern + '*')).fetchall()
+
+
 def places(q, limit=20, near=None):
+    q = q[:100]  # same bound for direct callers as /api/places
     if address_search.is_address_query(q):
         found = address_search.find_addresses(q, HERE / 'derived' / 'geo', limit=min(limit, 8), near=near)
         if found or not address_search.is_german_postcode_query(q, HERE / 'derived' / 'geo'):
@@ -1425,35 +1477,40 @@ def places(q, limit=20, near=None):
             return found
     if not PLACEDB.exists():
         return []
-    words = re.findall(r'\w+', NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', q))
-    if not words:
+    text = unicodedata.normalize('NFC', NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', q))
+    runs = PLACE_CJK.findall(text)
+    words = re.findall(r'\w+', PLACE_CJK.sub(' ', text) if runs else text)
+    if not (words or runs):
         return []
     assembly_lookup = 'notfalltreffpunkt' in words
-    # Keep both the assembly term and any qualifier. A partial match can pan to the wrong place.
-    word_groups = (words,) if assembly_lookup else word_sets(words)
+    # Keep all qualifiers for assembly points and mixed-script searches. A partial match can pan to the wrong place.
+    word_groups = (words,) if assembly_lookup or runs else word_sets(words)
     rows = []
-    full = False
     db = sqlite3.connect(ro_uri(PLACEDB), uri=True)
     try:  # closed here, so the file can be removed or replaced afterwards (Windows refuses while it is open)
         for ws in word_groups:
-            if full and len(ws) < len(words):
-                break  # every word matched somewhere: no need to loosen
-            if not ws:
-                continue
-            match = ' AND '.join('("notfalltreffpunkt"* OR "notfall treffpunkt"*)' if w == 'notfalltreffpunkt'
-                                 else f'"{w}"*' for w in ws)
+            if runs:
+                rows = cjk_places(db, runs, ws)
+                break
+            match = ' AND '.join(map(place_prefix, ws))
             rows += db.execute('SELECT p.name,p.kind,p.detail,p.lat,p.lon,p.rank,p.source FROM place_fts f JOIN place p ON p.id=f.rowid '
                                'WHERE place_fts MATCH ? ORDER BY p.rank, bm25(place_fts) LIMIT 200',
                                (match,)).fetchall()
-            if len(ws) == len(words):
-                full = bool(rows)
+            if rows and len(ws) == len(words):
+                break  # every word matched somewhere: no need to loosen
     finally:
         db.close()
     rows = list(dict.fromkeys(rows))
+    greek = PLACE_GREEK.search(text)
+
     def norm(t):
         t = NOTFALLTREFFPUNKT.sub('notfalltreffpunkt', t)
+        if runs:
+            t = t.replace('臺', '台')
+        if greek:
+            t = t.lower().translate(NO_TONOS)
         return ' '.join(re.sub(r'\bsaint\b', 'st', re.sub(r'[^\w ]+', ' ', t.lower())).split())
-    ql = norm(q)
+    ql = norm(text)
     nat = national_mapdb()
     size = {}
 

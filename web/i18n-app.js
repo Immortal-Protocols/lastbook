@@ -29,7 +29,9 @@
   let readGeneration = 0;
 
   const apply = (scope = document, paramsFor) => applyI18n(scope, engine, paramsFor);
-  window.LastbookI18n = Object.freeze({ apply });
+  // t() is the same lookup apply() uses, for notices built in script (Chat, About).
+  const t = (key, params) => engine.t(key, params);
+  window.LastbookI18n = Object.freeze({ apply, t });
 
   // The file behind the bridge is the truth. Its last answer is also kept in this window's own storage, only so the
   // next page can start in the right language instead of flashing English until the bridge replies.

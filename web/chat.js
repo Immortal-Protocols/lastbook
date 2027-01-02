@@ -19,6 +19,44 @@ const Chat = (() => {
     video: ['Summarise what this video shows', 'What safety points does this video make?', 'Find a manual page that covers the same thing'],
     topic: ['What should I do first?', 'What are the most important warnings?', 'Which video should I watch first?'] };
   const STATES = { starting: 'Starting the local AI…', thinking: 'Thinking…', searching: 'Searching the library…', reading: 'Reading the pages it found…', writing: 'Writing the answer…' };
+  // Desktop catalogue (translations/desktop). English stays in the call so a missing script still reads.
+  function fillTemplate(text, params) {
+    return String(text).replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_, name) => {
+      const value = params && params[name];
+      return value == null ? '' : String(value);
+    });
+  }
+  function catalogueText(key, english, params) {
+    const text = globalThis.LastbookI18n?.t?.(key, params);
+    return typeof text === 'string' && text ? text : fillTemplate(english, params);
+  }
+  function catalogueAttrs(key, params) {
+    const encoded = params && Object.keys(params).length ? ` data-i18n-params="${esc(JSON.stringify(params))}"` : '';
+    return ` data-i18n="${key}"${encoded} data-i18n-lang`;
+  }
+  function bindCatalogue(root) {
+    const i18n = globalThis.LastbookI18n;
+    if (!i18n || typeof i18n.apply !== 'function' || !root || typeof root.querySelectorAll !== 'function') return;
+    try {
+      i18n.apply(root, element => {
+        const raw = element.getAttribute && element.getAttribute('data-i18n-params');
+        if (!raw) return undefined;
+        try { return JSON.parse(raw); } catch { return undefined; }
+      });
+    } catch { /* the text already written stays */ }
+  }
+  // A failed graphics load, named while the model starts. pct is the runner's own figure.
+  function startingNotice(m) {
+    if (!(m.cpu && m.state === 'starting')) return null;
+    if (m.pct != null) return { key: 'chat.local.startingProcessorProgress', english: 'The graphics chip could not load the model. Starting on the processor… {pct}%', params: { pct: m.pct } };
+    return { key: 'chat.local.startingProcessor', english: 'The graphics chip could not load the model. Starting on the processor…', params: null };
+  }
+  function workLabel(m) {
+    const note = startingNotice(m);
+    if (note) return catalogueText(note.key, note.english, note.params);
+    const base = STATES[m.state] || 'Working…';
+    return base + (m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : '');
+  }
   // Where an answer is: search, then read, then write (none yet while the local AI starts). A later round can search again, so a step can light up a second time.
   const STAGES = ['Search', 'Read', 'Write'], STAGE_AT = { starting: -1, thinking: 0, searching: 0, reading: 1, writing: 2 };
   // The stage the answer is at, and how far the local AI has loaded (null: no figure, so the bar sweeps).
@@ -129,10 +167,17 @@ const Chat = (() => {
   // The optional local AI (desktop app): [ready?, the line to show]. The server version has no s.local.
   function localLine(l) {
     const gb = n => (n / 1e9).toFixed(0) + ' GB';
+    const processor = (key, english, params) => [true, catalogueText(key, english, params), key, params || null];
     return ({
-      ready: [true, 'Local AI ready'],
-      stopped: [true, 'Local AI available · your first question loads it and may take a while'],
-      loading: [true, `Starting the local AI${l.pct != null ? ' ' + l.pct + '%' : '…'}`],
+      ready: l.cpu_fallback ? processor('chat.local.readyProcessor', 'Local AI ready · on the processor') : [true, 'Local AI ready'],
+      stopped: l.cpu_fallback
+        ? processor('chat.local.availableProcessor', 'Local AI available · the graphics chip could not load the model, so the next question uses the processor')
+        : [true, 'Local AI available · your first question loads it and may take a while'],
+      loading: l.cpu_fallback
+        ? (l.pct != null
+          ? processor('chat.local.startingProcessorPercent', 'The graphics chip could not load the model. Starting on the processor {pct}%', { pct: l.pct })
+          : processor('chat.local.startingProcessor', 'The graphics chip could not load the model. Starting on the processor…'))
+        : [true, `Starting the local AI${l.pct != null ? ' ' + l.pct + '%' : '…'}`],
       checking: [false, `Checking the local AI file${l.pct != null ? ' ' + l.pct + '%' : '…'}`],
       measuring: [false, 'Checking this computer’s memory…'],
       absent: [false, 'No local AI added'],
@@ -148,8 +193,12 @@ const Chat = (() => {
     const ix = s.index || {}, l = s.local;
     const still = ix.state === 'indexing' || ix.state === 'indexing (other process)' ? ` · <span class="muted">still indexing (${(ix.chunks || 0).toLocaleString()} passages so far)</span>` : '';
     if (l && (/ready|stopped|loading/.test(l.state) || !s.online)) {
-      const [ok, line] = localLine(l);
-      el.innerHTML = `<span class="${ok ? 'dotok' : 'dotoff'}"></span><span>${esc(line)}${ok ? still : '<span class="long"> — search and reading still work</span>'}</span>`;
+      const [ok, line, key, params] = localLine(l);
+      const extra = ok ? still : '<span class="long"> — search and reading still work</span>';
+      // The outer span stays the flex item that ellipsizes. The notice itself is a leaf, so a language change can replace its text.
+      const body = key ? `<span${catalogueAttrs(key, params)}>${esc(line)}</span>${extra}` : `${esc(line)}${extra}`;
+      el.innerHTML = `<span class="${ok ? 'dotok' : 'dotoff'}"></span><span>${body}</span>`;
+      if (key) bindCatalogue(el);
     } else {
       const srv = s.server;   // a model server the person chose in Settings (#78)
       el.innerHTML = s.online ? `<span class="dotok"></span>${srv ? esc(srv.model) + ' ready' : 'Local assistant ready'}${still}`
@@ -328,8 +377,19 @@ const Chat = (() => {
       work.append(doc.createElement('b'), ol, bar);
       el.prepend(work);
     }
-    const label = esc(STATES[m.state] || 'Working…') + (m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''), b = work.children[0];
+    const note = startingNotice(m), label = esc(workLabel(m)), b = work.children[0];
+    if (note) {
+      b.setAttribute('data-i18n', note.key);
+      b.setAttribute('data-i18n-lang', '');
+      if (note.params) b.setAttribute('data-i18n-params', JSON.stringify(note.params));
+      else b.removeAttribute('data-i18n-params');
+    } else {
+      b.removeAttribute('data-i18n');
+      b.removeAttribute('data-i18n-lang');
+      b.removeAttribute('data-i18n-params');
+    }
     if (b.lbHtml !== label) { b.innerHTML = label; b.lbHtml = label }
+    if (note) bindCatalogue(b);
     // The stage list and the bar keep their elements, so the spinner and the bar's sweep carry on.
     [...kid(work, 'wk-stages').children].forEach((li, k) => { const c = stageClass(k, at); if (li.className !== c) li.className = c });
     const bar = kid(work, 'wk-bar'), fill = bar.children[0], width = pct === null ? '' : pct + '%';
@@ -357,7 +417,10 @@ const Chat = (() => {
     const steps = (m.steps || []).map(s => `<li>${stepText(s)}</li>`).join('');
     const found = m.sources || [];
     let h = '';
-    if (running) h += `<div class="working"><b>${esc(STATES[m.state] || 'Working…')}${m.state === 'starting' && m.pct != null ? ` ${m.pct}%` : ''}</b>${progress(m)}${steps ? `<ul class="steps">${steps}</ul>` : ''}</div>`;
+    if (running) {
+      const note = startingNotice(m);
+      h += `<div class="working"><b${note ? catalogueAttrs(note.key, note.params) : ''}>${esc(workLabel(m))}</b>${progress(m)}${steps ? `<ul class="steps">${steps}</ul>` : ''}</div>`;
+    }
     if (m.error) h += `<div class="ans-error">${ico('warn')}<div><b>${esc(m.error)}</b>${m.offline ? '<p>You can keep browsing and searching. Here are the pages that best match your question:</p>' : ''}</div></div>`;
     if (m.content) h += `<div class="answer">${md(m.content, m)}</div>`;
     if (running && found.length) h += `<div class="prefound"><p class="small muted">Pages found so far — you can open them while the answer is written:</p>${srcCards(found.slice(0, 6), true)}</div>`;
@@ -518,6 +581,7 @@ const Chat = (() => {
     // citation chips scroll to their card instead of changing the route; a card the filter hides comes back with all the others
     $$('a.cite', el).forEach(a => a.onclick = e => { e.preventDefault(); const c = $('#src-' + a.dataset.key, el.closest('.msg') || el); if (c && c.hidden) { const f = c.parentNode.previousElementSibling; if (f && f.matches('.srcfilter')) { showType(f, ''); persist() } } if (c) { c.scrollIntoView({ block: 'center', behavior: 'smooth' }); c.classList.add('flash'); setTimeout(() => c.classList.remove('flash'), 1200) } });
     $$('.srcfilter', el).forEach(f => { const type = (cur && cur.messages[+f.dataset.i] && cur.messages[+f.dataset.i].srcType) || ''; if (type) showType(f, type) });
+    bindCatalogue(el);
   }
   function plain(m) {
     const map = Object.fromEntries((m.cited || []).map(s => [s.key, s]));
@@ -621,7 +685,7 @@ const Chat = (() => {
     if (cur === c) { const was = look(); updateBot(idx); setBusy(false); keep(was); const t = $('#chatIn'); if (t && matchMedia('(hover:hover)').matches) t.focus({ preventScroll: true }) }
   }
   function onEvent(m, ev) {
-    if (ev.type === 'state') { m.state = ev.state; m.pct = ev.pct }
+    if (ev.type === 'state') { m.state = ev.state; m.pct = ev.pct; if (ev.cpu) m.cpu = true }
     else if (ev.type === 'found') m.steps.push({ name: 'found', count: ev.count });
     else if (ev.type === 'tool') { if (ev.phase === 'start') m.steps.push({ name: ev.name, args: ev.args }); else { const s = [...m.steps].reverse().find(x => x.name === ev.name && !x.summary); if (s) s.summary = ev.summary } m.state = 'searching' }
     else if (ev.type === 'sources') m.sources = ev.sources;
